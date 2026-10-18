@@ -13,6 +13,7 @@ import { authenticate } from '../../middleware/auth.middleware.js';
 import { authorize } from '../../middleware/rbac.middleware.js';
 import { ROLES } from '../../config/constants.js';
 import bulkAssignmentRoutes from './bulk-assignment.routes.js';
+import { getMentorDashboard } from './mentor-dashboard.controller.js';
 
 const router = Router();
 
@@ -24,6 +25,12 @@ router.use('/bulk', bulkAssignmentRoutes);
 
 // Download Overall Mentee Data as Institutional Excel (.xlsx) (Faculty, Admin, HOD)
 router.get('/export/mentees', authorize(ROLES.FACULTY, ROLES.HOD, ROLES.ADMIN), exportMentorMenteesExcel);
+
+// Smart Mentor Dashboard — one mentor-scoped aggregate for the Faculty
+// dashboard (academic overview, verified warnings, pending follow-ups, recent
+// counselling and the mentee directory). Faculty-only: the mentor identity is
+// resolved from the token, never from a parameter.
+router.get('/dashboard', authorize(ROLES.FACULTY), getMentorDashboard);
 
 // Initial allocation (Admin or HOD)
 router.post('/assign', authorize(ROLES.ADMIN, ROLES.HOD), assignMentor);

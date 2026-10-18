@@ -416,6 +416,31 @@ No backend, API, scoring, RBAC, styling or data-shape change. No dependency adde
 Harness: `.runtime-verify/achv/verify.mjs` (drives real Chrome over CDP, logs in as a student, clicks the Achievement Leaderboard nav, records ErrorBoundary + console errors + `/api/leaderboard` status). Re-run it with:
 `node .runtime-verify/achv/verify.mjs 73152421125 "Password@123"`
 
+### Extended verification (2026-10-16) — error recovery + empty state
+
+The original pass verified only the success path. The two failure-ish paths the fix must also honour were added and checked
+in a real browser with `.runtime-verify/achv/verify-error-retry.mjs` → **17/17 PASS**:
+
+- **Temporary request failure → Try Again:** the *component's* own `role="alert"` card renders (**not** the app boundary), with
+  the message *"We couldn't connect to the server. Please check your internet connection and try again."* (no status codes,
+  stack traces, secrets or endpoint internals) and a **Retry** button. **2** loads occurred while the endpoint was failing —
+  React `StrictMode` (`frontend/src/main.tsx:14`) deliberately double-invokes the mount effect, so 2 is correct and there is no
+  retry loop. After the endpoint recovers, **Retry** renders `.lb-root` + hero and the card disappears.
+- **Empty scope:** a valid payload with `entries: []` renders the `EmptyState` **"No students in scope"** + its guidance copy,
+  with the hero intact, **no** component error card and **no** ErrorBoundary — the board does not crash when empty.
+- **Recovery afterwards** and **0 thrown exceptions** across every scenario.
+
+Re-run: `node .runtime-verify/achv/verify-error-retry.mjs 73152421125 "Password@123"` (report: `.runtime-verify/achv/report-error-retry.json`).
+
+**Harness note (avoids a false negative, not an app bug):** CDP `Fetch` interception is non-deterministic here —
+`Network.requestWillBeSent` reports leaderboard requests from a second network context (ids like `31844.12`) that `Fetch` never
+pauses, and they fail with `ERR_FAILED`. Because `LeaderboardView` checks `if (error)` **before** `if (!data)`, those stray
+failures push it into its error card and mask the empty state. So the harness overrides `window.fetch` once before any mount
+(`api/client.ts` calls the global `fetch` at invocation time) to make fail / empty / pass-through deterministic.
+
+Also re-confirmed on the current tree: `verify.mjs` **8/8** against real data (157 students, 1 verified achievement),
+`npm run test:leaderboard` **35/35**, backend + frontend `tsc --noEmit` **exit 0**, frontend `npm run build` **exit 0**.
+
 ### Files changed
 | File | Change |
 |---|---|

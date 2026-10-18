@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from '../../api/client';
+import { mentorLabel } from '../../utils/studentMentor';
 import { useToast } from '../../context/ToastContext';
 import { RecordStatusBadge } from '../../lib/recordStatus';
 import { PageHeader } from '../../components/common/PageHeader';
@@ -260,10 +261,10 @@ export const AdminStudentDocuments: React.FC<AdminStudentDocumentsProps> = ({ st
                 <Hash size={13} /> {student.register_number || '—'}
               </span>
               <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.3rem', marginRight: '1rem' }}>
-                <FileCheck size={13} /> {student.dept_code || '—'}
+                <FileCheck size={13} /> {student.department_code || '—'}
               </span>
               <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.3rem' }}>
-                <ShieldCheck size={13} /> Mentor: {student.mentor_name || 'Unassigned'}
+                <ShieldCheck size={13} /> Mentor: {mentorLabel(student)}
               </span>
             </div>
           </div>

@@ -857,7 +857,11 @@ function meetingsCounsellingHtml(data: RecordBookData, fullNo: number, docsNo: n
   const cTable = gridTable({
     title: numbered(fullNo + 1, docsNo + 1, '5-DOMAIN COUNSELLING & CORRECTIVE ACTION RECORDS'),
     cols: ['Date', 'Category Domain', 'Discussion With', 'Challenge Observed', 'Corrective Action Prescribed', 'Student Feedback', 'Mentor Remarks'],
-    colWidths: ['11', '15', '14', '19', '19', '12', '10'],
+    // 14% for "Discussion With" left only ~63pt after the 1.8mm cell padding,
+    // but the 8.8pt bold header needs ~65pt — so it wrapped to two lines and
+    // extracted text never contained the contiguous header. Take 1% from each
+    // already-two-line header column so "Discussion With" prints on one line.
+    colWidths: ['11', '15', '16', '18', '18', '12', '10'],
     rows: counsellingRows,
     titleClass: 'shrow',
   });

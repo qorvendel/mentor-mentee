@@ -15,12 +15,15 @@ import { AdminInternalMarks } from './AdminInternalMarks';
 import { AdminSubjectManagement } from './AdminSubjectManagement';
 import { AdminStudentDocuments } from './AdminStudentDocuments';
 import { AdminBulkUpload } from './AdminBulkUpload';
+import { EarlyWarningDashboard } from '../../components/earlyWarning/EarlyWarningDashboard';
 import { BulkAssignMentees } from '../../components/mentorship/BulkAssignMentees';
 import { useRowSelection } from '../../hooks/useRowSelection';
 import { BulkActionBar, type BulkBusyAction } from '../../components/bulk/BulkActionBar';
 import { BulkDeleteModal } from '../../components/bulk/BulkDeleteModal';
 import { SelectionCheckbox } from '../../components/bulk/SelectionCheckbox';
 import { facultyMatchesQuery } from '../../utils/facultySearch';
+import { studentMatchesQuery } from '../../utils/studentSearch';
+import { hasActiveMentor, mentorLabel } from '../../utils/studentMentor';
 import {
   DashboardSkeleton,
   StudentsSkeleton,
@@ -145,6 +148,32 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
   // set arrives in one request, so there is no page to reset on a query change.
   const [facultySearch, setFacultySearch] = useState('');
   const [mentorSearch, setMentorSearch] = useState('');
+
+  // ── Mentoring Records (counselling tab) search + pagination ────────────────
+  // Client-side over the already-loaded, role-scoped roster: the whole eligible
+  // set arrives in ONE request when the dashboard loads, so a keystroke never
+  // refetches the directory. The applied query is debounced (250 ms) so the
+  // table, the "Showing X of Y students" count and the pager all settle once
+  // typing stops, and the page snaps back to 1 whenever the query changes so a
+  // narrowed search can never land on an empty later page.
+  const [mentoringSearchInput, setMentoringSearchInput] = useState('');
+  const [mentoringSearch, setMentoringSearch] = useState('');
+  const [mentoringPage, setMentoringPage] = useState(1);
+  const [mentoringLimit, setMentoringLimit] = useState<number>(25);
+
+  useEffect(() => {
+    const handler = setTimeout(() => {
+      setMentoringSearch((prev) => (prev === mentoringSearchInput ? prev : mentoringSearchInput));
+      setMentoringPage(1);
+    }, 250);
+    return () => clearTimeout(handler);
+  }, [mentoringSearchInput]);
+
+  const clearMentoringSearch = useCallback(() => {
+    setMentoringSearchInput('');
+    setMentoringSearch('');
+    setMentoringPage(1);
+  }, []);
 
   // Search and the department/batch filters are resolved by the API so that they
   // cover the whole dataset, not just the rows already on screen. The backend
@@ -918,12 +947,25 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
   // College-wide mentoring dashboard. Rendered before the loading/error gates
   // because it owns its own loader and its own error states.
   if (currentTab.startsWith('mentoring-')) {
-    return <AdminMentoringDashboard currentTab={currentTab} onSelectTab={onSelectTab} />;
+    return (
+      <AdminMentoringDashboard
+        currentTab={currentTab}
+        onSelectTab={onSelectTab}
+        onOpenStudent={setSelectedStudentId}
+      />
+    );
   }
 
   // HOD Management tab. Also self-loading, so render before the gates too.
   if (currentTab === 'hod-management') {
     return <AdminHodManagement />;
+  }
+
+  // Early Warning System — consolidated at-risk dashboard (own loader/error
+  // states, so it renders before the shared gates). Admin may also edit the
+  // configurable severity rules inline. Attendance alerts are deferred.
+  if (currentTab === 'early-warning') {
+    return <EarlyWarningDashboard />;
   }
 
   // Internal Marks tab (mark-entry window + correction queue). Self-loading.
@@ -982,6 +1024,20 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
     const matchesBatch = !selectedBatch || s.batch_id === selectedBatch;
     return matchesSearch && matchesDept && matchesBatch;
   });
+
+  // Mentoring Records: filter + paginate the roster in memory (see the state
+  // block above). A blank query returns every student, so the default view is
+  // unchanged. `mentoringSafePage` clamps the page when a search shrinks the
+  // result set, so the table can never render an out-of-range empty page.
+  const mentoringMatches = students.filter((s) => studentMatchesQuery(s, mentoringSearch));
+  const mentoringTotalPages = Math.max(1, Math.ceil(mentoringMatches.length / mentoringLimit));
+  const mentoringSafePage = Math.min(mentoringPage, mentoringTotalPages);
+  const mentoringFrom = mentoringMatches.length === 0 ? 0 : (mentoringSafePage - 1) * mentoringLimit + 1;
+  const mentoringTo = Math.min(mentoringSafePage * mentoringLimit, mentoringMatches.length);
+  const mentoringRows = mentoringMatches.slice(
+    (mentoringSafePage - 1) * mentoringLimit,
+    mentoringSafePage * mentoringLimit
+  );
 
   // Faculty / Mentor search: client-side over the already-loaded, role-scoped
   // list. A blank query returns the full list, so the default view is unchanged.
@@ -1356,7 +1412,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
                         </button>
                       </td>
                       <td>
-                        {s.current_mentor_name ? (
+                        {hasActiveMentor(s) ? (
                           <span className="badge badge-success">{s.current_mentor_name}</span>
                         ) : (
                           <span className="badge badge-warning">Unassigned</span>
@@ -1502,7 +1558,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
                     <div style={{ background: 'var(--color-slate-50)', padding: '0.65rem 0.85rem', borderRadius: '8px', fontSize: '0.8rem', display: 'flex', flexDirection: 'column', gap: '0.35rem', margin: '0.65rem 0' }}>
                       <div style={{ display: 'flex', justifyContent: 'space-between' }}>
                         <span style={{ color: 'var(--color-slate-500)' }}>Assigned Mentor:</span>
-                        <strong>{s.current_mentor_name || 'Unassigned'}</strong>
+                        <strong>{mentorLabel(s)}</strong>
                       </div>
                       <div style={{ display: 'flex', justifyContent: 'space-between' }}>
                         <span style={{ color: 'var(--color-slate-500)' }}>Profile Setup:</span>
@@ -2653,7 +2709,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
                       <tr key={s.id}>
                         <td style={{ fontWeight: 700, color: 'var(--color-navy-800)' }}>{s.register_number}</td>
                         <td style={{ fontWeight: 600 }}>{s.full_name}</td>
-                        <td>{s.dept_code}</td>
+                        <td>{s.department_code || '—'}</td>
                         <td>{s.batch_name}</td>
                         <td>
                           {s.profile_completed ? (
@@ -2662,7 +2718,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
                             <span className="badge badge-warning">Pending Wizard</span>
                           )}
                         </td>
-                        <td>{s.mentor_name || 'Unassigned'}</td>
+                        <td>{mentorLabel(s)}</td>
                         <td>
                           <button
                             className="btn btn-secondary btn-sm"
@@ -2761,6 +2817,44 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
             ))}
           </div>
 
+          {/* Mentoring Records search — client-side over the already-loaded,
+              role-scoped roster: one request per page load, never one per
+              keystroke. Matches student name, register number, department,
+              mentor name and mentor employee ID (case-insensitive, partial,
+              every word must match). */}
+          <div className="card" style={{ padding: '1rem', marginBottom: '1.25rem' }}>
+            <div style={{ display: 'flex', gap: '1rem', flexWrap: 'wrap', alignItems: 'center' }}>
+              <div style={{ flex: 1, minWidth: '260px', position: 'relative' }}>
+                <Search size={16} style={{ position: 'absolute', left: '10px', top: '10px', color: 'var(--color-slate-400)' }} />
+                <input
+                  type="text"
+                  className="form-control"
+                  style={{ paddingLeft: '2rem', paddingRight: '2.25rem' }}
+                  placeholder="Search by student name, register number, department, mentor or employee ID..."
+                  value={mentoringSearchInput}
+                  onChange={(e) => setMentoringSearchInput(e.target.value)}
+                  aria-label="Search mentoring records by student name, register number, department, mentor name or mentor employee ID"
+                />
+                {mentoringSearchInput.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={clearMentoringSearch}
+                    aria-label="Clear mentoring search"
+                    title="Clear search"
+                    style={{ position: 'absolute', right: '6px', top: '50%', transform: 'translateY(-50%)', background: 'none', border: 'none', cursor: 'pointer', padding: '4px', display: 'flex', alignItems: 'center', color: 'var(--color-slate-400)', lineHeight: 0 }}
+                  >
+                    <X size={15} />
+                  </button>
+                )}
+              </div>
+              <div style={{ fontSize: '0.85rem', color: 'var(--color-slate-500)' }} aria-live="polite">
+                {mentoringSearch.trim().length > 0
+                  ? `Showing ${mentoringMatches.length} of ${students.length} student${students.length === 1 ? '' : 's'}`
+                  : `${students.length} student${students.length === 1 ? '' : 's'}`}
+              </div>
+            </div>
+          </div>
+
           <div className="card">
             <div className="card-header">
               <h3 className="card-title"><FileText size={18} /> Student Mentoring Directory</h3>
@@ -2778,30 +2872,127 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
                   </tr>
                 </thead>
                 <tbody>
-                  {students.map((s) => (
-                    <tr key={s.id}>
-                      <td style={{ fontWeight: 700 }}>{s.register_number}</td>
-                      <td>{s.full_name}</td>
-                      <td>{s.dept_code}</td>
-                      <td>
-                        <span className={`badge ${s.arrear_count > 0 ? 'badge-danger' : 'badge-success'}`}>
-                          {s.arrear_count || 0} Arrears
-                        </span>
-                      </td>
-                      <td>{s.mentor_name || 'Unassigned'}</td>
-                      <td>
-                        <button
-                          className="btn btn-primary btn-sm"
-                          onClick={() => setSelectedStudentId(s.id)}
-                        >
-                          <FileText size={14} /> View Student Mentoring
-                        </button>
+                  {mentoringRows.length === 0 ? (
+                    <tr>
+                      <td colSpan={6} style={{ padding: 0, border: 'none' }}>
+                        <EmptyState
+                          icon={<GraduationCap size={28} />}
+                          title={students.length === 0 ? 'No Students Enrolled' : 'No Mentoring Records Found'}
+                          description={
+                            students.length === 0
+                              ? 'No student records are currently available for this account.'
+                              : `Nothing matched "${mentoringSearch.trim()}". Search by student name, register number, department, mentor name or mentor employee ID.`
+                          }
+                          action={
+                            mentoringSearchInput ? (
+                              <button className="btn btn-secondary btn-sm" onClick={clearMentoringSearch}>
+                                <X size={14} /> Clear Search
+                              </button>
+                            ) : undefined
+                          }
+                          compact
+                        />
                       </td>
                     </tr>
-                  ))}
+                  ) : (
+                    mentoringRows.map((s) => (
+                      <tr key={s.id}>
+                        <td style={{ fontWeight: 700 }}>{s.register_number}</td>
+                        <td>{s.full_name}</td>
+                        <td>{s.department_code || '—'}</td>
+                        <td>
+                          <span className={`badge ${s.total_arrears > 0 ? 'badge-danger' : 'badge-success'}`}>
+                            {s.total_arrears || 0} Arrears
+                          </span>
+                        </td>
+                        <td>
+                          {hasActiveMentor(s) ? (
+                            <div style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
+                              <span className="badge badge-success" style={{ alignSelf: 'flex-start' }}>
+                                {s.current_mentor_name}
+                              </span>
+                              {s.mentor_employee_id && (
+                                <span style={{ fontSize: '0.72rem', color: 'var(--color-slate-500)' }}>
+                                  {s.mentor_employee_id}
+                                </span>
+                              )}
+                            </div>
+                          ) : (
+                            <span className="badge badge-warning" title="No active mentor assignment">
+                              Unassigned
+                            </span>
+                          )}
+                        </td>
+                        <td>
+                          <button
+                            className="btn btn-primary btn-sm"
+                            onClick={() => setSelectedStudentId(s.id)}
+                          >
+                            <FileText size={14} /> View Student Mentoring
+                          </button>
+                        </td>
+                      </tr>
+                    ))
+                  )}
                 </tbody>
               </table>
             </div>
+
+            {/* Pagination Bar — every student stays reachable by walking the
+                pages, and the range is computed from the SAME filtered set the
+                table renders, so the pager can never disagree with it. */}
+            {mentoringMatches.length > 0 && (
+              <div
+                style={{
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  padding: '0.75rem 1rem',
+                  borderTop: '1px solid #e2e8f0',
+                  backgroundColor: '#f8fafc',
+                  flexWrap: 'wrap',
+                  gap: '0.5rem',
+                }}
+              >
+                <div style={{ fontSize: '0.85rem', color: 'var(--color-slate-500)' }}>
+                  Showing <strong>{mentoringFrom.toLocaleString()}&ndash;{mentoringTo.toLocaleString()}</strong> of{' '}
+                  <strong>{mentoringMatches.length.toLocaleString()}</strong> students
+                  {mentoringTotalPages > 1 && (
+                    <span> (Page {mentoringSafePage} of {mentoringTotalPages})</span>
+                  )}
+                </div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
+                  <select
+                    className="form-control"
+                    aria-label="Mentoring records per page"
+                    style={{ width: 'auto', padding: '0.25rem 0.5rem', fontSize: '0.85rem' }}
+                    value={mentoringLimit}
+                    onChange={(e) => {
+                      setMentoringLimit(parseInt(e.target.value, 10));
+                      setMentoringPage(1);
+                    }}
+                  >
+                    {STUDENT_PAGE_SIZES.map((size) => (
+                      <option key={size} value={size}>{size} / page</option>
+                    ))}
+                  </select>
+                  <button
+                    className="btn btn-secondary btn-sm"
+                    disabled={mentoringSafePage <= 1}
+                    onClick={() => setMentoringPage(Math.max(1, mentoringSafePage - 1))}
+                  >
+                    <ChevronLeft size={16} /> Prev
+                  </button>
+                  <button
+                    className="btn btn-secondary btn-sm"
+                    disabled={mentoringSafePage >= mentoringTotalPages}
+                    onClick={() => setMentoringPage(Math.min(mentoringTotalPages, mentoringSafePage + 1))}
+                  >
+                    Next <ChevronRight size={16} />
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
         </div>
       )}
@@ -2925,14 +3116,14 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
                     <tr key={s.id}>
                       <td style={{ fontWeight: 700 }}>{s.register_number}</td>
                       <td>{s.full_name}</td>
-                      <td>{s.dept_code}</td>
+                      <td>{s.department_code || '—'}</td>
                       <td>{s.batch_name}</td>
                       <td>
-                        <span className={`badge ${s.arrear_count > 0 ? 'badge-danger' : 'badge-success'}`}>
-                          {s.arrear_count || 0} Arrears
+                        <span className={`badge ${s.total_arrears > 0 ? 'badge-danger' : 'badge-success'}`}>
+                          {s.total_arrears || 0} Arrears
                         </span>
                       </td>
-                      <td>{s.mentor_name || 'Unassigned'}</td>
+                      <td>{mentorLabel(s)}</td>
                       <td>
                         <button
                           className="btn btn-secondary btn-sm"
@@ -3062,7 +3253,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
                 <option value="">-- Select a Student to Download PDF --</option>
                 {students.map((s) => (
                   <option key={s.id} value={s.id}>
-                    {s.register_number} - {s.full_name} ({s.dept_code})
+                    {s.register_number} - {s.full_name} ({s.department_code || '—'})
                   </option>
                 ))}
               </select>
@@ -3113,9 +3304,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
                     <tr key={s.id}>
                       <td style={{ fontWeight: 700 }}>{s.register_number}</td>
                       <td>{s.full_name}</td>
-                      <td>{s.dept_code}</td>
+                      <td>{s.department_code || '—'}</td>
                       <td>{s.batch_name}</td>
-                      <td>{s.mentor_name || 'Unassigned'}</td>
+                      <td>{mentorLabel(s)}</td>
                       <td>
                         <button
                           className="btn btn-secondary btn-sm"

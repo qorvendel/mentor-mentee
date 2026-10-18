@@ -25,11 +25,13 @@ import {
   ClipboardList,
   Briefcase,
   Trophy,
+  Activity,
   Upload,
   ChevronsLeft,
   ChevronsRight,
   Building2,
   Building,
+  PieChart,
   type LucideIcon,
 } from 'lucide-react';
 
@@ -106,6 +108,8 @@ const NAV_BY_ROLE: Record<string, NavSection[]> = {
     {
       label: 'INSIGHTS & SYSTEM',
       items: [
+        { key: 'early-warning', label: 'Early Warning', icon: ShieldAlert },
+        { key: 'mentoring-analytics', label: 'Institution Analytics', icon: PieChart },
         { key: 'reports', label: 'Institutional Reports', icon: BarChart3 },
         { key: 'pdf-downloads', label: 'PDF Downloads', icon: Download },
         { key: 'notifications', label: 'System Notifications', icon: Bell },
@@ -125,6 +129,8 @@ const NAV_BY_ROLE: Record<string, NavSection[]> = {
         { key: 'mentoring-hods', label: 'HOD Coverage', icon: UserCog },
         { key: 'mentoring-departments', label: 'Department Overview', icon: Building2 },
         { key: 'mentoring-comparison', label: 'Department Comparison', icon: BarChart3 },
+        { key: 'mentoring-leaderboard', label: 'Achievement Leaderboard', icon: Trophy },
+        { key: 'mentoring-early-warning', label: 'Early Warning', icon: ShieldAlert },
         { key: 'mentoring-reports', label: 'Institutional Reports', icon: FileText },
       ],
     },
@@ -151,6 +157,8 @@ const NAV_BY_ROLE: Record<string, NavSection[]> = {
     {
       label: 'PERFORMANCE',
       items: [
+        { key: 'early-warning', label: 'Early Warning', icon: ShieldAlert },
+        { key: 'analytics', label: 'Department Analytics', icon: PieChart },
         { key: 'placement', label: 'Placement Monitoring', icon: Briefcase },
         { key: 'leaderboard', label: 'Achievement Leaderboard', icon: Trophy },
       ],
@@ -185,7 +193,10 @@ const NAV_BY_ROLE: Record<string, NavSection[]> = {
     },
     {
       label: 'PERFORMANCE',
-      items: [{ key: 'leaderboard', label: 'Achievement Leaderboard', icon: Trophy }],
+      items: [
+        { key: 'early-warning', label: 'Early Warning', icon: ShieldAlert },
+        { key: 'leaderboard', label: 'Achievement Leaderboard', icon: Trophy },
+      ],
     },
     {
       label: 'TOOLS',
@@ -205,7 +216,10 @@ const NAV_BY_ROLE: Record<string, NavSection[]> = {
     },
     {
       label: 'ACADEMIC',
-      items: [{ key: 'academics', label: 'Academic Ledger (Sem 1-8)', icon: GraduationCap }],
+      items: [
+        { key: 'academics', label: 'Academic Ledger (Sem 1-8)', icon: GraduationCap },
+        { key: 'early-warning', label: 'My Academic Alerts', icon: ShieldAlert },
+      ],
     },
     {
       label: 'MENTORING',
@@ -213,6 +227,7 @@ const NAV_BY_ROLE: Record<string, NavSection[]> = {
         { key: 'meetings', label: 'Saturday Meetings', icon: CalendarCheck2 },
         { key: 'mentoring-history', label: 'Mentoring History', icon: History },
         { key: 'my-progress', label: 'My Progress', icon: Award },
+        { key: 'timeline', label: 'Growth Timeline', icon: Activity },
       ],
     },
     {

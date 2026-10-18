@@ -15,6 +15,7 @@ import subjectRoutes from './modules/subjects/subject.routes.js';
 import referenceRoutes from './modules/reference/reference.routes.js';
 import studentRoutes from './modules/students/student.routes.js';
 import mentorshipRoutes from './modules/mentorship/mentorship.routes.js';
+import analyticsRoutes from './modules/analytics/analytics.routes.js';
 import meetingRoutes from './modules/meetings/meeting.routes.js';
 import counsellingRoutes from './modules/counselling/counselling.routes.js';
 import aiAssistantRoutes from './modules/ai/ai-assistant.routes.js';
@@ -32,6 +33,8 @@ import internalMarksRoutes from './modules/internal-marks/internal-marks.routes.
 import placementRoutes from './modules/placements/placement.routes.js';
 import achievementRoutes from './modules/achievements/achievement.routes.js';
 import leaderboardRoutes from './modules/leaderboard/leaderboard.routes.js';
+import earlyWarningRoutes from './modules/early-warning/early-warning.routes.js';
+import growthTimelineRoutes from './modules/growth-timeline/growth-timeline.routes.js';
 
 dotenv.config();
 
@@ -138,6 +141,25 @@ app.use('/api/marks', internalMarksRoutes);
 app.use('/api/placements', placementRoutes);
 app.use('/api/achievements', achievementRoutes);
 app.use('/api/leaderboard', leaderboardRoutes);
+
+// Early Warning System — consolidated at-risk dashboard combining verified
+// marks-decline (IA1→IA2) and active-arrear signals, plus mentor follow-up.
+// Scope is resolved per request (student self, mentor mentees, HOD department,
+// Admin/Principal institution-wide). Attendance alerts are intentionally
+// deferred and no attendance signal exists in this surface.
+app.use('/api/early-warning', earlyWarningRoutes);
+
+// Student Growth Timeline — one chronological, record-backed view merging
+// academic marks/results, counselling, achievements, certificates, skills,
+// mentor follow-ups and verified milestones. Read-only; scope + counselling
+// privacy are resolved per request.
+app.use('/api/growth-timeline', growthTimelineRoutes);
+
+// Institution Analytics — Principal/Admin institution-wide, HOD own department,
+// Faculty assigned mentees. Read-only by construction (no mutation route on the
+// router); every metric definition ships with the payload so the dashboards
+// never restate a rule in their own words.
+app.use('/api/analytics', analyticsRoutes);
 
 // Ollama-backed AI assistant (role-scoped, advisory only, own-conversation
 // ownership enforced per request). Mounted after the password-change gate, so

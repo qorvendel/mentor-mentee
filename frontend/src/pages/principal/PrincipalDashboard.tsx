@@ -35,6 +35,9 @@ import {
   PrincipalAlerts,
 } from '../../components/principal/PrincipalActivity';
 import { PrincipalDashboardSkeleton } from '../../components/principal/PrincipalDashboardSkeleton';
+import { EarlyWarningDashboard } from '../../components/earlyWarning/EarlyWarningDashboard';
+import { InstitutionAnalytics } from '../../components/analytics/InstitutionAnalytics';
+import { LeaderboardView } from '../../components/leaderboard/LeaderboardView';
 import {
   Activity,
   AlertTriangle,
@@ -55,6 +58,7 @@ import {
   PieChart as PieChartIcon,
   Search,
   ShieldCheck,
+  ShieldAlert,
   Target,
   UserCheck,
   UserCog,
@@ -94,6 +98,8 @@ const TABS = [
   { key: 'mentoring-hods', label: 'HOD Coverage', icon: UserCog },
   { key: 'mentoring-departments', label: 'Department Overview', icon: Building2 },
   { key: 'mentoring-comparison', label: 'Department Comparison', icon: Award },
+  { key: 'mentoring-analytics', label: 'Analytics', icon: PieChartIcon },
+  { key: 'mentoring-early-warning', label: 'Early Warning', icon: ShieldAlert },
   { key: 'mentoring-reports', label: 'Institutional Reports', icon: FileText },
 ] as const;
 
@@ -273,6 +279,31 @@ export const PrincipalDashboard: React.FC<PrincipalDashboardProps> = ({
 
   const summary = dashboard?.summary;
   const deptRows = useMemo(() => departments?.departments || [], [departments]);
+
+  /* --------------------------------------------------- early warning (view-only) */
+  // The Principal's Early Warning surface is self-loading, so it renders before
+  // the shared admin-overview loading/error gates below. The API grants a
+  // Principal an institution-wide READ of the at-risk roster; follow-up editing
+  // is withheld server-side (scope.canManageFollowUp === false).
+  if (activeTab === 'mentoring-early-warning') {
+    return <EarlyWarningDashboard />;
+  }
+
+  // Institution Analytics (Step 5) — self-loading, READ-ONLY, institution-wide
+  // for the Principal. The server scopes every figure and withholds student
+  // profile access (`scope.canOpenStudentProfile === false`), so no profile link
+  // is ever rendered for this role.
+  if (activeTab === 'mentoring-analytics') {
+    return <InstitutionAnalytics />;
+  }
+
+  // Achievement Leaderboard (Step 6) — self-loading, READ-ONLY, institution-wide
+  // for the Principal. No `onViewStudent` is passed: the backend refuses the
+  // per-student detail route for PRINCIPAL (mirrors the Step 5
+  // `canOpenStudentProfile: false` policy), so no profile navigation renders.
+  if (activeTab === 'mentoring-leaderboard') {
+    return <LeaderboardView />;
+  }
 
   /* --------------------------------------------------------------- loading */
   if (loading) return <PrincipalDashboardSkeleton />;

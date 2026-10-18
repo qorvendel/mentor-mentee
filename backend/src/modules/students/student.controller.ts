@@ -315,6 +315,11 @@ export async function getStudents(req: AuthRequest, res: Response) {
         profile_completion_percentage: completionPercent,
         profile_completed_at: s.profileCompletedAt || null,
         current_mentor_name: mentorUser?.fullName || 'Not Assigned',
+        // Mentor employee ID travels with the mentor name so the Admin
+        // Mentoring Records directory can display and search by it without a
+        // second round trip. '' means "no active mentor", exactly like
+        // assignment_status === 'UNASSIGNED'.
+        mentor_employee_id: activeMentor?.employeeId || '',
         mentor_cabin: activeMentor?.cabinLocation || null,
         assignment_id: activeAsg?._id?.toString() || null,
         assignment_status: activeAsg?.status || 'UNASSIGNED',

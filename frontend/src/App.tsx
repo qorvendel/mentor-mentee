@@ -12,6 +12,7 @@ import { AccessDeniedState } from './pages/error/AccessDeniedState';
 import { SessionExpiredState } from './pages/error/SessionExpiredState';
 import { ServerErrorState } from './pages/error/ServerErrorState';
 import { NetworkErrorState } from './pages/error/NetworkErrorState';
+import { getProfileCompletion } from './utils/profileCompletion';
 
 /**
  * Role portals, the profile wizard and the AI assistant are code-split.
@@ -125,9 +126,18 @@ export const App: React.FC = () => {
     );
   }
 
-  // Student First Login Check
+  // Student First Login Check. Completion is resolved through the one shared
+  // helper so this gate, the dashboard card and the directory can never disagree.
+  // `/auth/me` carries the camelCase `profileCompleted` boolean, and its raw
+  // `student` document uses the same camelCase boolean field — neither endpoint
+  // returns the snake_case `profile_completed` key the old check looked for.
   const isStudent = user?.role === 'STUDENT';
-  const isProfileIncomplete = isStudent && !user?.profileCompleted && user?.student?.profile_completed !== 1;
+  const isProfileIncomplete =
+    isStudent &&
+    !getProfileCompletion({
+      profileCompleted: user?.profileCompleted,
+      profile_completed: user?.student?.profileCompleted === true ? 1 : 0,
+    }).complete;
 
   if (isProfileIncomplete && !justCompletedProfile) {
     return (

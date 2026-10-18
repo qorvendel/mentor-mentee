@@ -3,17 +3,30 @@ import {
   AlertTriangle,
   Award,
   Building2,
+  CheckCircle2,
+  Clock,
   Crown,
   GraduationCap,
   Info,
   Medal,
+  Search,
+  ShieldCheck,
   Sparkles,
   Target,
   Trophy,
   University,
   Users,
+  X,
+  XCircle,
 } from 'lucide-react';
-import { api, type LeaderboardEntry, type LeaderboardResponse } from '../../api/client';
+import {
+  api,
+  type LeaderboardCertificateCategory,
+  type LeaderboardDepartmentOption,
+  type LeaderboardEntry,
+  type LeaderboardResponse,
+  type LeaderboardVerificationSummary,
+} from '../../api/client';
 import { EmptyState } from '../common/EmptyState';
 import { Skeleton } from '../common/Skeleton';
 
@@ -21,13 +34,18 @@ import { Skeleton } from '../common/Skeleton';
  * Shared, read-only achievement leaderboard (presentation layer only).
  *
  * Renders exactly what `GET /api/leaderboard` returns: the scope label, the
- * caller's own rank (students), the deterministic point ranking, the
- * per-category point totals and the server definitions. Ranking, points,
- * tie-breaking, scope and authorization are computed server-side and shown
- * verbatim - this component never scores, filters or reorders anything.
+ * caller's own rank (students), the Top-3 podium, the deterministic point
+ * ranking, the per-category point totals, the certificate/verification
+ * breakdown and the server definitions. Ranking, points, tie-breaking, scope
+ * and authorization are computed server-side and shown verbatim - this
+ * component never scores or reorders anything.
  *
- * No query parameters exist for this endpoint, so no filter controls are
- * offered: the scope chip in the hero reflects the server-resolved scope.
+ * Step 6: the search box and department dropdown call the SAME endpoint with
+ * `?q=` / `?department=`. Both are validated server-side against the caller's
+ * scope (the dropdown only ever lists `availableDepartments`), the server
+ * echoes the applied filters, and a rank is always the scope-wide rank -
+ * narrowing the list never moves anybody up or down. Podium eligibility and
+ * every count come from server data; nothing is fabricated client-side.
  */
 
 type ScopeKey = LeaderboardResponse['scope'];
@@ -125,22 +143,37 @@ export const LeaderboardView: React.FC<{
   const [error, setError] = useState<string | null>(null);
   const [retrying, setRetrying] = useState(false);
 
-  const load = useCallback(async () => {
-    setError(null);
-    setRetrying(true);
-    try {
-      const res = await api.leaderboard.get();
-      setData(res.data ?? (res as any));
-    } catch (e: any) {
-      setError(e?.message || 'Unable to load the leaderboard.');
-    } finally {
-      setRetrying(false);
-    }
-  }, []);
+  // Step 6 filters. `searchInput` is what the box shows; `query` is the
+  // debounced value actually sent to the server (server-side search, never a
+  // client-side slice of server rows).
+  const [searchInput, setSearchInput] = useState('');
+  const [query, setQuery] = useState('');
+  const [department, setDepartment] = useState('');
+
+  const load = useCallback(
+    async (params?: { q?: string; department?: string }) => {
+      setError(null);
+      setRetrying(true);
+      try {
+        const res = await api.leaderboard.get(params);
+        setData(res.data ?? (res as any));
+      } catch (e: any) {
+        setError(e?.message || 'Unable to load the leaderboard.');
+      } finally {
+        setRetrying(false);
+      }
+    },
+    []
+  );
 
   useEffect(() => {
-    void load();
-  }, [load]);
+    const t = setTimeout(() => setQuery(searchInput.trim()), 300);
+    return () => clearTimeout(t);
+  }, [searchInput]);
+
+  useEffect(() => {
+    void load({ q: query || undefined, department: department || undefined });
+  }, [load, query, department]);
 
   /* ---------------------------------------------------- derived presentation */
   // NOTE: every hook must run on EVERY render, so this `useMemo` is declared
@@ -153,7 +186,11 @@ export const LeaderboardView: React.FC<{
   const derived = useMemo(() => {
     const totalPointsAwarded = entries.reduce((sum, e) => sum + (Number(e.totalPoints) || 0), 0);
     const scorers = entries.filter((e) => e.totalPoints > 0);
-    const podium = scorers.slice(0, 3);
+    // Podium eligibility (Step 6): every student with at least one verified
+    // achievement. The server's ranking guarantees eligible students always
+    // occupy ranks 1..k, so slicing the ranked list keeps rank order intact
+    // and degrades gracefully to 1-2 podium cards (or none) on its own.
+    const podium = entries.filter((e) => e.achievementCount > 0).slice(0, 3);
     const leaderPoints = podium[0]?.totalPoints ?? 0;
     const maxPoints = Math.max(1, leaderPoints);
     const hasStudents = entries.length > 0;
@@ -216,7 +253,7 @@ export const LeaderboardView: React.FC<{
             <button
               type="button"
               className="btn btn-secondary btn-sm"
-              onClick={() => void load()}
+              onClick={() => void load({ q: query || undefined, department: department || undefined })}
               disabled={retrying}
             >
               {retrying ? 'Retrying...' : 'Retry'}
@@ -244,6 +281,21 @@ export const LeaderboardView: React.FC<{
   } = derived;
 
   const serverScopeNote: string | undefined = (data as any)?.definitions?.scope;
+
+  // Step 6 data the UI offers conditionally - absent fields degrade to the
+  // pre-Step 6 experience rather than an error.
+  const departmentOptions: LeaderboardDepartmentOption[] = data.availableDepartments ?? [];
+  const certificateCategories: LeaderboardCertificateCategory[] = data.certificateCategories ?? [];
+  const verificationSummary: LeaderboardVerificationSummary | undefined = data.verificationSummary;
+  const filters = data.filters;
+  const filtering = Boolean(query || department);
+  const showDepartmentFilter = departmentOptions.length > 1;
+
+  const clearFilters = () => {
+    setSearchInput('');
+    setQuery('');
+    setDepartment('');
+  };
 
   const nameNode = (entry: LeaderboardEntry, className: string) => {
     const label = entry.fullName || entry.registerNumber;
@@ -316,6 +368,76 @@ export const LeaderboardView: React.FC<{
           </span>
         </p>
       </section>
+
+      {/* --------------------------------------------- search + department */}
+      <section className="card lb-toolbar" aria-label="Search and filter the leaderboard">
+        <div className="lb-toolbar-row">
+          <div className="lb-search">
+            <Search size={16} aria-hidden="true" />
+            <input
+              type="search"
+              className="lb-search-input"
+              placeholder="Search by name or register number"
+              aria-label="Search the leaderboard by student name or register number"
+              value={searchInput}
+              onChange={(e) => setSearchInput(e.target.value)}
+            />
+          </div>
+          {showDepartmentFilter && (
+            <div className="lb-filter">
+              <label htmlFor="lb-dept-filter" className="lb-filter-label">
+                Department
+              </label>
+              <select
+                id="lb-dept-filter"
+                className="lb-filter-select"
+                value={department}
+                onChange={(e) => setDepartment(e.target.value)}
+              >
+                <option value="">All departments ({departmentOptions.length})</option>
+                {departmentOptions.map((d) => (
+                  <option key={d.id} value={d.id}>
+                    {d.name || d.code || 'Department'}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+          {filtering && (
+            <button type="button" className="btn btn-outline btn-sm lb-toolbar-clear" onClick={clearFilters}>
+              <X size={14} aria-hidden="true" />
+              Clear
+            </button>
+          )}
+        </div>
+        <p className="lb-toolbar-note" role="status">
+          {filtering ? (
+            <>
+              Showing {entries.length} of {data.totalStudents} students in scope. Ranks stay scope-wide -
+              searching or filtering never moves anybody up or down.
+            </>
+          ) : (
+            <>
+              Search matches student names and register numbers, and the department list only shows what
+              you are authorized to view - both are resolved by the server.
+            </>
+          )}
+        </p>
+      </section>
+
+      {/* ------------------------------------------ filtered: no matches */}
+      {filtering && entries.length === 0 && (
+        <EmptyState
+          icon={<Search size={40} aria-hidden="true" />}
+          title="No students match"
+          description={`No student in your ${data.scopeLabel.toLowerCase()} scope matches the current search or department filter. The scope totals above are unchanged.`}
+          action={
+            <button type="button" className="btn btn-secondary" onClick={clearFilters}>
+              Clear search and filters
+            </button>
+          }
+        />
+      )}
 
       {/* --------------------------------------------------- summary cards */}
       <div className="lb-stat-grid">
@@ -465,50 +587,76 @@ export const LeaderboardView: React.FC<{
                 <li
                   key={entry.studentId}
                   className={[
-                    'lb-podium-card',
-                    `lb-podium-card--${tier}`,
-                    isHighlighted ? 'lb-podium-card--self' : '',
+                    'lb-podium-item',
+                    `lb-podium-item--${tier}`,
+                    isHighlighted ? 'lb-podium-item--self' : '',
                   ]
                     .filter(Boolean)
                     .join(' ')}
                 >
-                  <span className={`lb-podium-rank lb-podium-rank--${tier}`}>{ordinal(entry.rank)}</span>
-                  <div className={`lb-podium-medal lb-podium-medal--${tier}`} aria-hidden="true">
-                    {tier === 'first' ? <Crown size={24} /> : <Medal size={22} color={MEDAL_COLOR[index]} />}
-                  </div>
-                  <div className={`lb-avatar lb-avatar--${tier}`} aria-hidden="true">
-                    {initialsOf(entry.fullName, entry.registerNumber)}
-                  </div>
-                  <div className="lb-podium-name">
-                    {nameNode(entry, 'lb-podium-name-text')}
-                    {isHighlighted && <span className="badge badge-info lb-you-chip">You</span>}
-                  </div>
-                  <div className="lb-podium-reg">{entry.registerNumber}</div>
-                  <div className="lb-podium-meta">
-                    {entry.departmentName || 'Department n/a'}
-                    {entry.batchName ? ` - ${entry.batchName}` : ''}
-                  </div>
-                  <div className="lb-podium-points">
-                    <strong>{entry.totalPoints}</strong>
-                    <span>pts</span>
-                  </div>
-                  <div className="lb-podium-ach">
-                    <Award size={14} aria-hidden="true" />
-                    {entry.achievementCount} verified {entry.achievementCount === 1 ? 'achievement' : 'achievements'}
-                  </div>
+                  {/* Gold: floating crown above the centre podium block. */}
+                  {tier === 'first' && (
+                    <div className="lb-podium-crown" aria-hidden="true">
+                      <Crown size={26} />
+                    </div>
+                  )}
                   <div
-                    className="progress-track"
-                    role="img"
-                    aria-label={`${entry.totalPoints} of ${maxPoints} leader points`}
-                    style={{ marginTop: 'auto' }}
+                    className={[
+                      'lb-podium-card',
+                      `lb-podium-card--${tier}`,
+                      isHighlighted ? 'lb-podium-card--self' : '',
+                    ]
+                      .filter(Boolean)
+                      .join(' ')}
                   >
+                    <span className={`lb-podium-rank lb-podium-rank--${tier}`}>{ordinal(entry.rank)}</span>
+                    <div className={`lb-podium-medal lb-podium-medal--${tier}`} aria-hidden="true">
+                      {tier === 'first' ? <Crown size={24} /> : <Medal size={22} color={MEDAL_COLOR[index]} />}
+                    </div>
+                    <div className={`lb-avatar lb-avatar--${tier}`} aria-hidden="true">
+                      {initialsOf(entry.fullName, entry.registerNumber)}
+                    </div>
+                    <div className="lb-podium-name">
+                      {nameNode(entry, 'lb-podium-name-text')}
+                      {isHighlighted && <span className="badge badge-info lb-you-chip">You</span>}
+                    </div>
+                    <div className="lb-podium-reg">{entry.registerNumber}</div>
+                    <div className="lb-podium-meta">
+                      {entry.departmentName || 'Department n/a'}
+                      {entry.batchName ? ` - ${entry.batchName}` : ''}
+                    </div>
+                    <div className="lb-podium-points">
+                      <strong>{entry.totalPoints}</strong>{' '}
+                      <span>pts</span>
+                    </div>
+                    <div className="lb-podium-ach">
+                      <Award size={14} aria-hidden="true" />
+                      {entry.achievementCount} verified {entry.achievementCount === 1 ? 'achievement' : 'achievements'}
+                    </div>
+                    {entry.achievementCount > 0 && (
+                      <span className="badge badge-success lb-verified-chip">
+                        <ShieldCheck size={12} aria-hidden="true" />
+                        Verified achievements
+                      </span>
+                    )}
                     <div
-                      className="progress-fill lb-fill--podium"
-                      style={{
-                        width: `${Math.max(3, (entry.totalPoints / maxPoints) * 100)}%`,
-                        background: index === 0 ? 'var(--gold-500)' : 'var(--slate-400)',
-                      }}
-                    />
+                      className="progress-track"
+                      role="img"
+                      aria-label={`${entry.totalPoints} of ${maxPoints} leader points`}
+                      style={{ marginTop: 'auto' }}
+                    >
+                      <div
+                        className="progress-fill lb-fill--podium"
+                        style={{
+                          width: `${Math.max(3, (entry.totalPoints / maxPoints) * 100)}%`,
+                          background: index === 0 ? 'var(--gold-500)' : 'var(--slate-400)',
+                        }}
+                      />
+                    </div>
+                  </div>
+                  {/* Podium step: 1st block is the tallest, 2nd sits left, 3rd right. */}
+                  <div className={`lb-podium-step lb-podium-step--${tier}`} aria-hidden="true">
+                    <span className="lb-podium-step-rank">{ordinal(entry.rank)}</span>
                   </div>
                 </li>
               );
@@ -570,6 +718,119 @@ export const LeaderboardView: React.FC<{
         </section>
       )}
 
+      {/* ------------------------------------ certificates + verification */}
+      {certificateCategories.length > 0 && (
+        <section className="card lb-cert" aria-labelledby="lb-cert-title">
+          <div className="lb-section-head">
+            <h3 id="lb-cert-title" className="lb-section-title">
+              <ShieldCheck size={17} aria-hidden="true" />
+              Certificates &amp; verification
+            </h3>
+            <p className="lb-section-sub">
+              Document and achievement records in the current view. Only Approved achievement rows ever
+              award leaderboard points; certificates are counted, never scored.
+            </p>
+          </div>
+
+          {verificationSummary && (
+            <ul className="lb-verif-strip" aria-label="Verification status summary">
+              <li className="lb-verif-item lb-verif-item--verified">
+                <CheckCircle2 size={15} aria-hidden="true" />
+                <strong>{verificationSummary.achievements.approved}</strong>{' '}
+                <span>
+                  verified achievements - {verificationSummary.achievements.approvedPoints} pts
+                </span>
+              </li>
+              <li className="lb-verif-item lb-verif-item--pending">
+                <Clock size={15} aria-hidden="true" />
+                <strong>{verificationSummary.achievements.pending}</strong>{' '}
+                <span>pending verification</span>
+              </li>
+              <li className="lb-verif-item lb-verif-item--rejected">
+                <XCircle size={15} aria-hidden="true" />
+                <strong>{verificationSummary.achievements.rejected}</strong>{' '}
+                <span>rejected - 0 pts</span>
+              </li>
+              {verificationSummary.achievements.duplicatesIgnored > 0 && (
+                <li className="lb-verif-item lb-verif-item--dup">
+                  <Info size={15} aria-hidden="true" />
+                  <strong>{verificationSummary.achievements.duplicatesIgnored}</strong>{' '}
+                  <span>
+                    duplicate {verificationSummary.achievements.duplicatesIgnored === 1 ? 'record' : 'records'}{' '}
+                    ignored (counted once)
+                  </span>
+                </li>
+              )}
+              <li className="lb-verif-item">
+                <Award size={15} aria-hidden="true" />
+                <strong>
+                  {verificationSummary.certificates.verified}/{verificationSummary.certificates.total}
+                </strong>{' '}
+                <span>
+                  certificates verified (
+                  {verificationSummary.certificates.pending} pending,{' '}
+                  {verificationSummary.certificates.rejected} rejected)
+                </span>
+              </li>
+            </ul>
+          )}
+
+          <ul className="lb-cert-list">
+            {certificateCategories.map((c) => (
+              <li key={c.key} className="lb-cert-row">
+                <div className="lb-cert-head">
+                  <span className="lb-cert-name">{c.label}</span>
+                  <span className="lb-cert-total">
+                    {c.certificates.total === 0
+                      ? 'No certificates yet'
+                      : `${c.certificates.total} ${c.certificates.total === 1 ? 'certificate' : 'certificates'}`}
+                  </span>
+                </div>
+                <div className="lb-cert-counts">
+                  <span className="lb-cert-count lb-cert-count--verified">
+                    <CheckCircle2 size={12} aria-hidden="true" />
+                    {c.certificates.verified} verified
+                  </span>
+                  <span className="lb-cert-count lb-cert-count--pending">
+                    <Clock size={12} aria-hidden="true" />
+                    {c.certificates.pending} pending
+                  </span>
+                  <span className="lb-cert-count lb-cert-count--rejected">
+                    <XCircle size={12} aria-hidden="true" />
+                    {c.certificates.rejected} rejected
+                  </span>
+                </div>
+                <div className="lb-cert-ach">
+                  {c.achievements ? (
+                    <>
+                      <Target size={13} aria-hidden="true" />
+                      <span>
+                        {c.achievements.verified} verified{' '}
+                        {c.achievements.verified === 1 ? 'achievement' : 'achievements'} -{' '}
+                        {c.achievements.verifiedPoints} pts
+                        {c.achievements.pending > 0 && ` - ${c.achievements.pending} pending`}
+                        {c.achievements.rejected > 0 && ` - ${c.achievements.rejected} rejected`}
+                      </span>
+                    </>
+                  ) : (
+                    <span className="lb-cert-ach--none">
+                      No dedicated achievement category exists for this view - certificates only.
+                    </span>
+                  )}
+                </div>
+              </li>
+            ))}
+          </ul>
+          <p className="lb-footnote">
+            <Info size={13} aria-hidden="true" />
+            <span>
+              Buckets mirror the certificate categories stored in the system. Pending and rejected records
+              are shown for transparency and always contribute 0 points.
+            </span>
+          </p>
+        </section>
+      )}
+
       {/* ------------------------------------------------- full ranking */}
       {!hasStudents ? (
         <EmptyState
@@ -585,9 +846,11 @@ export const LeaderboardView: React.FC<{
               Full ranking
             </h3>
             <p className="lb-section-sub">
-              {hasVerifiedPoints
-                ? `All ${data.totalStudents} ${data.totalStudents === 1 ? 'student' : 'students'} in scope, ranked by verified points.`
-                : 'No verified points yet - every student in scope is listed at 0 points.'}
+              {filtering
+                ? `Showing ${entries.length} of ${data.totalStudents} ${data.totalStudents === 1 ? 'student' : 'students'} in scope - ranks stay scope-wide.`
+                : hasVerifiedPoints
+                  ? `All ${data.totalStudents} ${data.totalStudents === 1 ? 'student' : 'students'} in scope, ranked by verified points.`
+                  : 'No verified points yet - every student in scope is listed at 0 points.'}
             </p>
           </div>
           <div className="card lb-table-card">
@@ -628,7 +891,9 @@ export const LeaderboardView: React.FC<{
                       ? entry.studentId === highlightStudentId
                       : isSelf;
                     const level = levelFor(entry);
-                    const podiumRow = entry.totalPoints > 0 && entry.rank <= 3;
+                    // Podium rows mirror podium eligibility: any student with a
+                    // verified achievement inside the top ranks (Step 6).
+                    const podiumRow = entry.achievementCount > 0 && entry.rank <= 3;
                     const rowClass = [
                       'lb-row',
                       podiumRow ? `lb-row--${entry.rank}` : '',

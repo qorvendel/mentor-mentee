@@ -22,6 +22,7 @@ import { DashboardSkeleton, ReportsSkeleton } from '../../components/common/Skel
 import { NetworkErrorState } from '../error/NetworkErrorState';
 import { ServiceUnavailableState } from '../error/ServiceUnavailableState';
 import { ServerErrorState } from '../error/ServerErrorState';
+import { InstitutionAnalytics } from '../../components/analytics/InstitutionAnalytics';
 import {
   BarChart3,
   PieChart as PieChartIcon,
@@ -44,6 +45,8 @@ import {
 interface AdminMentoringDashboardProps {
   currentTab: string;
   onSelectTab: (tab: string) => void;
+  /** Forwarded to Institution Analytics so a drill row can open a profile. */
+  onOpenStudent?: (studentId: string) => void;
 }
 
 /** Inner tabs of the mentoring dashboard. `onSelectTab` moves the sidebar too. */
@@ -52,6 +55,7 @@ const TABS = [
   { id: 'hods', label: 'HOD Overview', icon: UserCog },
   { id: 'departments', label: 'Departments', icon: Building2 },
   { id: 'comparison', label: 'Comparison', icon: Award },
+  { id: 'analytics', label: 'Analytics', icon: PieChartIcon },
   { id: 'reports', label: '30-Day Report', icon: FileText },
 ] as const;
 
@@ -313,6 +317,7 @@ interface DrillState {
 export const AdminMentoringDashboard: React.FC<AdminMentoringDashboardProps> = ({
   currentTab,
   onSelectTab,
+  onOpenStudent,
 }) => {
   const toast = useToast();
 
@@ -1054,6 +1059,9 @@ export const AdminMentoringDashboard: React.FC<AdminMentoringDashboardProps> = (
           </div>
         </div>
       )}
+
+      {/* ============================ ANALYTICS ============================ */}
+      {currentTab === 'mentoring-analytics' && <InstitutionAnalytics onOpenStudent={onOpenStudent} />}
 
       {/* ============================ 30-DAY REPORT ============================ */}
       {currentTab === 'mentoring-reports' && (

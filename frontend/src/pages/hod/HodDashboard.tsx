@@ -20,6 +20,8 @@ import { LeaderboardView } from '../../components/leaderboard/LeaderboardView';
 import { StudentDetailsView } from '../common/StudentDetailsView';
 import { HodMarksManagement } from './HodMarksManagement';
 import { HodClassManagement } from './HodClassManagement';
+import { EarlyWarningDashboard } from '../../components/earlyWarning/EarlyWarningDashboard';
+import { InstitutionAnalytics } from '../../components/analytics/InstitutionAnalytics';
 import { Modal } from '../../components/common/Modal';
 import { PageHeader } from '../../components/common/PageHeader';
 import { EmptyState } from '../../components/common/EmptyState';
@@ -556,6 +558,19 @@ export const HodDashboard: React.FC<HodDashboardProps> = ({ currentTab, onSelect
 
   if (selectedStudentId) {
     return <StudentDetailsView studentId={selectedStudentId} onBack={() => setSelectedStudentId(null)} />;
+  }
+
+  // Early Warning System — self-loading, so it renders before the shared
+  // department loading/error gates below. Scope is enforced by the API.
+  if (currentTab === 'early-warning') {
+    return <EarlyWarningDashboard />;
+  }
+
+  // Institution Analytics (Step 5) — self-loading, READ-ONLY, scoped to the
+  // HOD's OWN department by the server. A foreign-department filter is a 403
+  // at the API, never an empty success, so the client never offers one.
+  if (currentTab === 'analytics') {
+    return <InstitutionAnalytics onOpenStudent={setSelectedStudentId} />;
   }
 
   if (loading) {
@@ -1219,7 +1234,9 @@ export const HodDashboard: React.FC<HodDashboardProps> = ({ currentTab, onSelect
       {currentTab === 'placement' && <HodPlacementPanel />}
 
       {/* ============================ LEADERBOARD ============================ */}
-      {currentTab === 'leaderboard' && <LeaderboardView />}
+      {currentTab === 'leaderboard' && (
+        <LeaderboardView onViewStudent={(id) => setSelectedStudentId(id)} />
+      )}
 
       {/* ============================ MEETINGS ============================ */}
       {currentTab === 'meetings' && (

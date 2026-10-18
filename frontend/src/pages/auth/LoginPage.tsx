@@ -8,6 +8,7 @@ import {
   Eye,
   EyeOff,
   Download,
+  Info,
   UserRound,
   Users,
   GraduationCap,
@@ -138,7 +139,11 @@ export const LoginPage: React.FC = () => {
       </section>
 
       {/* ---------------------------------------------------------------
-          Right (desktop) / below (mobile): sign-in card
+          Right (desktop) / below (mobile): the navy environment hosts a clean
+          white sign-in card — thin gold border, softly rounded corners and a
+          restrained shadow — centred vertically in the panel, exactly as the
+          approved reference shows. The official crest carries its own light
+          plate, so the card's off-white fill lets it sit flush with no seam.
           --------------------------------------------------------------- */}
       <section className="lg-panel">
         <div className="lg-card">
@@ -151,10 +156,11 @@ export const LoginPage: React.FC = () => {
               />
             </span>
             <span className="lg-card-college">K.S.R. COLLEGE OF ENGINEERING</span>
-            <span className="lg-card-system">Digital Mentor–Mentee Management System</span>
+            <span className="lg-card-autonomous">(Autonomous)</span>
+            <span className="lg-card-address">Tiruchengode - 637 215, Namakkal (Dt).</span>
             <span className="lg-card-divider" aria-hidden="true" />
-            <h2 className="lg-title">WELCOME BACK</h2>
-            <p className="lg-sub">Sign in to your secured campus portal.</p>
+            <h2 className="lg-title">Welcome Back</h2>
+            <p className="lg-sub">Sign in to continue to your account</p>
           </div>
 
           {error && (
@@ -166,52 +172,54 @@ export const LoginPage: React.FC = () => {
 
           <form onSubmit={handleSubmit} noValidate>
             <div className="form-group">
-              <label className="form-label" htmlFor="login-username">
-                <span className="lg-label-inner">
-                  <UserRound size={14} /> Username or Register Number
-                </span>
-                <span className="required-star">*</span>
+              <label className="sr-only" htmlFor="login-username">
+                Username or register number
               </label>
-              <input
-                id="login-username"
-                type="text"
-                className="form-control"
-                value={username}
-                onChange={(e) => setUsername(e.target.value)}
-                placeholder="e.g. Ksrce@admin or 731522104001"
-                required
-                autoComplete="username"
-                aria-label="Username or register number"
-              />
+              <div className="lg-field">
+                <span className="lg-field-icon" aria-hidden="true">
+                  <UserRound size={17} />
+                </span>
+                <input
+                  id="login-username"
+                  type="text"
+                  className="form-control"
+                  value={username}
+                  onChange={(e) => setUsername(e.target.value)}
+                  placeholder="Username or Register Number"
+                  required
+                  autoComplete="username"
+                  aria-label="Username or register number"
+                />
+              </div>
             </div>
 
             <div className="form-group">
-              <label className="form-label" htmlFor="login-password">
-                <span className="lg-label-inner">
-                  <Lock size={14} /> Password
-                </span>
-                <span className="required-star">*</span>
+              <label className="sr-only" htmlFor="login-password">
+                Password
               </label>
-              <div className="lg-password-wrap">
+              <div className="lg-field">
+                <span className="lg-field-icon" aria-hidden="true">
+                  <Lock size={17} />
+                </span>
                 <input
                   id="login-password"
                   type={showPassword ? 'text' : 'password'}
-                  className="form-control"
+                  className="form-control lg-field-has-toggle"
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
-                  placeholder="Enter your account password"
+                  placeholder="Password"
                   required
                   autoComplete="current-password"
                   aria-label="Password"
                 />
                 <button
                   type="button"
-                  onClick={() => setShowPassword(!showPassword)}
+                  onClick={() => setShowPassword((v) => !v)}
                   className="lg-password-toggle"
                   aria-label={showPassword ? 'Hide password' : 'Show password'}
                   aria-pressed={showPassword}
                 >
-                  {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
+                  {showPassword ? <EyeOff size={17} /> : <Eye size={17} />}
                 </button>
               </div>
             </div>
@@ -236,7 +244,9 @@ export const LoginPage: React.FC = () => {
               </div>
               <div className="lg-pwa-row">
                 <button type="button" onClick={promptInstall} className="lg-pwa-btn">
-                  <Download size={15} /> Download / Install KSRCE Web App
+                  <Download size={15} />
+                  Install as PWA
+                  <Info size={14} aria-hidden="true" />
                 </button>
               </div>
             </>

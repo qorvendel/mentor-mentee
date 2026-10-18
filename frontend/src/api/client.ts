@@ -891,6 +891,120 @@ export interface InternalMarksResponse {
   marks: InternalMarkRow[];
 }
 
+/* -------------------------------------------------- academic performance */
+
+/**
+ * Academic Performance Intelligence (`GET /marks/student/:id/performance`).
+ *
+ * Every value below is computed on the SERVER from genuinely stored
+ * `InternalMark` rows by `academic-performance.service.ts`. A component that
+ * has not been entered is `null` — NEVER 0 — and is excluded from every
+ * average. Percentages are normalised per component (IA1/50, IA2/50, End
+ * Semester/100) so raw scores from different scales are never compared.
+ *
+ * The UI renders these values verbatim: it never recomputes a percentage, an
+ * average, a direction or a band, and never invents a blended
+ * internal-plus-end-semester grade.
+ */
+export type TrendDirection = 'IMPROVED' | 'DECLINED' | 'UNCHANGED' | 'INSUFFICIENT_DATA';
+
+export type PerformanceBandStatus =
+  | 'DISTINCTION'
+  | 'FIRST_CLASS'
+  | 'SECOND_CLASS'
+  | 'PASS'
+  | 'NEEDS_IMPROVEMENT';
+
+export interface AcademicMarkValue {
+  mark: number | null;
+  max: number;
+  percentage: number | null;
+  recorded: boolean;
+}
+
+export interface AcademicAssessmentComparison {
+  from: MarkEntryType;
+  to: MarkEntryType;
+  fromPercentage: number | null;
+  toPercentage: number | null;
+  deltaPercentage: number | null;
+  direction: TrendDirection;
+}
+
+export interface AcademicSubjectPerformance {
+  semesterNumber: number;
+  subjectCode: string;
+  subjectName: string;
+  ia1: AcademicMarkValue;
+  ia2: AcademicMarkValue;
+  endSem: AcademicMarkValue;
+  internalTotal: number | null;
+  internalPercentage: number | null;
+  /** The record-book PDF's "Total (of recorded marks)". */
+  totalOfRecorded: number | null;
+  recordedComponents: number;
+  comparisons: AcademicAssessmentComparison[];
+  status: PerformanceBandStatus | null;
+  statusLabel: string | null;
+  statusPercentage: number | null;
+  lastUpdatedAt: string | null;
+  updatedByName: string;
+}
+
+export interface AcademicAssessmentAggregate {
+  markType: MarkEntryType;
+  label: string;
+  max: number;
+  recorded: number;
+  missing: number;
+  averagePercentage: number | null;
+}
+
+export interface AcademicDirectionTally {
+  improved: number;
+  declined: number;
+  unchanged: number;
+  insufficientData: number;
+}
+
+export interface AcademicSemesterTrendPoint {
+  semesterNumber: number;
+  subjectCount: number;
+  ia1Percentage: number | null;
+  ia2Percentage: number | null;
+  internalPercentage: number | null;
+  endSemPercentage: number | null;
+}
+
+export interface AcademicPerformanceThresholds {
+  significantChangePctPoints: number;
+  bands: Array<{ status: PerformanceBandStatus; label: string; minPercentage: number }>;
+  bandBasis: string;
+  note: string;
+}
+
+export interface AcademicPerformance {
+  summary: {
+    totalSubjects: number;
+    semesters: number[];
+    subjectsRecorded: number;
+    assessments: AcademicAssessmentAggregate[];
+    internal: { recorded: number; missing: number; averagePercentage: number | null };
+    endSemester: { recorded: number; missing: number; averagePercentage: number | null };
+    ia1ToIa2: AcademicDirectionTally;
+    ia2ToEndSem: AcademicDirectionTally;
+  };
+  subjects: AcademicSubjectPerformance[];
+  trend: AcademicSemesterTrendPoint[];
+  thresholds: AcademicPerformanceThresholds;
+}
+
+export interface AcademicPerformanceResponse {
+  student: { id: string; registerNumber: string; fullName: string };
+  permission: MarkEntryPermissionState;
+  performance: AcademicPerformance;
+}
+
 /** One mentor correction request with its full audit trail fields. */
 export interface MarkUpdateRequest {
   id: string;
@@ -923,6 +1037,695 @@ export interface MarkUpdateRequest {
 
 /** The three download modes served by `GET /api/pdf/student/:id`. */
 export type StudentPdfMode = 'full' | 'internal' | 'mentor-documents';
+
+/* --------------------------------------------------- Early warning (at-risk) */
+
+/** The two independently-verified conditions this phase implements. */
+export type EarlyWarningType = 'MARKS_DECLINE' | 'ACTIVE_ARREAR';
+export type EarlyWarningSeverity = 'HIGH' | 'MEDIUM' | 'LOW';
+export type EarlyWarningFollowUpStatus =
+  | 'OPEN'
+  | 'ACKNOWLEDGED'
+  | 'IN_PROGRESS'
+  | 'RESOLVED'
+  | 'DISMISSED';
+
+/** One verified warning. Every field is server-computed; the UI never re-derives it. */
+export interface EarlyWarningAlert {
+  alertKey: string;
+  type: EarlyWarningType;
+  typeLabel: string;
+  severity: EarlyWarningSeverity;
+  severityLabel: string;
+  severityReason: string;
+  subjectCode: string;
+  subjectName: string;
+  semester: number | null;
+  assessmentPeriod: string;
+  periodLabel: string;
+  evidence: string;
+  ia1Percentage: number | null;
+  ia2Percentage: number | null;
+  declinePercentagePoints: number | null;
+  activeArrearCount: number | null;
+  sourceUpdatedAt: string | null;
+  sourceUpdatedByName: string;
+  status: EarlyWarningFollowUpStatus;
+  statusLabel: string;
+  note: string;
+  updatedByName: string;
+  updatedAt: string | null;
+}
+
+/** One at-risk student with all of their verified warnings. */
+export interface EarlyWarningStudentGroup {
+  studentId: string;
+  registerNumber: string;
+  fullName: string;
+  departmentId: string;
+  departmentName: string;
+  departmentCode: string;
+  batchId: string;
+  batchName: string;
+  section: string;
+  year: number | null;
+  mentorId: string;
+  mentorName: string;
+  warnings: EarlyWarningAlert[];
+  warningCount: number;
+  activeWarningCount: number;
+  conditionCount: number;
+  hasMultipleConditions: boolean;
+  conditions: { marksDecline: number; activeArrear: number };
+  highestSeverity: EarlyWarningSeverity;
+  priorityReasons: string[];
+}
+
+export interface EarlyWarningScope {
+  role: string;
+  label: string;
+  description: string;
+  canManageFollowUp: boolean;
+  departmentId: string;
+}
+
+/**
+ * Presence-only summary of the source records behind the current response.
+ * Lets the student view distinguish "nothing recorded yet" from "recorded and
+ * clean" without ever treating a missing component as a zero or a cleared
+ * arrear.
+ */
+export interface EarlyWarningDataAvailability {
+  studentsInScope: number;
+  studentsWithMarks: number;
+  studentsWithoutMarks: number;
+  /** Subject rows with both IA1 and IA2 recorded (eligible for a decline check). */
+  comparableAssessments: number;
+  /** Subject rows missing IA1 and/or IA2 (never compared, never a zero). */
+  incompleteAssessments: number;
+  academicRecords: number;
+  /** AcademicRecord rows carrying at least one arrear subject entry. */
+  arrearDeclarations: number;
+}
+
+export interface EarlyWarningSeverityRules {
+  effective: {
+    marksDecline: { highPp: number; mediumPp: number; minPp: number };
+    arrear: { highCount: number; mediumCount: number };
+  };
+  defaults: {
+    marksDecline: { highPp: number; mediumPp: number; minPp: number };
+    arrear: { highCount: number; mediumCount: number };
+  };
+  source: 'default' | 'settings';
+  warning?: string;
+  keys?: Record<string, string>;
+  note?: string;
+}
+
+export interface EarlyWarningFilters {
+  departments: Array<{ id: string; name: string; code: string }>;
+  batches: Array<{ id: string; name: string }>;
+  sections: string[];
+  warningTypes: Array<{ value: EarlyWarningType; label: string }>;
+  severities: Array<{ value: EarlyWarningSeverity; label: string }>;
+  statuses: Array<{ value: EarlyWarningFollowUpStatus; label: string }>;
+}
+
+export interface EarlyWarningSummaryCounts {
+  totalStudents: number;
+  totalWarnings: number;
+  multiConditionStudents: number;
+  byType: Record<EarlyWarningType, number>;
+  bySeverity: Record<EarlyWarningSeverity, number>;
+  byStatus: Record<EarlyWarningFollowUpStatus, number>;
+}
+
+export interface EarlyWarningAlertsQuery {
+  search?: string;
+  departmentId?: string;
+  batchId?: string;
+  section?: string;
+  warningType?: string;
+  severity?: string;
+  status?: string;
+  page?: number;
+  limit?: number;
+}
+
+export interface EarlyWarningAlertsResponse {
+  scope: EarlyWarningScope;
+  dataAvailability: EarlyWarningDataAvailability;
+  severityRules: EarlyWarningSeverityRules;
+  filters: EarlyWarningFilters;
+  summary: EarlyWarningSummaryCounts;
+  students: EarlyWarningStudentGroup[];
+  pagination: { page: number; limit: number; total: number; pages: number; hasMore: boolean };
+  appliedFilters: Record<string, string>;
+  generatedAt: string;
+}
+
+/** Writable severity banding accepted by `PUT /api/early-warning/settings` (Admin). */
+export interface EarlyWarningSettingsInput {
+  marksDecline: { highPp: number; mediumPp: number; minPp: number };
+  arrear: { highCount: number; mediumCount: number };
+}
+
+/* ------------------------------------------------ Smart Mentor Dashboard (Step 3) */
+
+/** Compact, per-mentee academic summary computed by the Step-1 engine. */
+export interface MentorAcademicSummary {
+  hasMarks: boolean;
+  subjectsRecorded: number;
+  semesters: number[];
+  ia1AveragePercentage: number | null;
+  ia2AveragePercentage: number | null;
+  internalAveragePercentage: number | null;
+  endSemAveragePercentage: number | null;
+  improvedSubjects: number;
+  declinedSubjects: number;
+  unchangedSubjects: number;
+  insufficientSubjects: number;
+  missingInternalComponents: number;
+}
+
+export interface MentorWarningSummary {
+  total: number;
+  marksDecline: number;
+  activeArrear: number;
+  highestSeverity: EarlyWarningSeverity | null;
+  types: EarlyWarningType[];
+  pendingFollowUps: number;
+  byStatus: Record<EarlyWarningFollowUpStatus, number>;
+}
+
+export interface MentorCounsellingSummary {
+  count: number;
+  lastDate: string | null;
+  lastCategories: string[];
+  lastMentorName: string;
+  lastRecordKind: string;
+}
+
+/** The most urgent warning's follow-up state (kept separate from the warning itself). */
+export interface MentorFollowUpSummary {
+  alertKey: string;
+  status: EarlyWarningFollowUpStatus;
+  statusLabel: string;
+  note: string;
+  updatedByName: string;
+  updatedAt: string | null;
+  warningType: EarlyWarningType;
+  subjectCode: string;
+  subjectName: string;
+  periodLabel: string;
+}
+
+export interface MentorMenteeRow {
+  studentId: string;
+  registerNumber: string;
+  fullName: string;
+  departmentId: string;
+  departmentName: string;
+  departmentCode: string;
+  batchId: string;
+  batchName: string;
+  section: string;
+  year: number | null;
+  isActive: boolean;
+  academic: MentorAcademicSummary;
+  warnings: MentorWarningSummary;
+  followUp: MentorFollowUpSummary | null;
+  counselling: MentorCounsellingSummary;
+  activeArrears: number;
+  totalArrears: number;
+}
+
+export interface MentorRecentCounsellingRow {
+  id: string;
+  studentId: string;
+  registerNumber: string;
+  fullName: string;
+  date: string;
+  categories: string[];
+  mentorName: string;
+  recordKind: string;
+}
+
+export interface MentorDashboardScope {
+  role: 'FACULTY';
+  label: string;
+  description: string;
+  canManageFollowUp: boolean;
+  mentorId: string;
+  mentorName: string;
+  departmentName: string;
+}
+
+export interface MentorDashboardResponse {
+  scope: MentorDashboardScope;
+  totals: {
+    mentees: number;
+    activeMentees: number;
+    menteesAtRisk: number;
+    menteesWithoutWarnings: number;
+  };
+  academic: {
+    studentsWithMarks: number;
+    studentsWithoutMarks: number;
+    subjectsAnalyzed: number;
+    averageInternalPercentage: number | null;
+    averageEndSemPercentage: number | null;
+    studentsWithDecline: number;
+    studentsWithImprovement: number;
+    recordedInternalComponents: number;
+    missingInternalComponents: number;
+  };
+  warnings: {
+    totalWarnings: number;
+    studentsAtRisk: number;
+    multiConditionStudents: number;
+    pendingFollowUps: number;
+    byType: Record<EarlyWarningType, number>;
+    bySeverity: Record<EarlyWarningSeverity, number>;
+    byStatus: Record<EarlyWarningFollowUpStatus, number>;
+  };
+  counselling: {
+    totalSessions: number;
+    sessionsLast30Days: number;
+    studentsWithSessions: number;
+    studentsWithoutSessions: number;
+    recent: MentorRecentCounsellingRow[];
+  };
+  mentees: MentorMenteeRow[];
+  generatedAt: string;
+}
+
+/* --------------------------------------------------- Student Growth Timeline types */
+
+export type GrowthEventType =
+  | 'ACADEMIC_MARK'
+  | 'ACADEMIC_RESULT'
+  | 'ACADEMIC_IMPROVEMENT'
+  | 'COUNSELLING'
+  | 'ACHIEVEMENT'
+  | 'CERTIFICATE'
+  | 'SKILL'
+  | 'FOLLOW_UP'
+  | 'MILESTONE';
+
+export type GrowthFilterGroup =
+  | 'academic'
+  | 'counselling'
+  | 'achievements'
+  | 'skills'
+  | 'followups';
+
+/** One chronological, record-backed event on a student's growth timeline. */
+export interface GrowthTimelineEvent {
+  id: string;
+  type: GrowthEventType;
+  typeLabel: string;
+  group: GrowthFilterGroup;
+  title: string;
+  summary: string;
+  /** ISO timestamp, or null when the source record carries no usable date. */
+  date: string | null;
+  dateOnly: string | null;
+  hasDate: boolean;
+  dateLabel: string;
+  verified: boolean;
+  verificationLabel: string;
+  details: Array<{ label: string; value: string }>;
+  link: { kind: string; recordId: string; tab: string; label: string } | null;
+  /** True when sensitive fields were withheld for the caller's role. */
+  restricted: boolean;
+}
+
+export interface GrowthTimelineResponse {
+  scope: {
+    role: string;
+    label: string;
+    description: string;
+    studentLabel: string;
+    canViewCounsellingNotes: boolean;
+    canManageFollowUp: boolean;
+    studentId: string;
+    registerNumber: string;
+    fullName: string;
+    departmentName: string;
+    batchName: string;
+    section: string;
+    year: number | null;
+    mentorName: string;
+  };
+  summary: {
+    total: number;
+    dated: number;
+    undated: number;
+    verified: number;
+    pending: number;
+    byType: Record<string, number>;
+    byGroup: Record<string, number>;
+    firstEventDate: string | null;
+    lastEventDate: string | null;
+  };
+  filters: {
+    applied: {
+      groups: GrowthFilterGroup[];
+      types: GrowthEventType[];
+      from: string | null;
+      to: string | null;
+      query: string;
+      verifiedOnly: 'true' | 'false' | null;
+    };
+    returned: number;
+    available: number;
+  };
+  events: GrowthTimelineEvent[];
+  generatedAt: string;
+}
+
+export interface GrowthTimelineQuery {
+  groups?: GrowthFilterGroup[];
+  types?: GrowthEventType[];
+  from?: string;
+  to?: string;
+  q?: string;
+  verified?: 'true' | 'false';
+}
+
+/* ------------------------------------------------------- Institution analytics (Step 5) types */
+
+/** Which active filter(s) change a metric — mirrors `AnalyticsFilterScope`. */
+export type AnalyticsFilterScope = 'department' | 'semester' | 'dateRange';
+
+/** Clickable drill-down keys accepted by `GET /api/analytics/students`. */
+export type AnalyticsDrillKey =
+  | 'students'
+  | 'unassigned'
+  | 'active-arrears'
+  | 'marks-decline'
+  | 'no-marks'
+  | 'counselling'
+  | 'no-counselling'
+  | 'achievements';
+
+/** Severity band — mirrors the Step 2 `Severity` union. */
+export type AnalyticsSeverity = 'HIGH' | 'MEDIUM' | 'LOW';
+
+/**
+ * Availability contract, single-sourced from the analytics engine:
+ *   available=true  + value 0    -> the source records exist; none matched.
+ *   available=false + value null -> nothing could be measured (no source rows).
+ * A missing block is NEVER presented as a zero.
+ */
+export interface AnalyticsAvailability {
+  available: boolean;
+  /** Set only when `available` is false — why nothing could be measured. */
+  unavailableReason: string | null;
+}
+
+export interface AnalyticsMetricDefinition {
+  id: string;
+  label: string;
+  /** Plain-language definition rendered with every card. */
+  definition: string;
+  unit: 'count' | 'percent' | 'average' | 'list';
+  /** Filters that change this metric. */
+  filterScopes: AnalyticsFilterScope[];
+  /** Drills the card opens. */
+  drills: AnalyticsDrillKey[];
+}
+
+export interface AnalyticsScope {
+  kind: 'INSTITUTION' | 'DEPARTMENT' | 'MENTEES';
+  role: string;
+  label: string;
+  description: string;
+  /** The whole surface is read-only; no mutation route exists. */
+  readOnly: true;
+  /** False for the Principal — a student profile link must never render. */
+  canOpenStudentProfile: boolean;
+  departmentId: string | null;
+  departmentName: string | null;
+}
+
+export interface AnalyticsFiltersApplied {
+  departmentId: string | null;
+  departmentName: string | null;
+  semester: number | null;
+  from: string | null;
+  to: string | null;
+  /** The academic-year preset that produced from/to, when one was used. */
+  academicYearApplied: string | null;
+}
+
+export interface AnalyticsFiltersAvailable {
+  departments: { id: string; code: string; name: string }[];
+  /** Semesters that actually exist in the caller's scope. */
+  semesters: number[];
+  /** Earliest / latest dated record in scope, or null when nothing is dated. */
+  minDate: string | null;
+  maxDate: string | null;
+  /** Academic-year options derived from the dated records in scope. */
+  academicYears: string[];
+  academicYear: {
+    supported: 'derived' | 'none';
+    convention: string;
+    note: string;
+  };
+}
+
+export interface StudentsBlock extends AnalyticsAvailability {
+  totalStudents: number;
+  inactiveStudents: number;
+  studentsWithoutDepartment: number;
+  departmentsCovered: number;
+}
+
+export interface FacultyBlock extends AnalyticsAvailability {
+  totalFaculty: number;
+  activeFaculty: number;
+  distinctMentors: number;
+  mentorsWithMentees: number;
+  mentorsWithoutMentees: number;
+  mentorsOutsideScope: number;
+}
+
+export interface MentorCoverageBlock extends AnalyticsAvailability {
+  assignedMentees: number;
+  unassignedStudents: number;
+  coveragePercent: number | null;
+}
+
+export interface AnalyticsDirectionTally {
+  improved: number;
+  declined: number;
+  unchanged: number;
+  insufficient: number;
+}
+
+/**
+ * One point of the per-semester internal-marks trend. This mirrors Step 1's
+ * `SemesterTrendPoint` exactly (the analytics service passes `perf.trend`
+ * through unchanged) — the average per semester is `internalPercentage`, the
+ * mean over every RECORDED internal component; a semester with no recorded
+ * marks is absent from the trend entirely, never a zero point.
+ */
+export interface AnalyticsTrendPoint {
+  semesterNumber: number;
+  subjectCount: number;
+  ia1Percentage: number | null;
+  ia2Percentage: number | null;
+  internalPercentage: number | null;
+  endSemPercentage: number | null;
+}
+
+export interface AcademicBlock extends AnalyticsAvailability {
+  studentsWithMarks: number;
+  studentsWithoutMarks: number;
+  subjectsAnalyzed: number;
+  recordedComponents: number;
+  missingComponents: number;
+  averageInternalPercentage: number | null;
+  averageEndSemPercentage: number | null;
+  studentsWithImprovement: number;
+  studentsWithDecline: number;
+  comparisons: AnalyticsDirectionTally;
+  trend: AnalyticsTrendPoint[];
+}
+
+export interface ArrearBlock extends AnalyticsAvailability {
+  activeArrears: number;
+  clearedArrears: number;
+  historicalArrears: number;
+  studentsWithActiveArrears: number;
+  studentsWithClearedArrears: number;
+  studentsClearOfArrears: number;
+  academicRecords: number;
+  /** True when the semester filter narrowed the arrears shown. */
+  semesterScoped: boolean;
+}
+
+export interface WarningConditionBlock extends AnalyticsAvailability {
+  alerts: number;
+  studentsAffected: number;
+  bySeverity: Record<AnalyticsSeverity, number>;
+  pendingFollowUps: number;
+}
+
+export interface WarningsBlock extends AnalyticsAvailability {
+  marksDecline: WarningConditionBlock;
+  activeArrear: WarningConditionBlock;
+  totalWarnings: number;
+  studentsAtRisk: number;
+  pendingFollowUps: number;
+}
+
+export interface CounsellingBlock extends AnalyticsAvailability {
+  counsellingSessions: number;
+  meetings: number;
+  /** Counselling records + meetings — the shared mentoring-sessions rule. */
+  sessions: number;
+  studentsWithSessions: number;
+  studentsWithoutSessions: number;
+  lastActivity: string | null;
+  byCategory: { category: string; count: number }[];
+  inScopeRecords: number;
+  outOfRangeRecords: number;
+  undatedRecords: number;
+}
+
+export interface RecordCountBlock extends AnalyticsAvailability {
+  total: number;
+  verified: number;
+  pending: number;
+  rejected: number;
+  studentsWith: number;
+  inScopeRecords: number;
+  outOfRangeRecords: number;
+  undatedRecords: number;
+}
+
+export interface AnalyticsOverview {
+  students: StudentsBlock;
+  faculty: FacultyBlock;
+  mentorCoverage: MentorCoverageBlock;
+  academic: AcademicBlock;
+  arrears: ArrearBlock;
+  warnings: WarningsBlock;
+  counselling: CounsellingBlock;
+  achievements: RecordCountBlock;
+  certificates: RecordCountBlock;
+}
+
+export interface AnalyticsAvailabilityFlags {
+  marks: boolean;
+  marksWithScores: boolean;
+  academicRecords: boolean;
+  counselling: boolean;
+  achievements: boolean;
+  certificates: boolean;
+}
+
+/** One per-department row — the nine blocks are spread at the TOP level. */
+export interface DepartmentAnalytics extends AnalyticsOverview {
+  departmentId: string;
+  code: string;
+  name: string;
+  hodName: string;
+  studentCount: number;
+  facultyCount: number;
+  /** Share of the caller's in-scope students (0-100, rounded). */
+  sharePercent: number;
+  dataAvailability: AnalyticsAvailabilityFlags;
+}
+
+export interface AnalyticsOverviewResponse {
+  scope: AnalyticsScope;
+  filters: {
+    applied: AnalyticsFiltersApplied;
+    available: AnalyticsFiltersAvailable;
+  };
+  definitions: AnalyticsMetricDefinition[];
+  rankingNote: string;
+  privacyNote: string;
+  /** What the date range does — and deliberately does not — touch. */
+  dateNote: string;
+  overview: AnalyticsOverview;
+  departments: DepartmentAnalytics[];
+  generatedAt: string;
+}
+
+export interface AnalyticsOverviewQuery {
+  departmentId?: string;
+  semester?: number;
+  from?: string;
+  to?: string;
+  /** Derived July-June preset; mutually exclusive with from/to. */
+  academicYear?: string;
+}
+
+/** One row in the `/api/analytics/students` drill-down list. */
+export interface AnalyticsStudentRow {
+  id: string;
+  registerNumber: string;
+  fullName: string;
+  departmentId: string;
+  departmentName: string;
+  batchName: string;
+  year: number | null;
+  section: string;
+  mentorId: string;
+  mentorName: string;
+  isActive: boolean;
+  hasMarks: boolean;
+  activeArrears: number;
+  clearedArrears: number;
+  marksDecline: number;
+  activeArrearWarnings: number;
+  warnings: number;
+  highestSeverity: AnalyticsSeverity | null;
+  counsellingSessions: number;
+  achievements: number;
+  verifiedAchievements: number;
+  certificates: number;
+  verifiedCertificates: number;
+  /** Enriched on the visible page only; null when nothing is recorded. */
+  internalPercentage: number | null;
+  endSemPercentage: number | null;
+}
+
+export interface AnalyticsDrillResponse {
+  scope: AnalyticsScope;
+  drill: {
+    key: AnalyticsDrillKey;
+    title: string;
+    definition: string;
+  };
+  filters: AnalyticsOverviewResponse['filters'];
+  students: AnalyticsStudentRow[];
+  total: number;
+  page: number;
+  limit: number;
+  pages: number;
+  hasMore: boolean;
+  privacyNote: string;
+  generatedAt: string;
+}
+
+export interface AnalyticsDrillQuery {
+  metric: AnalyticsDrillKey;
+  departmentId?: string;
+  semester?: number;
+  from?: string;
+  to?: string;
+  academicYear?: string;
+  q?: string;
+  page?: number;
+  limit?: number;
+}
 
 /* ------------------------------------------------------- Subject catalogue types */
 
@@ -1237,6 +2040,56 @@ export interface LeaderboardMe {
   achievementCount: number;
 }
 
+/** A department the caller is AUTHORIZED to filter by (server-derived scope). */
+export interface LeaderboardDepartmentOption {
+  id: string;
+  name: string;
+  code: string;
+}
+
+export interface LeaderboardFilters {
+  q: string;
+  department: string;
+  matchedStudents: number;
+}
+
+export interface LeaderboardStatusCounts {
+  verified: number;
+  pending: number;
+  rejected: number;
+  total: number;
+}
+
+/**
+ * One certificate view (Event / NPTEL / Global / Hackathon / Symposium / Award
+ * / Other). `achievements` is null when the store has NO dedicated achievement
+ * category for that view — the UI shows that honestly, never a fabricated 0.
+ * Only verified (Approved) achievement rows ever carry `verifiedPoints`.
+ */
+export interface LeaderboardCertificateCategory {
+  key: string;
+  label: string;
+  certificates: LeaderboardStatusCounts;
+  achievements: {
+    verified: number;
+    pending: number;
+    rejected: number;
+    total: number;
+    verifiedPoints: number;
+  } | null;
+}
+
+export interface LeaderboardVerificationSummary {
+  achievements: {
+    approved: number;
+    pending: number;
+    rejected: number;
+    approvedPoints: number;
+    duplicatesIgnored: number;
+  };
+  certificates: LeaderboardStatusCounts;
+}
+
 export interface LeaderboardResponse {
   scope: 'COLLEGE' | 'DEPARTMENT' | 'MENTEES';
   scopeLabel: string;
@@ -1244,6 +2097,14 @@ export interface LeaderboardResponse {
   verifiedAchievements: number;
   me: LeaderboardMe | null;
   entries: LeaderboardEntry[];
+  /** Step 6: the filters applied to `entries` (ranks stay scope-wide). */
+  filters?: LeaderboardFilters;
+  /** Step 6: departments this caller may filter by; the UI offers only these. */
+  availableDepartments?: LeaderboardDepartmentOption[];
+  /** Step 6: verification split for the current view (honest pending/rejected). */
+  verificationSummary?: LeaderboardVerificationSummary;
+  /** Step 6: certificate buckets mapped from the real store categories. */
+  certificateCategories?: LeaderboardCertificateCategory[];
 }
 
 export interface StudentLeaderboardDetail {
@@ -1777,6 +2638,12 @@ export const api = {
     reassign: (data: { studentId: string; newMentorId: string; effectiveDate?: string; reasonForChange: string }) =>
       request('/mentorship/reassign', { method: 'POST', body: JSON.stringify(data) }),
     getHistory: (studentId: string) => request(`/mentorship/history/${studentId}`),
+    /**
+     * Smart Mentor Dashboard (Step 3): one mentor-scoped aggregate. The server
+     * resolves the mentor from the verified token, so no identifier is passed.
+     * Faculty-only — other roles are refused by the route.
+     */
+    getDashboard: () => request<MentorDashboardResponse>('/mentorship/dashboard'),
     downloadOverallMenteesExcel: async (params?: { mentorId?: string; academicYear?: string }) => {
       const token = getAuthToken();
       const q = new URLSearchParams();
@@ -2120,6 +2987,15 @@ return { success: true, filename: fileName };
       request<InternalMarksResponse>(
         `/marks/student/${studentId}${semester ? `?semester=${semester}` : ''}`
       ),
+    /**
+     * Academic Performance Intelligence for one student. Read-only and
+     * server-scoped exactly like `getStudentMarks`: STUDENT own record,
+     * FACULTY assigned mentees, HOD own department, ADMIN institution-wide.
+     */
+    getStudentPerformance: (studentId: string, semester?: number) =>
+      request<AcademicPerformanceResponse>(
+        `/marks/student/${studentId}/performance${semester ? `?semester=${semester}` : ''}`
+      ),
     updateStudentMarks: (
       studentId: string,
       data: {
@@ -2165,6 +3041,103 @@ return { success: true, filename: fileName };
         `/marks/update-requests/${requestId}/reject`,
         { method: 'PATCH', body: JSON.stringify({ rejectionReason }) }
       ),
+  },
+
+  // Early Warning System — consolidated at-risk dashboard + mentor follow-up.
+  // Read scope is resolved by the server per role; the client passes filters only.
+  earlyWarning: {
+    getAlerts: (params?: EarlyWarningAlertsQuery) => {
+      const qs = new URLSearchParams();
+      if (params?.search) qs.set('search', params.search);
+      if (params?.departmentId) qs.set('departmentId', params.departmentId);
+      if (params?.batchId) qs.set('batchId', params.batchId);
+      if (params?.section) qs.set('section', params.section);
+      if (params?.warningType) qs.set('warningType', params.warningType);
+      if (params?.severity) qs.set('severity', params.severity);
+      if (params?.status) qs.set('status', params.status);
+      if (params?.page) qs.set('page', String(params.page));
+      if (params?.limit) qs.set('limit', String(params.limit));
+      const suffix = qs.toString() ? `?${qs.toString()}` : '';
+      return request<EarlyWarningAlertsResponse>(`/early-warning/alerts${suffix}`);
+    },
+    saveFollowUp: (data: {
+      alertKey: string;
+      status: EarlyWarningFollowUpStatus;
+      note?: string;
+    }) =>
+      request<{
+        followUp: {
+          alertKey: string;
+          status: EarlyWarningFollowUpStatus;
+          statusLabel: string;
+          note: string;
+          updatedByName: string;
+          updatedAt: string | null;
+        };
+      }>('/early-warning/follow-ups', { method: 'POST', body: JSON.stringify(data) }),
+    getSettings: () => request<EarlyWarningSeverityRules>('/early-warning/settings'),
+    updateSettings: (rules: EarlyWarningSettingsInput) =>
+      request<EarlyWarningSeverityRules>('/early-warning/settings', {
+        method: 'PUT',
+        body: JSON.stringify(rules),
+      }),
+  },
+
+  /**
+   * Student Growth Timeline (Step 4): one chronological, record-backed view of a
+   * single student. The server enforces role scope + counselling privacy; the
+   * student id here is a *request*, never proof of authority.
+   */
+  growthTimeline: {
+    getStudent: (studentId: string, params?: GrowthTimelineQuery) => {
+      const qs = new URLSearchParams();
+      if (params?.groups?.length) qs.set('groups', params.groups.join(','));
+      if (params?.types?.length) qs.set('types', params.types.join(','));
+      if (params?.from) qs.set('from', params.from);
+      if (params?.to) qs.set('to', params.to);
+      if (params?.q) qs.set('q', params.q);
+      if (params?.verified) qs.set('verified', params.verified);
+      const suffix = qs.toString() ? `?${qs.toString()}` : '';
+      return request<GrowthTimelineResponse>(
+        `/growth-timeline/student/${encodeURIComponent(studentId)}${suffix}`
+      );
+    },
+  },
+
+  /**
+   * Institution Analytics (Step 5): one server-computed, READ-ONLY surface for
+   * the Principal (institution-wide), Admin (institution-wide) and HOD (own
+   * department only). The server scopes every number to the caller's permission
+   * and enforces the role boundary — the HOD's foreign-department filter is a
+   * 403, never an empty success. Every block reports whether its source data
+   * EXISTS, so a missing block is never rendered as a zero.
+   */
+  analytics: {
+    getOverview: (params?: AnalyticsOverviewQuery) => {
+      const qs = new URLSearchParams();
+      if (params?.departmentId) qs.set('departmentId', params.departmentId);
+      if (params?.semester !== undefined && params?.semester !== null)
+        qs.set('semester', String(params.semester));
+      if (params?.from) qs.set('from', params.from);
+      if (params?.to) qs.set('to', params.to);
+      if (params?.academicYear) qs.set('academicYear', params.academicYear);
+      const suffix = qs.toString() ? `?${qs.toString()}` : '';
+      return request<AnalyticsOverviewResponse>(`/analytics/overview${suffix}`);
+    },
+    getStudents: (params: AnalyticsDrillQuery) => {
+      const qs = new URLSearchParams();
+      qs.set('metric', params.metric);
+      if (params.departmentId) qs.set('departmentId', params.departmentId);
+      if (params.semester !== undefined && params.semester !== null)
+        qs.set('semester', String(params.semester));
+      if (params.from) qs.set('from', params.from);
+      if (params.to) qs.set('to', params.to);
+      if (params.academicYear) qs.set('academicYear', params.academicYear);
+      if (params.q) qs.set('q', params.q);
+      if (params.page) qs.set('page', String(params.page));
+      if (params.limit) qs.set('limit', String(params.limit));
+      return request<AnalyticsDrillResponse>(`/analytics/students?${qs.toString()}`);
+    },
   },
 
   // PDF
@@ -2621,9 +3594,17 @@ return { success: true, filename: fileName };
       }),
   },
 
-  // Deterministic achievement leaderboard.
+  // Deterministic achievement leaderboard. Step 6 adds optional server-side
+  // search (?q=) and department filter (?department=) — both validated against
+  // the caller's scope by the backend; ranks always stay scope-wide.
   leaderboard: {
-    get: () => request<LeaderboardResponse>('/leaderboard'),
+    get: (params?: { q?: string; department?: string }) => {
+      const search = new URLSearchParams();
+      if (params?.q) search.set('q', params.q);
+      if (params?.department) search.set('department', params.department);
+      const qs = search.toString();
+      return request<LeaderboardResponse>(qs ? `/leaderboard?${qs}` : '/leaderboard');
+    },
     studentDetail: (studentId: string) =>
       request<StudentLeaderboardDetail>(`/leaderboard/student/${studentId}`),
   },

@@ -12,6 +12,7 @@ import {
   approveMarkUpdateRequest,
   rejectMarkUpdateRequest,
 } from './internal-marks.controller.js';
+import { getStudentPerformance } from '../academic-performance/academic-performance.controller.js';
 
 const router = Router();
 
@@ -20,6 +21,11 @@ router.use(authenticate);
 // ---- ADMIN: mark-entry permission (enable/disable, mark types, duration) ----
 router.get('/permission', authorize(ROLES.ADMIN), getMarkEntryPermission);
 router.put('/permission', authorize(ROLES.ADMIN), updateMarkEntryPermission);
+
+// ---- Academic Performance Intelligence (read-only, scope enforced per student)
+// Registered BEFORE the generic /student/:studentId read so the more specific
+// path is unambiguous. Same loadAccessibleStudent authorisation as the read below.
+router.get('/student/:studentId/performance', getStudentPerformance);
 
 // ---- Subject-wise internal marks (scope enforced per student in the handler) ----
 router.get('/student/:studentId', getInternalMarks);

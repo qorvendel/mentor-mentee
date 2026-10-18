@@ -3,11 +3,16 @@ import { useAuth } from '../../context/AuthContext';
 import { api } from '../../api/client';
 import { X, Send, Plus, Trash2, History, MessageSquare, Loader2 } from 'lucide-react';
 
-/** The 3D robot from the supplied reference image (verbatim copy, see PROJECT_PROGRESS.md). */
-const ROBOT_IMAGE = '/assets/kavitha-3d-robot.png';
-/** Intrinsic size of the reference image, used to reserve space and avoid layout shift. */
-const ROBOT_IMAGE_WIDTH = 385;
-const ROBOT_IMAGE_HEIGHT = 405;
+/**
+ * Floating AI assistant launcher image — verbatim copy of the approved
+ * `icons8-chatbot-94.png` asset (see PROJECT_PROGRESS.md). Referenced by its
+ * browser URL from `public/assets`; the PNG is 94x94 with real transparency,
+ * so it is drawn as-is and is never clipped into a mask.
+ */
+const CHATBOT_IMAGE = '/assets/icons8-chatbot-94.png';
+/** Intrinsic size of the asset, used to reserve space and avoid layout shift. */
+const CHATBOT_IMAGE_WIDTH = 94;
+const CHATBOT_IMAGE_HEIGHT = 94;
 
 interface ChatMessage {
   id: string;
@@ -301,7 +306,7 @@ export const AiAssistant: React.FC = () => {
 
   return (
     <>
-      {/* Floating 3D robot launcher */}
+      {/* Floating AI assistant launcher */}
       <button
         type="button"
         className={`ai-assistant-button${isOpen ? ' is-open' : ''}`}
@@ -310,18 +315,16 @@ export const AiAssistant: React.FC = () => {
         aria-expanded={isOpen}
         aria-haspopup="dialog"
       >
-        <span className="ai-assistant-robot-mask" aria-hidden="true">
-          <span className="ai-assistant-robot-float">
-            <img
-              className="ai-assistant-robot"
-              src={ROBOT_IMAGE}
-              alt=""
-              width={ROBOT_IMAGE_WIDTH}
-              height={ROBOT_IMAGE_HEIGHT}
-              draggable={false}
-              decoding="async"
-            />
-          </span>
+        <span className="ai-assistant-launcher-float" aria-hidden="true">
+          <img
+            className="ai-assistant-launcher-icon"
+            src={CHATBOT_IMAGE}
+            alt=""
+            width={CHATBOT_IMAGE_WIDTH}
+            height={CHATBOT_IMAGE_HEIGHT}
+            draggable={false}
+            decoding="async"
+          />
         </span>
         <span className="ai-assistant-button-tooltip" aria-hidden="true">
           Kavitha — AI Assistant
@@ -339,11 +342,11 @@ export const AiAssistant: React.FC = () => {
           <div className="ai-assistant-header">
             <div className="ai-assistant-header-title">
               <img
-                className="ai-assistant-header-robot"
-                src={ROBOT_IMAGE}
+                className="ai-assistant-header-icon"
+                src={CHATBOT_IMAGE}
                 alt=""
-                width={ROBOT_IMAGE_WIDTH}
-                height={ROBOT_IMAGE_HEIGHT}
+                width={CHATBOT_IMAGE_WIDTH}
+                height={CHATBOT_IMAGE_HEIGHT}
                 aria-hidden="true"
                 draggable={false}
               />
@@ -421,11 +424,11 @@ export const AiAssistant: React.FC = () => {
               {messages.length === 0 ? (
                 <div className="ai-assistant-empty">
                   <img
-                    className="ai-assistant-empty-robot"
-                    src={ROBOT_IMAGE}
+                    className="ai-assistant-empty-icon"
+                    src={CHATBOT_IMAGE}
                     alt=""
-                    width={ROBOT_IMAGE_WIDTH}
-                    height={ROBOT_IMAGE_HEIGHT}
+                    width={CHATBOT_IMAGE_WIDTH}
+                    height={CHATBOT_IMAGE_HEIGHT}
                     aria-hidden="true"
                     draggable={false}
                   />

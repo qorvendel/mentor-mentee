@@ -4,10 +4,14 @@ import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
 import { StudentDocumentsManager } from '../../components/documents/StudentDocumentsManager';
 import { StudentProgressView } from '../../components/student/StudentProgressView';
+import { AcademicPerformancePanel } from '../../components/academic/AcademicPerformancePanel';
+import { EarlyWarningDashboard } from '../../components/earlyWarning/EarlyWarningDashboard';
+import { EarlyWarningSummary } from '../../components/earlyWarning/EarlyWarningSummary';
+import { GrowthTimelinePanel } from '../../components/growth/GrowthTimelinePanel';
 import { LeaderboardView } from '../../components/leaderboard/LeaderboardView';
 import { EmptyState } from '../../components/common/EmptyState';
 import { Skeleton } from '../../components/common/Skeleton';
-import { PageHeader } from '../../components/common/PageHeader';
+import { getProfileCompletion } from '../../utils/profileCompletion';
 import {
   StudentProfileSkeleton,
   CounsellingSkeleton,
@@ -70,42 +74,6 @@ function getMeetingNotice(schedule: any) {
             : 'Upcoming',
     isPast: false,
   };
-}
-
-/**
- * Profile completion, read from the SERVER's own fields.
- *
- * The students detail endpoint reports `profile_completed` (0/1) — the stored
- * wizard flag — plus `profile_completion_percentage` and
- * `profile_completion_missing` from the shared calculation in
- * `backend/src/utils/profile-completion.util.ts`. The old code read
- * `profile?.profileCompleted`, which the detail endpoint never returned, so the
- * card showed "Incomplete" even for a completed profile. `profileCompleted` is
- * still honoured as a fallback for the `/auth/me` shape.
- *
- * No percentage is ever invented: when the server supplies no number (older
- * payloads) only the "Complete"/"Incomplete" state is shown.
- */
-function getProfileCompletion(profile: any): {
-  complete: boolean;
-  percent: number;
-  hasPercent: boolean;
-  missing: string[];
-} {
-  const flag =
-    profile?.profile_completed === 1 ||
-    profile?.profile_completed === true ||
-    profile?.profileCompleted === true;
-
-  const raw = profile?.profile_completion_percentage;
-  const hasRaw = typeof raw === 'number' && !Number.isNaN(raw);
-  const percent = flag ? 100 : hasRaw ? Math.max(0, Math.min(100, raw)) : 0;
-  const complete = flag || percent >= 100;
-  const missing: string[] = Array.isArray(profile?.profile_completion_missing)
-    ? profile.profile_completion_missing
-    : [];
-
-  return { complete, percent, hasPercent: hasRaw || flag, missing };
 }
 
 export const StudentDashboard: React.FC<StudentDashboardProps> = ({ currentTab, onSelectTab, justCompleted }) => {
@@ -329,6 +297,13 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({ currentTab, 
     }
   };
 
+  // Early Warning System — self-loading, so it renders before the shared
+  // profile loading/error gates below. The API returns this student's own
+  // warnings only.
+  if (currentTab === 'early-warning') {
+    return <EarlyWarningDashboard />;
+  }
+
   if (loading) {
     if (currentTab === 'counselling') return <CounsellingSkeleton />;
     if (currentTab === 'academics') return <AcademicSkeleton />;
@@ -360,8 +335,8 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({ currentTab, 
     );
   }
 
-  const activeArrears = profile?.active_arrears_count !== undefined 
-    ? Number(profile.active_arrears_count) 
+  const activeArrears = profile?.active_arrears_count !== undefined
+    ? Number(profile.active_arrears_count)
     : (profile?.total_arrears || 0);
   const historicalArrears = Number(profile?.historical_arrears_count || profile?.semesters?.reduce((a: any, c: any) => a + (Number(c.arrears_count) || 0), 0) || 0);
   const clearedArrears = Number(profile?.cleared_arrears_count || 0);
@@ -584,6 +559,13 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({ currentTab, 
     }
   };
 
+  // Profile completion is read from the SERVER's own fields (single source of
+  // truth: backend/src/utils/profile-completion.util.ts). The detail endpoint
+  // reports `profile_completed` (0/1) plus `profile_completion_percentage` and
+  // `profile_completion_missing` — it never returns a camelCase `profileCompleted`
+  // key, so reading that here always rendered "Incomplete" (see PROJECT_PROGRESS.md).
+  const profileCompletion = getProfileCompletion(profile);
+
   return (
     <div>
       {/* Profile Completion Success Alert Banner */}
@@ -628,241 +610,267 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({ currentTab, 
       )}
 
       {/* Overview Tab */}
-      {currentTab === 'overview' && (() => {
-        const pc = getProfileCompletion(profile);
-        const meetingNotice = getMeetingNotice(schedule);
-        const mentor = profile?.currentMentor || null;
-        return (
-        <div className="sd-overview">
-          <PageHeader
-            eyebrow="Student"
-            title="Overview"
-            subtitle="A snapshot of your academic standing, mentor allocation, and recent mentoring activity."
-          />
-
+      {currentTab === 'overview' && (
+        <div>
           {/* Welcome Banner */}
-          <div className="sd-banner">
-            <div className="sd-banner__identity">
-              <span className="badge badge-warning">Permanent Institutional Record</span>
-              <h2 className="sd-banner__title">Welcome, {profile?.full_name}</h2>
-              <div className="sd-banner__meta">
-                <span>
-                  Register No: <strong>{profile?.register_number}</strong>
+          <div
+            className="card"
+            style={{
+              marginBottom: '1.5rem',
+              background: 'linear-gradient(135deg, #0B2545 0%, #13315C 100%)',
+              color: '#ffffff',
+              border: 'none',
+              padding: '1.75rem',
+            }}
+          >
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '1rem' }}>
+              <div>
+                <span className="badge badge-warning" style={{ marginBottom: '8px' }}>
+                  Permanent Institutional Record
                 </span>
-                {profile?.department_name && (
-                  <>
-                    <span className="sd-dot">•</span>
-                    <span>{profile.department_name}</span>
-                  </>
-                )}
-                {profile?.batch_name && (
-                  <>
-                    <span className="sd-dot">•</span>
-                    <span>Batch {profile.batch_name}</span>
-                  </>
-                )}
+                <h2 style={{ fontSize: '1.5rem', fontWeight: 800, margin: '4px 0' }}>
+                  Welcome, {profile?.full_name}
+                </h2>
+                <div style={{ fontSize: '0.875rem', color: '#CBD5E1', display: 'flex', gap: '0.75rem' }}>
+                  <span>Register No: <strong>{profile?.register_number}</strong></span>
+                  <span>•</span>
+                  <span>{profile?.department_name}</span>
+                  <span>•</span>
+                  <span>Batch {profile?.batch_name}</span>
+                </div>
               </div>
-            </div>
 
-            {/* Record Book actions */}
-            <div className="sd-banner__actions">
-              <button
-                className="btn btn-pdf"
-                onClick={() => handleDownloadPdf('full')}
-                disabled={pdfDownloading}
-                style={{ padding: '0.7rem 1.25rem', fontSize: '0.88rem' }}
-              >
-                <FileText size={18} />
-                {pdfDownloading ? 'Generating...' : 'Download My Record Book (PDF)'}
-              </button>
-              <div className="sd-banner__actions-row">
+              {/* Prominent PDF Download */}
+              <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'stretch', gap: '0.5rem' }}>
                 <button
-                  className="btn btn-secondary btn-sm"
-                  onClick={() => handleDownloadPdf('internal')}
+                  className="btn btn-pdf"
+                  onClick={() => handleDownloadPdf('full')}
                   disabled={pdfDownloading}
-                  title="Download the internal assessment (IA1 / IA2 / End Sem) PDF"
+                  style={{ padding: '0.65rem 1.5rem', fontSize: '0.9rem' }}
                 >
-                  Internal Assessment
+                  <FileText size={18} />
+                  {pdfDownloading ? 'Generating...' : 'DOWNLOAD MY RECORD BOOK (PDF)'}
                 </button>
-                <button
-                  className="btn btn-secondary btn-sm"
-                  onClick={() => handleDownloadPdf('mentor-documents')}
-                  disabled={pdfDownloading}
-                  title="Download the mentor documents (meetings / mentoring / evidence) PDF"
-                >
-                  Mentor Documents
-                </button>
+                <div style={{ display: 'flex', gap: '0.5rem', justifyContent: 'flex-end' }}>
+                  <button
+                    className="btn btn-secondary btn-sm"
+                    onClick={() => handleDownloadPdf('internal')}
+                    disabled={pdfDownloading}
+                    title="Download the internal assessment (IA1 / IA2 / End Sem) PDF"
+                  >
+                    Internal Assessment
+                  </button>
+                  <button
+                    className="btn btn-secondary btn-sm"
+                    onClick={() => handleDownloadPdf('mentor-documents')}
+                    disabled={pdfDownloading}
+                    title="Download the mentor documents (meetings / counselling / evidence) PDF"
+                  >
+                    Mentor Documents
+                  </button>
+                </div>
               </div>
             </div>
           </div>
 
           {/* Quick Metrics */}
-          <div className="sd-stats">
-            <div className="sd-stat">
-              <div className="sd-stat__icon" style={{ backgroundColor: 'var(--color-navy-50)', color: 'var(--color-navy-800)' }}>
-                <GraduationCap size={22} />
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '1rem', marginBottom: '1.5rem' }}>
+            <div className="stat-card">
+              <div className="stat-icon" style={{ backgroundColor: '#EEF2F6', color: '#0B2545' }}>
+                <GraduationCap size={24} />
               </div>
-              <div className="sd-stat__body">
-                <h3 className="sd-stat__label">Cumulative CGPA</h3>
-                <div className="sd-stat__value">{latestCgpa > 0 ? latestCgpa.toFixed(2) : 'N/A'}</div>
+              <div className="stat-info">
+                <h3>Cumulative CGPA</h3>
+                <div className="stat-value">{latestCgpa > 0 ? latestCgpa.toFixed(2) : 'N/A'}</div>
               </div>
             </div>
 
-            <div className="sd-stat">
-              <div
-                className="sd-stat__icon"
-                style={{ backgroundColor: activeArrears > 0 ? '#FEF2F2' : '#ECFDF5', color: activeArrears > 0 ? '#DC2626' : '#059669' }}
-              >
-                <Clock size={22} />
+            <div className="stat-card">
+              <div className="stat-icon" style={{ backgroundColor: activeArrears > 0 ? '#FEF2F2' : '#ECFDF5', color: activeArrears > 0 ? '#DC2626' : '#059669' }}>
+                <Clock size={24} />
               </div>
-              <div className="sd-stat__body">
-                <h3 className="sd-stat__label">Current Active Arrears</h3>
-                <div className="sd-stat__value" style={{ color: activeArrears > 0 ? '#DC2626' : '#059669' }}>
+              <div className="stat-info">
+                <h3>Current Active Arrears</h3>
+                <div className="stat-value" style={{ color: activeArrears > 0 ? '#DC2626' : '#059669' }}>
                   {activeArrears}
                 </div>
-                <div className="sd-stat__hint">{activeArrears === 0 ? 'No active arrears' : 'Uncleared subjects'}</div>
-              </div>
-            </div>
-
-            <div className="sd-stat">
-              <div className="sd-stat__icon" style={{ backgroundColor: 'var(--color-slate-100)', color: 'var(--color-slate-600)' }}>
-                <BookOpen size={22} />
-              </div>
-              <div className="sd-stat__body">
-                <h3 className="sd-stat__label">Total Arrear History</h3>
-                <div className="sd-stat__value">{historicalArrears}</div>
-                <div className="sd-stat__hint">Preserved records</div>
-              </div>
-            </div>
-
-            <div className="sd-stat">
-              <div className="sd-stat__icon" style={{ backgroundColor: '#ECFDF5', color: '#059669' }}>
-                <CheckCircle2 size={22} />
-              </div>
-              <div className="sd-stat__body">
-                <h3 className="sd-stat__label">Cleared Arrears</h3>
-                <div className="sd-stat__value" style={{ color: '#059669' }}>{clearedArrears}</div>
-                <div className="sd-stat__hint">Successfully cleared</div>
-              </div>
-            </div>
-
-            <div className="sd-stat">
-              <div
-                className="sd-stat__icon"
-                style={{ backgroundColor: pc.complete ? '#ECFDF5' : '#FFFBEB', color: pc.complete ? '#059669' : '#B45309' }}
-              >
-                {pc.complete ? <CheckCircle2 size={22} /> : <AlertCircle size={22} />}
-              </div>
-              <div className="sd-stat__body">
-                <h3 className="sd-stat__label">Profile Completion</h3>
-                <div className="sd-stat__value" style={{ color: pc.complete ? '#059669' : '#B45309' }}>
-                  {pc.complete ? 'Complete' : 'Incomplete'}
+                <div style={{ fontSize: '0.72rem', color: '#64748B', marginTop: '2px' }}>
+                  {activeArrears === 0 ? '🟢 No Active Arrears' : '🔴 Uncleared Subjects'}
                 </div>
-                {pc.hasPercent && (
+              </div>
+            </div>
+
+            <div className="stat-card">
+              <div className="stat-icon" style={{ backgroundColor: '#F1F5F9', color: '#334155' }}>
+                <BookOpen size={24} />
+              </div>
+              <div className="stat-info">
+                <h3>Total Arrear History</h3>
+                <div className="stat-value" style={{ color: '#1E293B' }}>
+                  {historicalArrears}
+                </div>
+                <div style={{ fontSize: '0.72rem', color: '#64748B', marginTop: '2px' }}>
+                  Preserved Records
+                </div>
+              </div>
+            </div>
+
+            <div className="stat-card">
+              <div className="stat-icon" style={{ backgroundColor: '#ECFDF5', color: '#059669' }}>
+                <CheckCircle2 size={24} />
+              </div>
+              <div className="stat-info">
+                <h3>Cleared Arrears</h3>
+                <div className="stat-value" style={{ color: '#059669' }}>
+                  {clearedArrears}
+                </div>
+                <div style={{ fontSize: '0.72rem', color: '#64748B', marginTop: '2px' }}>
+                  Successfully Cleared
+                </div>
+              </div>
+            </div>
+
+            <div className="stat-card">
+              <div
+                className="stat-icon"
+                style={{
+                  backgroundColor: profileCompletion.complete ? '#ECFDF5' : '#FFFBEB',
+                  color: profileCompletion.complete ? '#059669' : '#D97706',
+                }}
+              >
+                <CheckCircle2 size={24} />
+              </div>
+              <div className="stat-info">
+                <h3>Profile Completion</h3>
+                <div
+                  className="stat-value"
+                  style={{ color: profileCompletion.complete ? '#059669' : '#D97706' }}
+                >
+                  {profileCompletion.complete ? 'Complete' : 'Incomplete'}
+                </div>
+                {profileCompletion.complete ? (
+                  <div style={{ fontSize: '0.72rem', color: '#64748B', marginTop: '2px' }}>
+                    All required details captured
+                  </div>
+                ) : (
+                  <div style={{ fontSize: '0.72rem', color: '#64748B', marginTop: '2px' }}>
+                    {profileCompletion.hasPercent
+                      ? `${profileCompletion.percent}% complete`
+                      : 'Some details missing'}
+                    {profileCompletion.missing.length > 0
+                      ? ` • Missing: ${profileCompletion.missing.join(', ')}`
+                      : ''}
+                  </div>
+                )}
+                {profileCompletion.hasPercent && (
                   <div
-                    className="sd-progress"
                     role="progressbar"
-                    aria-valuenow={pc.percent}
+                    aria-label="Profile completion"
+                    aria-valuenow={profileCompletion.percent}
                     aria-valuemin={0}
                     aria-valuemax={100}
-                    aria-label="Profile completion"
+                    style={{
+                      height: 6,
+                      borderRadius: 999,
+                      background: '#E2E8F0',
+                      overflow: 'hidden',
+                      marginTop: 6,
+                    }}
                   >
                     <div
-                      className="sd-progress__fill"
                       style={{
-                        width: `${pc.percent}%`,
-                        background: pc.complete ? undefined : 'var(--color-warning-600)',
+                        width: `${profileCompletion.percent}%`,
+                        height: '100%',
+                        background: profileCompletion.complete ? '#059669' : '#D97706',
+                        transition: 'width 0.3s ease',
                       }}
                     />
                   </div>
                 )}
-                {!pc.complete && pc.hasPercent && <div className="sd-stat__hint">{pc.percent}% complete</div>}
-                {!pc.complete && pc.missing.length > 0 && (
-                  <div className="sd-stat__hint">Missing: {pc.missing.join(', ')}</div>
-                )}
               </div>
             </div>
           </div>
 
-          <div className="sd-grid-2">
-            {/* Dynamic Date-Based Meeting Notice Card */}
-            <div className={`card sd-card ${meetingNotice.isPast ? 'sd-card--muted' : 'sd-card--gold'}`}>
-              <div className="card-header">
-                <h3 className="sd-card__title"><CalendarCheck2 size={18} /> {meetingNotice.title}</h3>
-                <span className={`badge ${meetingNotice.isPast ? 'badge-secondary' : 'badge-warning'}`}>{meetingNotice.badge}</span>
-              </div>
-              {meetingNotice.isPast ? (
-                <div className="sd-empty">
-                  <CalendarCheck2 size={26} />
-                  <span>No upcoming meetings scheduled at this time. Past meetings are archived under the Meetings tab.</span>
-                </div>
-              ) : (
-                <div>
-                  <div className="sd-meeting__when">
-                    {schedule?.day || 'Saturday'} at {schedule?.time || '10:30 AM'}
-                  </div>
-                  <div className="sd-meeting__where">
-                    Location: <strong>{profile?.currentMentor?.cabin_location || schedule?.location || 'Faculty Cabin'}</strong>
-                  </div>
-                  <div className="sd-meeting__note">
-                    Scheduled Date: <strong>{schedule?.nextSaturdayDate}</strong>. Attendance is mandatory as per college mentoring regulations.
-                  </div>
-                  {schedule?.meetingDescription && (
-                    <div className="sd-meeting__note" style={{ marginTop: '0.5rem' }}>
-                      {schedule.meetingDescription}
+          {/* Early Warning System — this student's own verified academic
+              alerts (IA1→IA2 declines and active arrears). Read-only for a
+              student; the API returns their own record only. */}
+          <EarlyWarningSummary
+            title="My academic alerts"
+            description="Verified IA1→IA2 marks declines and active arrears on your record."
+            onOpenAll={() => onSelectTab('early-warning')}
+          />
+
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1.5rem', marginBottom: '1.5rem' }}>
+            {(() => {
+              const notice = getMeetingNotice(schedule);
+              if (notice.isPast) {
+                return (
+                  <div className="card" style={{ borderLeft: '4px solid #64748B' }}>
+                    <div className="card-header">
+                      <h3 className="card-title"><CalendarCheck2 size={18} /> Meeting Schedule</h3>
+                      <span className="badge badge-secondary">All Caught Up</span>
                     </div>
-                  )}
+                    <div style={{ padding: '0.5rem 0', color: '#64748B', fontSize: '0.85rem' }}>
+                      No upcoming meetings scheduled at this time. Past meetings are archived under the Meetings tab.
+                    </div>
+                  </div>
+                );
+              }
+              return (
+                <div className="card" style={{ borderLeft: '4px solid #C59B27' }}>
+                  <div className="card-header">
+                    <h3 className="card-title"><CalendarCheck2 size={18} /> {notice.title}</h3>
+                    <span className="badge badge-warning">{notice.badge}</span>
+                  </div>
+                  <div style={{ padding: '0.5rem 0' }}>
+                    <div style={{ fontSize: '1.1rem', fontWeight: 800, color: '#0B2545', marginBottom: '4px' }}>
+                      {schedule?.day || 'Saturday'} at {schedule?.time || '10:30 AM'}
+                    </div>
+                    <div style={{ fontSize: '0.85rem', color: '#475569', marginBottom: '0.75rem' }}>
+                      Location: <strong>{profile?.currentMentor?.cabin_location || schedule?.location || 'Faculty Cabin'}</strong>
+                    </div>
+                    <div style={{ fontSize: '0.8rem', color: '#64748B', backgroundColor: '#F8FAFC', padding: '0.6rem 0.8rem', borderRadius: '8px' }}>
+                      Scheduled Date: <strong>{schedule?.nextSaturdayDate}</strong>. Attendance is mandatory as per college mentoring regulations.
+                    </div>
+                    {schedule?.meetingDescription && (
+                      <div style={{ marginTop: '0.5rem', fontSize: '0.78rem', color: '#0B2545' }}>
+                        {schedule.meetingDescription}
+                      </div>
+                    )}
+                  </div>
                 </div>
-              )}
-            </div>
+              );
+            })()}
 
             {/* Assigned Mentor Card */}
-            <div className="card sd-card">
+            <div className="card">
               <div className="card-header">
-                <h3 className="sd-card__title"><User size={18} /> Assigned Faculty Mentor</h3>
-                {mentor && <span className="badge badge-success">Active Mentor</span>}
+                <h3 className="card-title"><User size={18} /> Assigned Faculty Mentor</h3>
+                <span className="badge badge-success">Active Mentor</span>
               </div>
-              {mentor ? (
+              {profile?.currentMentor ? (
                 <div>
-                  <div className="sd-mentor__name">{mentor.mentor_name}</div>
-                  <div className="sd-mentor__sub">
-                    {[mentor.designation, mentor.cabin_location ? `Cabin: ${mentor.cabin_location}` : '']
-                      .filter(Boolean)
-                      .join(' • ')}
+                  <div style={{ fontSize: '1.1rem', fontWeight: 800, color: '#0B2545' }}>
+                    {profile.currentMentor.mentor_name}
                   </div>
-                  <div className="sd-mentor__rows">
-                    {mentor.phone_number && (
-                      <div className="sd-mentor__row">
-                        <Phone size={15} />
-                        <span>{mentor.phone_number}</span>
-                      </div>
-                    )}
-                    {mentor.mentor_email && (
-                      <div className="sd-mentor__row">
-                        <Mail size={15} />
-                        <span>{mentor.mentor_email}</span>
-                      </div>
-                    )}
+                  <div style={{ fontSize: '0.825rem', color: '#64748B', marginTop: '2px' }}>
+                    {profile.currentMentor.designation} • Cabin: {profile.currentMentor.cabin_location}
+                  </div>
+                  <div style={{ marginTop: '0.75rem', fontSize: '0.85rem', color: '#334155', lineHeight: 1.6 }}>
+                    <div><Phone size={14} style={{ verticalAlign: 'middle', marginRight: '6px' }} /> {profile.currentMentor.phone_number || 'N/A'}</div>
+                    <div><Mail size={14} style={{ verticalAlign: 'middle', marginRight: '6px' }} /> {profile.currentMentor.mentor_email || 'N/A'}</div>
                   </div>
                 </div>
               ) : (
-                <div className="sd-empty">
-                  <User size={26} />
-                  <span>Mentor allocation in progress. Your assigned faculty mentor will appear here once allocated.</span>
-                </div>
+                <div style={{ color: '#64748B', fontSize: '0.85rem' }}>Mentor allocation in progress.</div>
               )}
             </div>
           </div>
 
-          {/* Recent Saturday Mentoring Log */}
+          {/* Recent Meetings */}
           <div className="card">
             <div className="card-header">
-              <h3 className="sd-card__title"><CalendarCheck2 size={18} /> Recent Saturday Mentoring Log</h3>
-              {profile?.meetings && profile.meetings.length > 0 && (
-                <span className="badge badge-primary">
-                  {profile.meetings.length} {profile.meetings.length === 1 ? 'record' : 'records'}
-                </span>
-              )}
+              <h3 className="card-title"><CalendarCheck2 size={18} /> Recent Saturday Mentoring Log</h3>
             </div>
             {profile?.meetings && profile.meetings.length > 0 ? (
               <div className="table-responsive">
@@ -894,29 +902,30 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({ currentTab, 
                 </table>
               </div>
             ) : (
-              <div className="sd-empty">
-                <CalendarCheck2 size={26} />
-                <span>No Saturday mentoring sessions recorded yet. Sessions appear here once your mentor logs them.</span>
+              <div style={{ textAlign: 'center', padding: '1.5rem', color: '#64748B', fontSize: '0.85rem' }}>
+                No meeting records available.
               </div>
             )}
           </div>
         </div>
-        );
-      })()}
+      )}
 
       {/* My Profile Tab */}
       {currentTab === 'profile' && (
         <div style={{ maxWidth: '900px' }}>
-          <PageHeader
-            eyebrow="Student"
-            title="My Profile"
-            subtitle="View and update your contact, demographic, and parental information."
-            actions={
-              <button className="btn btn-pdf btn-sm" onClick={() => handleDownloadPdf('full')}>
-                <FileText size={16} /> Download Student Record PDF
-              </button>
-            }
-          />
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.25rem' }}>
+            <div>
+              <h2 style={{ fontSize: '1.35rem', fontWeight: 800, color: '#0B2545', margin: 0 }}>
+                My Student Profile
+              </h2>
+              <p style={{ margin: '4px 0 0', fontSize: '0.85rem', color: '#64748B' }}>
+                View and update your contact, demographic, and parental information.
+              </p>
+            </div>
+            <button className="btn btn-pdf btn-sm" onClick={() => handleDownloadPdf('full')}>
+              <FileText size={16} /> Download Student Record PDF
+            </button>
+          </div>
 
           {saveSuccessMsg && (
             <div
@@ -939,8 +948,8 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({ currentTab, 
           )}
 
           {/* Section 1: Immutable Identity Information */}
-          <div className="card" style={{ marginBottom: '1.5rem', backgroundColor: 'var(--color-slate-50)', border: '1px solid var(--color-slate-200)' }}>
-            <div className="card-header" style={{ borderBottom: '1px solid var(--color-slate-200)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+          <div className="card" style={{ marginBottom: '1.5rem', backgroundColor: '#F8FAFC', border: '1px solid #E2E8F0' }}>
+            <div className="card-header" style={{ borderBottom: '1px solid #E2E8F0', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                 <Lock size={16} color="#64748B" />
                 <h3 className="card-title" style={{ fontSize: '1rem', color: '#1E293B', margin: 0 }}>
@@ -1334,16 +1343,27 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({ currentTab, 
       {/* Academic Ledger Tab */}
       {currentTab === 'academics' && (
         <div>
-          <PageHeader
-            eyebrow="Student"
-            title="Permanent Academic Ledger (Semesters 1 to 8)"
-            subtitle="Your institution-maintained admission details, semester grades, and arrear history."
-            actions={
-              <button className="btn btn-pdf btn-sm" onClick={() => handleDownloadPdf('full')}>
-                <FileText size={16} /> Download Academic Transcript PDF
-              </button>
-            }
-          />
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.25rem' }}>
+            <h2 style={{ fontSize: '1.25rem', fontWeight: 800, color: '#0B2545' }}>
+              Permanent Academic Ledger (Semesters 1 to 8)
+            </h2>
+            <button className="btn btn-pdf btn-sm" onClick={() => handleDownloadPdf('full')}>
+              <FileText size={16} /> Download Academic Transcript PDF
+            </button>
+          </div>
+
+          {/* Academic Performance Intelligence — IA1 / IA2 / End Semester analysis.
+              Read-only and server-computed; the backend scopes this to the
+              student's OWN stored marks, so no other student's data can appear. */}
+          {profile?.id && (
+            <div style={{ marginBottom: '1.5rem' }}>
+              <AcademicPerformancePanel
+                studentId={profile.id}
+                registerNumber={profile.register_number}
+                variant="student"
+              />
+            </div>
+          )}
 
           {/* Schooling */}
           <div className="card" style={{ marginBottom: '1.5rem' }}>
@@ -1588,11 +1608,11 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({ currentTab, 
       {/* Saturday Meetings Tab */}
       {currentTab === 'meetings' && (
         <div>
-          <PageHeader
-            eyebrow="Student"
-            title="My Saturday Mentor–Mentee Meeting Records"
-            subtitle="Attendance, challenges discussed, and corrective actions recorded at each mentoring session."
-          />
+          <div style={{ marginBottom: '1.25rem' }}>
+            <h2 style={{ fontSize: '1.25rem', fontWeight: 800, color: '#0B2545' }}>
+              My Saturday Mentor–Mentee Meeting Records
+            </h2>
+          </div>
 
           <div className="card">
             <div className="table-responsive">
@@ -1632,16 +1652,16 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({ currentTab, 
       {/* Mentoring & Counselling History Tab */}
       {currentTab === 'mentoring-history' && (
         <div>
-          <PageHeader
-            eyebrow="Student"
-            title="5-Domain Mentoring History"
-            subtitle="Mentoring sessions and mentor assignment history maintained by the institution."
-          />
+          <div style={{ marginBottom: '1.25rem' }}>
+            <h2 style={{ fontSize: '1.25rem', fontWeight: 800, color: '#0B2545' }}>
+              5-Domain Counselling & Mentoring History
+            </h2>
+          </div>
 
           {/* Counselling Table */}
           <div className="card" style={{ marginBottom: '1.5rem' }}>
             <div className="card-header">
-              <h3 className="card-title"><BookOpen size={18} /> Mentoring Sessions Recorded</h3>
+              <h3 className="card-title"><BookOpen size={18} /> Counselling Sessions Recorded</h3>
             </div>
             {profile?.counsellingRecords && profile.counsellingRecords.length > 0 ? (
               <div className="table-responsive">
@@ -1670,7 +1690,7 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({ currentTab, 
               </div>
             ) : (
               <div style={{ textAlign: 'center', padding: '1.5rem', color: '#64748B', fontSize: '0.85rem' }}>
-                No mentoring records available.
+                No counselling records available.
               </div>
             )}
           </div>
@@ -1716,6 +1736,22 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({ currentTab, 
       {/* Achievement Leaderboard Tab */}
       {currentTab === 'leaderboard' && <LeaderboardView />}
 
+      {/* Growth Timeline Tab — unified, record-backed history of THIS student */}
+      {currentTab === 'timeline' && profile && (
+        <GrowthTimelinePanel
+          studentId={profile.id || profile._id}
+          studentName={profile.full_name}
+          tabMap={{
+            academic: 'academics',
+            counselling: 'mentoring-history',
+            progress: 'my-progress',
+            documents: 'documents',
+            'early-warning': 'early-warning',
+          }}
+          onOpenRecord={(tab) => onSelectTab(tab)}
+        />
+      )}
+
       {/* Documents / Certificates Tab */}
       {currentTab === 'documents' && profile && (
         <div>
@@ -1730,18 +1766,13 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({ currentTab, 
       {/* PDF Tab */}
       {currentTab === 'pdf' && (
         <div style={{ maxWidth: '650px' }}>
-          <PageHeader
-            eyebrow="Student"
-            title="Official Record Book (PDF)"
-            subtitle="Download a complete copy of your institutional mentoring dossier."
-          />
           <div className="card" style={{ textAlign: 'center', padding: '3rem 2rem' }}>
             <div
               style={{
                 width: '72px',
                 height: '72px',
-                backgroundColor: 'var(--color-gold-50)',
-                color: 'var(--color-gold-600)',
+                backgroundColor: '#FFFBEB',
+                color: '#B8860B',
                 borderRadius: '50%',
                 margin: '0 auto 1.25rem',
                 display: 'flex',
@@ -1751,8 +1782,11 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({ currentTab, 
             >
               <FileText size={36} />
             </div>
+            <h3 style={{ fontSize: '1.35rem', fontWeight: 800, color: '#0B2545', marginBottom: '0.5rem' }}>
+              Official Institutional Record Book (PDF)
+            </h3>
             <p style={{ fontSize: '0.9rem', color: '#64748B', marginBottom: '1.75rem', lineHeight: 1.6 }}>
-              Download your complete verified academic dossier containing demographics, parents information, schooling, semesters 1 to 8 CGPA/arrears, mentor assignment lineage, and all Saturday meeting & mentoring logs.
+              Download your complete verified academic dossier containing demographics, parents information, schooling, semesters 1 to 8 CGPA/arrears, mentor assignment lineage, and all Saturday meeting & counselling logs.
             </p>
             <button
               className="btn btn-pdf"
@@ -2117,13 +2151,12 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({ currentTab, 
                     <td style={{ maxWidth: '220px', fontSize: '0.8rem' }}>{r.reason}</td>
                     <td>
                       <span
-                        className={`badge ${
-                          r.status === 'APPROVED'
+                        className={`badge ${r.status === 'APPROVED'
                             ? 'badge-success'
                             : r.status === 'REJECTED'
                               ? 'badge-danger'
                               : 'badge-warning'
-                        }`}
+                          }`}
                       >
                         {r.status}
                       </span>

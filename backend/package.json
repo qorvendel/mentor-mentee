@@ -14,6 +14,7 @@
     "db:repair-files": "tsx src/database/repair-missing-document-files.ts",
     "test:critical": "tsx src/tests/critical-reassignment.test.ts",
     "test:directory": "tsx src/tests/student-directory-pagination.test.ts",
+    "test:profile-completion": "tsx src/tests/profile-completion.test.ts",
     "test:export": "tsx src/tests/overall-mentee-export.test.ts",
     "test:grammar": "tsx src/tests/grammar-test.ts",
     "test:grammar-safety": "tsx src/tests/grammar-safety.test.ts",
@@ -44,6 +45,7 @@
     "test:internal-marks": "tsx src/tests/internal-marks.test.ts",
     "test:placement": "tsx src/tests/placement.test.ts",
     "test:leaderboard": "tsx src/tests/leaderboard.test.ts",
+    "test:leaderboard-step6": "tsx src/tests/leaderboard-step6.test.ts",
     "test:runtime": "tsx src/tests/runtime-verification.test.ts",
     "test:state-machine": "tsx src/tests/record-permission-state.test.ts",
     "test:admin-auth": "tsx src/tests/admin-auth-bootstrap.test.ts",
@@ -52,7 +54,12 @@
     "test:gemini": "tsx src/tests/gemini-integration.test.ts",
     "test:security-hardening": "tsx src/tests/security-hardening.test.ts",
   "test:subject-management": "tsx src/tests/subject-management.test.ts",
-    "test:admin-stat-details": "tsx src/tests/admin-stat-details.test.ts"
+    "test:admin-stat-details": "tsx src/tests/admin-stat-details.test.ts",
+    "test:analytics": "tsx src/tests/analytics.test.ts",
+    "test:academic-performance": "tsx src/tests/academic-performance.test.ts",
+    "test:early-warning": "tsx src/tests/early-warning.test.ts",
+    "test:mentor-dashboard": "tsx src/tests/mentor-dashboard.test.ts",
+    "test:growth-timeline": "tsx src/tests/growth-timeline.test.ts"
   },
   "dependencies": {
     "@google/genai": "^2.30.0",

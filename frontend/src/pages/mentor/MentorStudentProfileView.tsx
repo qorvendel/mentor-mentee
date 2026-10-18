@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { api, ApiError, type StudentPdfMode } from '../../api/client';
 import { InternalMarksMentorPanel } from '../../components/mentor/InternalMarksMentorPanel';
+import { AcademicPerformancePanel } from '../../components/academic/AcademicPerformancePanel';
 import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
 import { Modal } from '../../components/common/Modal';
@@ -16,6 +17,7 @@ import { ServerErrorState } from '../error/ServerErrorState';
 import { MentorAiBotModal } from '../../components/mentor/MentorAiBotModal';
 import { GrammarAssistField } from '../../components/mentor/GrammarAssistField';
 import { CounsellingCategorySelect } from '../../components/mentor/CounsellingCategorySelect';
+import { GrowthTimelinePanel } from '../../components/growth/GrowthTimelinePanel';
 import { DiscussionWithSelect } from '../../components/mentor/DiscussionWithSelect';
 import { EvidenceUploader, type StoredEvidenceView } from '../../components/mentor/EvidenceUploader';
 import { EvidenceGallery } from '../../components/mentor/EvidenceGallery';
@@ -58,6 +60,7 @@ import {
   Users,
   Camera,
   Briefcase,
+  Activity,
 } from 'lucide-react';
 
 export type MentorProfileTab =
@@ -71,7 +74,8 @@ export type MentorProfileTab =
   | 'documents'
   | 'meeting'
   | 'skills'
-  | 'placement';
+  | 'placement'
+  | 'timeline';
 
 interface MentorStudentProfileViewProps {
   studentId: string;
@@ -286,6 +290,7 @@ export const MentorStudentProfileView: React.FC<MentorStudentProfileViewProps> =
         'meeting',
         'skills',
         'placement',
+        'timeline',
       ];
       if (validTabs.includes(initialTab as MentorProfileTab)) {
         setActiveTab(initialTab as MentorProfileTab);
@@ -695,6 +700,7 @@ export const MentorStudentProfileView: React.FC<MentorStudentProfileViewProps> =
     { id: 'meeting', label: '9. Meeting History', icon: <CalendarCheck2 size={16} aria-hidden="true" /> },
     { id: 'skills', label: '10. Progress & Skills', icon: <Star size={16} aria-hidden="true" /> },
     { id: 'placement', label: '11. Placement / Career', icon: <Briefcase size={16} aria-hidden="true" /> },
+    { id: 'timeline', label: '12. Growth Timeline', icon: <Activity size={16} aria-hidden="true" /> },
   ];
 
   return (
@@ -1789,6 +1795,14 @@ export const MentorStudentProfileView: React.FC<MentorStudentProfileViewProps> =
             )}
           </div>
 
+          {/* Academic Performance Intelligence — IA1 / IA2 / End Semester analysis.
+              Read-only, server-computed; scoped to this mentee by the backend. */}
+          <AcademicPerformancePanel
+            studentId={student.id}
+            registerNumber={student.register_number}
+            variant="mentor"
+          />
+
           {/* Internal Assessment Marks — Admin-controlled entry window + correction requests */}
           <InternalMarksMentorPanel
             studentId={student.id}
@@ -2452,6 +2466,27 @@ export const MentorStudentProfileView: React.FC<MentorStudentProfileViewProps> =
       {activeTab === 'placement' && (
         <div id="mentor-tab-pane-placement" role="tabpanel">
           <MentorPlacementPanel studentId={studentId} />
+        </div>
+      )}
+
+      {/* ============================================================
+          12c. GROWTH TIMELINE TAB (unified, record-backed history)
+          ============================================================ */}
+      {activeTab === 'timeline' && (
+        <div id="mentor-tab-pane-timeline" role="tabpanel">
+          <GrowthTimelinePanel
+            studentId={studentId}
+            studentName={student?.full_name}
+            /* The mentor profile has a destination tab for these record kinds.
+               Follow-ups have no dedicated tab here, so their link is omitted. */
+            tabMap={{
+              academic: 'academic',
+              counselling: 'counselling',
+              progress: 'progress',
+              documents: 'documents',
+            }}
+            onOpenRecord={(tab) => setActiveTab(tab as MentorProfileTab)}
+          />
         </div>
       )}
 

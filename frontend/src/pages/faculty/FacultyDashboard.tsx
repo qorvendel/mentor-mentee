@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { api, ApiError, type SentFacultyNotification } from '../../api/client';
+import { api, ApiError, type SentFacultyNotification, type MentorDashboardResponse, type MentorMenteeRow } from '../../api/client';
 import { useAuth } from '../../context/AuthContext';
 import { MentorStudentProfileView } from '../mentor/MentorStudentProfileView';
 import { StudentDetailsTab } from '../common/StudentDetailsView';
@@ -8,6 +8,14 @@ import { PageHeader } from '../../components/common/PageHeader';
 import { LeaderboardView } from '../../components/leaderboard/LeaderboardView';
 import { Skeleton } from '../../components/common/Skeleton';
 import { DashboardSkeleton, StudentsSkeleton } from '../../components/common/SkeletonLoader';
+import { EarlyWarningDashboard } from '../../components/earlyWarning/EarlyWarningDashboard';
+import { EarlyWarningSummary } from '../../components/earlyWarning/EarlyWarningSummary';
+import {
+  MentorSmartOverview,
+  MenteeInsightIndicators,
+  MenteeWarningBadge,
+} from '../../components/mentor/MentorSmartOverview';
+import { getProfileCompletion } from '../../utils/profileCompletion';
 import { NetworkErrorState } from '../error/NetworkErrorState';
 import { ServiceUnavailableState } from '../error/ServiceUnavailableState';
 import { ServerErrorState } from '../error/ServerErrorState';
@@ -49,6 +57,13 @@ export const FacultyDashboard: React.FC<FacultyDashboardProps> = ({ currentTab, 
   const [schedule, setSchedule] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<ApiError | null>(null);
+
+  // Smart Mentor Dashboard (Step 3) — one mentor-scoped aggregate from
+  // `GET /api/mentorship/dashboard`. Loaded separately from the roster so a
+  // failure here degrades only the new panel, never the whole dashboard.
+  const [mentorDashboard, setMentorDashboard] = useState<MentorDashboardResponse | null>(null);
+  const [mentorDashboardLoading, setMentorDashboardLoading] = useState(true);
+  const [mentorDashboardError, setMentorDashboardError] = useState<string | null>(null);
 
   // Search & Filter states (Section 8)
   const [searchQuery, setSearchQuery] = useState('');
@@ -158,8 +173,27 @@ export const FacultyDashboard: React.FC<FacultyDashboardProps> = ({ currentTab, 
     }
   };
 
+  // Loads the Step-3 mentor aggregate independently. A failure is surfaced in
+  // the panel itself and never blocks the roster/counselling surfaces.
+  const loadMentorDashboard = async () => {
+    setMentorDashboardLoading(true);
+    setMentorDashboardError(null);
+    try {
+      const res = await api.mentorship.getDashboard();
+      setMentorDashboard(res.data);
+    } catch (err: any) {
+      setMentorDashboardError(
+        err instanceof ApiError ? err.message : err?.message || 'Could not load the academic overview.'
+      );
+    } finally {
+      setMentorDashboardLoading(false);
+    }
+  };
+
   useEffect(() => {
     loadData();
+    loadMentorDashboard();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user]);
 
   const loadSentNotes = async () => {
@@ -235,6 +269,13 @@ export const FacultyDashboard: React.FC<FacultyDashboardProps> = ({ currentTab, 
     );
   }
 
+  // Early Warning System — self-loading, so it renders before the shared
+  // mentor loading/error gates below. The API restricts a mentor to their own
+  // assigned mentees.
+  if (currentTab === 'early-warning') {
+    return <EarlyWarningDashboard />;
+  }
+
   if (loading) {
     if (currentTab === 'mentees') return <StudentsSkeleton />;
     return <DashboardSkeleton />;
@@ -285,7 +326,7 @@ export const FacultyDashboard: React.FC<FacultyDashboardProps> = ({ currentTab, 
       (selectedArrearFilter === 'ARREARS' && (m.total_arrears || 0) > 0) ||
       (selectedArrearFilter === 'CLEAR' && (!m.total_arrears || m.total_arrears === 0));
 
-    const comp = m.profile_completion_percentage ?? (m.profile_completed ? 100 : 40);
+    const comp = getProfileCompletion(m).percent;
     const matchesCompletion =
       selectedCompletionFilter === 'ALL' ||
       (selectedCompletionFilter === 'COMPLETED' && comp >= 100) ||
@@ -304,6 +345,18 @@ export const FacultyDashboard: React.FC<FacultyDashboardProps> = ({ currentTab, 
   const totalUploadedDocuments = mentees.reduce((acc, m) => acc + (m.document_count || 0), 0);
   const monthlyImprovementCount = mentees.filter((m) => (m.completed_meetings_count || 0) > 0).length;
 
+  // Per-mentee Step-3 insight rows, keyed by student id, for the directory
+  // indicators. Server-computed; the client only looks them up.
+  const mentorInsightById = new Map<string, MentorMenteeRow>(
+    (mentorDashboard?.mentees || []).map((row) => [row.studentId, row])
+  );
+
+  // Opens a mentee's existing Record Book, optionally on a specific tab.
+  const openMenteeProfile = (studentId: string, tab: StudentDetailsTab = 'overview') => {
+    setStudentInitialTab(tab);
+    setSelectedStudentId(studentId);
+  };
+
   return (
     <div>
       {/* Overview Tab */}
@@ -313,6 +366,27 @@ export const FacultyDashboard: React.FC<FacultyDashboardProps> = ({ currentTab, 
             eyebrow="Mentor"
             title="Mentor Dashboard"
             subtitle="Your assigned mentee roster, weekly Saturday meeting rhythm, and key mentoring metrics at a glance."
+          />
+
+          {/* Early Warning System — a compact at-risk digest for this mentor's
+              own mentees, with a shortcut to the full dashboard. The API scopes
+              this to assigned mentees only. */}
+          <EarlyWarningSummary
+            title="My mentees at risk"
+            description="Verified IA1→IA2 marks declines and active arrears among your assigned mentees."
+            onOpenAll={() => onSelectTab('early-warning')}
+          />
+
+          {/* Smart Mentor Dashboard (Step 3): academic overview, pending
+              follow-ups and recent counselling — all mentor-scoped. */}
+          <MentorSmartOverview
+            dashboard={mentorDashboard}
+            loading={mentorDashboardLoading}
+            error={mentorDashboardError}
+            onRetry={() => void loadMentorDashboard()}
+            onOpenMentee={(id) => openMenteeProfile(id, 'overview')}
+            onOpenEarlyWarning={() => onSelectTab('early-warning')}
+            onOpenCounselling={(id) => openMenteeProfile(id, 'counselling')}
           />
 
           {/* Quick Actions Bar (Section 7) */}
@@ -569,6 +643,8 @@ export const FacultyDashboard: React.FC<FacultyDashboardProps> = ({ currentTab, 
                     <th>Batch</th>
                     <th>Residential</th>
                     <th>Arrears</th>
+                    <th>Internals</th>
+                    <th>Warnings</th>
                     <th>Meetings</th>
                     <th>Actions</th>
                   </tr>
@@ -576,12 +652,14 @@ export const FacultyDashboard: React.FC<FacultyDashboardProps> = ({ currentTab, 
                 <tbody>
                   {filteredMentees.length === 0 ? (
                     <tr>
-                      <td colSpan={7} style={{ textAlign: 'center', padding: '2.5rem 1rem', color: 'var(--color-slate-500)' }}>
+                      <td colSpan={9} style={{ textAlign: 'center', padding: '2.5rem 1rem', color: 'var(--color-slate-500)' }}>
                         No students have been assigned yet.
                       </td>
                     </tr>
                   ) : (
-                    filteredMentees.map((m) => (
+                    filteredMentees.map((m) => {
+                      const insight = mentorInsightById.get(m.id || m._id);
+                      return (
                       <tr key={m.id}>
                         <td style={{ fontWeight: 700, color: 'var(--color-navy-800)' }}>{m.register_number}</td>
                         <td>
@@ -599,14 +677,19 @@ export const FacultyDashboard: React.FC<FacultyDashboardProps> = ({ currentTab, 
                             {m.total_arrears || 0}
                           </span>
                         </td>
+                        <td>
+                          {insight && insight.academic.hasMarks
+                            ? `${insight.academic.internalAveragePercentage ?? '—'}%`
+                            : <span style={{ color: 'var(--color-slate-500)' }}>No marks</span>}
+                        </td>
+                        <td><MenteeWarningBadge row={insight} /></td>
                         <td>{m.completed_meetings_count || 0}</td>
                         <td>
                           <div style={{ display: 'flex', gap: '0.4rem' }}>
                             <button
                               className="btn btn-primary btn-sm"
                               onClick={() => {
-                                setStudentInitialTab('overview');
-                                setSelectedStudentId(m.id);
+                                openMenteeProfile(m.id, 'overview');
                               }}
                             >
                               Open Record Book <ArrowRight size={13} />
@@ -621,7 +704,8 @@ export const FacultyDashboard: React.FC<FacultyDashboardProps> = ({ currentTab, 
                           </div>
                         </td>
                       </tr>
-                    ))
+                      );
+                    })
                   )}
                 </tbody>
               </table>
@@ -909,7 +993,7 @@ export const FacultyDashboard: React.FC<FacultyDashboardProps> = ({ currentTab, 
               const studentInitials = m.full_name
                 ? m.full_name.split(' ').map((n: string) => n[0]).slice(0, 2).join('').toUpperCase()
                 : 'ST';
-              const completion = m.profile_completion_percentage ?? (m.profile_completed ? 100 : 40);
+              const completion = getProfileCompletion(m).percent;
               const arrears = m.total_arrears ?? 0;
               const cgpaVal = m.cgpa ? Number(m.cgpa).toFixed(2) : (m.latest_cgpa ? Number(m.latest_cgpa).toFixed(2) : 'N/A');
               const studentYear = m.year ? `${m.year === 1 ? 'I' : m.year === 2 ? 'II' : m.year === 3 ? 'III' : 'IV'} Year` : 'II Year';
@@ -1059,6 +1143,9 @@ export const FacultyDashboard: React.FC<FacultyDashboardProps> = ({ currentTab, 
                         </div>
                       </div>
                     </div>
+
+                    {/* Step-3 server-computed academic + warning indicators. */}
+                    <MenteeInsightIndicators row={mentorInsightById.get(m.id || m._id)} />
 
                     {/* Profile Completion Progress */}
                     <div style={{ marginBottom: '0.85rem' }}>
@@ -1533,7 +1620,9 @@ export const FacultyDashboard: React.FC<FacultyDashboardProps> = ({ currentTab, 
       )}
 
       {/* Achievement Leaderboard Tab */}
-      {currentTab === 'leaderboard' && <LeaderboardView />}
+      {currentTab === 'leaderboard' && (
+        <LeaderboardView onViewStudent={(id) => openMenteeProfile(id, 'overview')} />
+      )}
 
       {/* Department Notifications Tab */}
       {currentTab === 'notifications' && (

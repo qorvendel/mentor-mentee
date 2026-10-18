@@ -18,6 +18,7 @@ export * from './StudentProgress.model.js';
 export * from './StudentEditRequest.model.js';
 export * from './AcademicEditRequest.model.js';
 export * from './InternalMark.model.js';
+export * from './EarlyWarningFollowUp.model.js';
 export * from './MarkEntryPermission.model.js';
 export * from './MarkUpdateRequest.model.js';
 export * from './Subject.model.js';
