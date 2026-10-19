@@ -10,7 +10,9 @@ export type NotificationType =
   | 'SYSTEM_ANNOUNCEMENT'
   | 'MEETING_REMINDER_FRIDAY'
   | 'MEETING_TODAY_SATURDAY'
-  | 'FACULTY_NOTIFICATION';
+  | 'FACULTY_NOTIFICATION'
+  | 'FOLLOW_UP_DUE_SOON'
+  | 'FOLLOW_UP_OVERDUE';
 
 export interface INotification extends LocalDocument {
   user: LocalId;

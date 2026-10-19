@@ -641,6 +641,10 @@ div.desktop-only.table-responsive {
   box-shadow: var(--shadow-sm);
   transition: box-shadow var(--motion-base) var(--ease-standard), border-color var(--motion-fast) var(--ease-standard);
   max-width: 100%;
+  /* Cards are commonly grid/flex children (dashboards, split panels). Without
+     this the automatic minimum size (min-content) lets wide tables/selects
+     blow the grid track out past the viewport on phone widths. */
+  min-width: 0;
   box-sizing: border-box;
 }
 
@@ -2304,6 +2308,23 @@ html, body {
   }
 }
 
+/* The hamburger only exists for the off-canvas drawer (<= 960px); on
+   desktop the sidebar is static, so hide the toggle there. */
+@media (min-width: 961px) {
+  .btn-hamburger {
+    display: none;
+  }
+}
+
+/* Phone widths: let button labels wrap so long export/action labels (PDF
+   buttons, filter chips, "Assign Mentees") cannot force a horizontal
+   overflow — nowrap made their min-content wider than the viewport. */
+@media (max-width: 480px) {
+  .btn {
+    white-space: normal;
+  }
+}
+
 /* Minimum 44px Touch Targets on Mobile (< 768px) */
 @media (max-width: 768px) {
   .btn,
@@ -3544,7 +3565,9 @@ html, body {
 
   .lb-table tbody tr {
     display: grid;
-    grid-template-columns: auto 1fr auto;
+    /* minmax(0, ...) lets the columns shrink below their content's
+       min-content at 320px instead of pushing the row past the viewport. */
+    grid-template-columns: auto minmax(0, 1fr) minmax(0, auto);
     grid-template-areas:
       "rank student pts"
       "rank dept    ach"
@@ -3567,8 +3590,22 @@ html, body {
   .lb-table tbody td {
     border: none;
     padding: 0;
+    min-width: 0;
+    overflow-wrap: anywhere;
     background: transparent !important;
     box-shadow: none !important;
+  }
+
+  /* Level/year cells are nowrap on desktop rows; in card mode the level
+     badge set the width of the last auto column, so let them wrap. */
+  .lb-table .lb-c-year,
+  .lb-table .lb-c-level,
+  .lb-table .lb-level {
+    white-space: normal;
+  }
+
+  .lb-table .lb-level {
+    max-width: 100%;
   }
 
   .lb-table tbody tr.lb-row--1 {
@@ -11021,6 +11058,83 @@ textarea.form-control {
   100% { background-position: 0 50%; }
 }
 
+/* ===========================================================================
+ * FOLLOW-UP CENTRE (Step 9) — create form + inline item editor.
+ * Built on the same tokens as the audited `ew-*` block above; grids use the
+ * Step-7 `auto-fit / minmax(min(…, 100%), 1fr)` pattern so every row wraps
+ * cleanly from 1440px down to 320px without horizontal overflow.
+ * ======================================================================== */
+
+.fu-create,
+.fu-editor {
+  padding: 1rem;
+  border: 1px solid var(--color-slate-200, #e2e8f0);
+  border-radius: var(--radius-lg, 12px);
+  background: #ffffff;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+}
+
+.fu-create {
+  margin-bottom: 1rem;
+}
+
+.fu-editor {
+  border-top: 1px solid var(--color-slate-100, #f1f5f9);
+  border-radius: 0;
+  border-left: none;
+  border-right: none;
+  border-bottom: none;
+  background: #fbfcfe;
+}
+
+.fu-create-grid,
+.fu-editor-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(230px, 100%), 1fr));
+  gap: 0.85rem;
+  align-items: start;
+}
+
+.fu-create-wide,
+.fu-editor-wide {
+  grid-column: 1 / -1;
+}
+
+.fu-create-actions,
+.fu-editor-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+  margin-top: 0.9rem;
+}
+
+.fu-create-hint {
+  font-size: 0.76rem;
+  color: var(--color-slate-500, #64748b);
+  line-height: 1.45;
+  min-width: 0;
+}
+
+/* The inline editor sits under the row on every viewport (the actions column
+   already wraps above it thanks to `.ew-warning`'s flex-wrap). */
+.fu-editor .form-control {
+  min-height: 2.4rem;
+}
+
+@media (max-width: 480px) {
+  .fu-create-actions,
+  .fu-editor-actions {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .fu-create-actions .btn,
+  .fu-editor-actions .btn {
+    width: 100%;
+  }
+}
+
 .msd-error {
   display: flex;
   align-items: center;
@@ -12481,6 +12595,495 @@ textarea.form-control {
 
   .lb-cert-list {
     grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* ==========================================================================
+ * STUDENT GROWTH PLAN (Step 10) — gp-* additions
+ * ---------------------------------------------------------------------------
+ * Reuses every audited "ew-" and "fu-" class above; adds ONLY two pieces the
+ * design system did not have: the plan progress bar and the 5-domain card
+ * grid. All-new elements — no existing rule is overridden, so desktop
+ * (>=961px) geometry of previously audited screens stays untouched.
+ * ========================================================================== */
+
+.gp-progress {
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+  padding: 0.9rem 1rem;
+  border-radius: var(--radius-lg, 12px);
+  border: 1px solid var(--color-slate-200, #e2e8f0);
+  background: #ffffff;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+  min-width: 0;
+}
+
+.gp-progress-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+}
+
+.gp-progress-title {
+  font-size: 0.68rem;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--color-slate-500, #64748b);
+  min-width: 0;
+}
+
+.gp-progress-pct {
+  font-size: 1.4rem;
+  font-weight: 800;
+  color: var(--color-navy-800, #0b2545);
+  line-height: 1;
+}
+
+.gp-bar {
+  display: block;
+  height: 8px;
+  border-radius: 999px;
+  background: var(--color-slate-200, #e2e8f0);
+  overflow: hidden;
+  min-width: 0;
+}
+
+.gp-bar-fill {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: var(--color-gold-500, #c59b27);
+  transition: width 0.25s ease;
+}
+
+.gp-progress-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem 0.9rem;
+  font-size: 0.74rem;
+  color: var(--color-slate-500, #64748b);
+}
+
+.gp-progress-hint {
+  margin: 0;
+  font-size: 0.72rem;
+  color: var(--color-slate-500, #64748b);
+  line-height: 1.45;
+}
+
+.gp-domains {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr));
+  gap: 0.75rem;
+}
+
+.gp-domain {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  padding: 0.85rem 0.95rem;
+  text-align: left;
+  border-radius: var(--radius-lg, 12px);
+  border: 1px solid var(--color-slate-200, #e2e8f0);
+  background: #ffffff;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+  cursor: pointer;
+  min-width: 0;
+  font: inherit;
+  color: inherit;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.gp-domain:hover {
+  border-color: var(--color-slate-300, #cbd5e1);
+}
+
+.gp-domain:focus-visible {
+  outline: 2px solid var(--color-navy-500, #1d3557);
+  outline-offset: 2px;
+}
+
+.gp-domain-active {
+  border-color: var(--color-gold-500, #c59b27);
+  box-shadow: 0 0 0 1px var(--color-gold-500, #c59b27) inset;
+}
+
+.gp-domain-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.5rem;
+  min-width: 0;
+}
+
+.gp-domain-name {
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: var(--color-slate-700, #334155);
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+
+.gp-domain-pct {
+  font-size: 0.95rem;
+  font-weight: 800;
+  color: var(--color-navy-800, #0b2545);
+  white-space: nowrap;
+}
+
+.gp-domain-counts {
+  font-size: 0.72rem;
+  color: var(--color-slate-500, #64748b);
+  line-height: 1.4;
+}
+
+/* ==========================================================================
+   AI MENTOR COPILOT (Step 11) — cop-* surface
+   Two-panel honesty contract: "Verified facts" (server-derived) on the left
+   of the reading order, "AI recommendation" (advisory) visually distinct with
+   a gold accent. Only design tokens are used, so both themes inherit.
+   ========================================================================== */
+
+.cop-shell {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.cop-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  font-size: 0.78rem;
+  font-weight: 600;
+  border: 1px solid var(--surface-border);
+  background: var(--surface);
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+
+.cop-chip-ok {
+  border-color: var(--color-success-300, #86efac);
+  color: var(--color-success-700, #15803d);
+}
+
+.cop-chip-warn {
+  border-color: var(--color-warning-300, #fcd34d);
+  color: var(--color-warning-700, #b45309);
+}
+
+.cop-scope {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px 14px;
+  border: 1px solid var(--surface-border);
+  border-left: 3px solid var(--color-navy-700, #1d4e89);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  color: var(--text-secondary);
+  font-size: 0.86rem;
+  line-height: 1.55;
+}
+
+.cop-scope svg {
+  flex-shrink: 0;
+  margin-top: 2px;
+  color: var(--color-navy-700, #1d4e89);
+}
+
+.cop-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(255px, 1fr));
+  gap: 12px;
+}
+
+.cop-card {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  text-align: left;
+  padding: 14px;
+  border: 1px solid var(--surface-border);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  cursor: pointer;
+  transition:
+    border-color 120ms ease,
+    box-shadow 120ms ease;
+}
+
+.cop-card:hover:not(:disabled) {
+  border-color: var(--color-navy-400, #7ea6cc);
+}
+
+.cop-card:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.cop-card-active {
+  border-color: var(--color-navy-700, #1d4e89);
+  box-shadow: 0 0 0 1px var(--color-navy-700, #1d4e89);
+}
+
+.cop-card-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  flex-shrink: 0;
+  border-radius: 8px;
+  background: var(--color-navy-50, #eef4fa);
+  color: var(--color-navy-700, #1d4e89);
+}
+
+.cop-card-active .cop-card-icon {
+  background: var(--color-navy-700, #1d4e89);
+  color: #ffffff;
+}
+
+.cop-card-body {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.cop-card-title {
+  font-size: 0.86rem;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.cop-card-blurb {
+  font-size: 0.76rem;
+  color: var(--text-tertiary);
+  line-height: 1.45;
+}
+
+.cop-note {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.cop-note-label {
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.cop-note-input {
+  width: 100%;
+  padding: 12px 14px;
+  border: 1px solid var(--surface-border);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  color: var(--text-primary);
+  font-family: inherit;
+  font-size: 0.88rem;
+  line-height: 1.55;
+  resize: vertical;
+}
+
+.cop-note-input:focus {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.cop-note-hint {
+  font-size: 0.75rem;
+  color: var(--text-tertiary);
+  line-height: 1.5;
+}
+
+.cop-run-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.cop-alert {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px 14px;
+  border: 1px solid var(--surface-border);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  color: var(--text-secondary);
+  font-size: 0.85rem;
+  line-height: 1.55;
+}
+
+.cop-alert svg {
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
+.cop-alert-error {
+  border-color: #fca5a5;
+  background: #fef2f2;
+  color: #991b1b;
+}
+
+.cop-alert-warn {
+  border-color: var(--color-warning-300, #fcd34d);
+  background: #fffbeb;
+  color: #92400e;
+}
+
+.cop-for {
+  margin: 0;
+  font-size: 0.84rem;
+  color: var(--text-secondary);
+}
+
+.cop-panel {
+  border: 1px solid var(--surface-border);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  padding: 16px;
+}
+
+.cop-panel-rec {
+  border-left: 3px solid var(--accent);
+}
+
+.cop-panel-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 12px;
+  font-size: 0.92rem;
+  font-weight: 800;
+  color: var(--text-primary);
+  flex-wrap: wrap;
+}
+
+.cop-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+}
+
+.cop-tag-facts {
+  background: #eef4fa;
+  color: var(--color-navy-700, #1d4e89);
+  border: 1px solid #cfe0f0;
+}
+
+.cop-tag-ai {
+  background: #fdf6e3;
+  color: #92610a;
+  border: 1px solid #f3dfae;
+}
+
+.cop-facts {
+  margin: 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.cop-facts li {
+  font-size: 0.84rem;
+  line-height: 1.55;
+  color: var(--text-secondary);
+}
+
+.cop-rec-text {
+  font-size: 0.88rem;
+  line-height: 1.65;
+  color: var(--text-primary);
+  white-space: pre-wrap;
+}
+
+.cop-orig {
+  margin: 0;
+  padding: 12px 14px;
+  border: 1px dashed var(--surface-border);
+  border-radius: 8px;
+  background: var(--color-slate-50, #f8fafc);
+  font-family: inherit;
+  font-size: 0.86rem;
+  line-height: 1.6;
+  color: var(--text-secondary);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.cop-orig-suggested {
+  border-style: solid;
+  border-color: var(--color-success-300, #86efac);
+  background: #f0fdf4;
+  color: var(--text-primary);
+}
+
+.cop-grammar-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-top: 12px;
+}
+
+.cop-meta {
+  margin: 10px 0 0;
+  font-size: 0.74rem;
+  color: var(--text-tertiary);
+  line-height: 1.5;
+}
+
+.cop-disclaimer {
+  margin: 0;
+  font-size: 0.78rem;
+  line-height: 1.55;
+  color: var(--text-tertiary);
+  border-top: 1px solid var(--surface-border);
+  padding-top: 12px;
+}
+
+.cop-policy {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px 14px;
+  border: 1px dashed var(--surface-border);
+  border-radius: var(--radius-md);
+  color: var(--text-tertiary);
+  font-size: 0.8rem;
+  line-height: 1.55;
+}
+
+.cop-policy svg {
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
+@media (max-width: 640px) {
+  .cop-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .cop-run-row {
+    flex-direction: column;
+    align-items: stretch;
   }
 }
 

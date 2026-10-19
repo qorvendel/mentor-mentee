@@ -6,6 +6,8 @@ import { StudentDocumentsManager } from '../../components/documents/StudentDocum
 import { StudentProgressView } from '../../components/student/StudentProgressView';
 import { AcademicPerformancePanel } from '../../components/academic/AcademicPerformancePanel';
 import { EarlyWarningDashboard } from '../../components/earlyWarning/EarlyWarningDashboard';
+import { GrowthPlanCenter } from '../../components/growthPlan/GrowthPlanCenter';
+import { MentorCopilot } from '../../components/ai/MentorCopilot';
 import { EarlyWarningSummary } from '../../components/earlyWarning/EarlyWarningSummary';
 import { GrowthTimelinePanel } from '../../components/growth/GrowthTimelinePanel';
 import { LeaderboardView } from '../../components/leaderboard/LeaderboardView';
@@ -302,6 +304,19 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({ currentTab, 
   // warnings only.
   if (currentTab === 'early-warning') {
     return <EarlyWarningDashboard />;
+  }
+
+  // Student Growth Plan (Step 10) — self-loading, rendered before the shared
+  // profile loading/error gates below. The API returns this student's OWN plan
+  // read-only; goals are set by their mentor (no self-writes, like Step 9).
+  if (currentTab === 'growth-plans') {
+    return <GrowthPlanCenter />;
+  }
+
+  // AI Mentor Copilot (Step 11) — students get their OWN record only; the
+  // server resolves the target from the token and refuses any other student.
+  if (currentTab === 'ai-copilot') {
+    return <MentorCopilot />;
   }
 
   if (loading) {
@@ -800,7 +815,7 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({ currentTab, 
             onOpenAll={() => onSelectTab('early-warning')}
           />
 
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1.5rem', marginBottom: '1.5rem' }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(300px, 100%), 1fr))', gap: '1.5rem', marginBottom: '1.5rem' }}>
             {(() => {
               const notice = getMeetingNotice(schedule);
               if (notice.isPast) {

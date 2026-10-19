@@ -32,6 +32,9 @@ import {
   Building2,
   Building,
   PieChart,
+  ListChecks,
+  Target,
+  Bot,
   type LucideIcon,
 } from 'lucide-react';
 
@@ -95,6 +98,9 @@ const NAV_BY_ROLE: Record<string, NavSection[]> = {
         { key: 'meetings', label: 'Saturday Meetings', icon: CalendarCheck2 },
         { key: 'monthly-progress', label: 'Monthly Progress', icon: Award },
         { key: 'documents', label: 'Student Documents', icon: FileCheck },
+        { key: 'follow-ups', label: 'Follow-up Centre', icon: ListChecks },
+        { key: 'growth-plans', label: 'Growth Plans', icon: Target },
+        { key: 'ai-copilot', label: 'AI Mentor Copilot', icon: Bot },
       ],
     },
     {
@@ -152,7 +158,12 @@ const NAV_BY_ROLE: Record<string, NavSection[]> = {
     },
     {
       label: 'MENTORING',
-      items: [{ key: 'meetings', label: 'Saturday Meetings', icon: CalendarCheck2 }],
+      items: [
+        { key: 'meetings', label: 'Saturday Meetings', icon: CalendarCheck2 },
+        { key: 'follow-ups', label: 'Follow-up Centre', icon: ListChecks },
+        { key: 'growth-plans', label: 'Growth Plans', icon: Target },
+        { key: 'ai-copilot', label: 'AI Mentor Copilot', icon: Bot },
+      ],
     },
     {
       label: 'PERFORMANCE',
@@ -182,6 +193,8 @@ const NAV_BY_ROLE: Record<string, NavSection[]> = {
         { key: 'mentees', label: 'My Mentees', icon: Users },
         { key: 'meetings', label: 'Saturday Meetings', icon: CalendarCheck2 },
         { key: 'counselling', label: '5-Domain Mentoring', icon: BookOpen },
+        { key: 'follow-ups', label: 'Follow-up Centre', icon: ListChecks },
+        { key: 'growth-plans', label: 'Growth Plans', icon: Target },
       ],
     },
     {
@@ -202,6 +215,7 @@ const NAV_BY_ROLE: Record<string, NavSection[]> = {
       label: 'TOOLS',
       items: [
         { key: 'ai-advisor', label: 'AI Assistant', icon: Sparkles },
+        { key: 'ai-copilot', label: 'AI Mentor Copilot', icon: Bot },
         { key: 'notifications', label: 'Notifications', icon: Bell },
       ],
     },
@@ -228,6 +242,8 @@ const NAV_BY_ROLE: Record<string, NavSection[]> = {
         { key: 'mentoring-history', label: 'Mentoring History', icon: History },
         { key: 'my-progress', label: 'My Progress', icon: Award },
         { key: 'timeline', label: 'Growth Timeline', icon: Activity },
+        { key: 'growth-plans', label: 'My Growth Plan', icon: Target },
+        { key: 'ai-copilot', label: 'AI Mentor Copilot', icon: Bot },
       ],
     },
     {

@@ -10,6 +10,9 @@ import { Skeleton } from '../../components/common/Skeleton';
 import { DashboardSkeleton, StudentsSkeleton } from '../../components/common/SkeletonLoader';
 import { EarlyWarningDashboard } from '../../components/earlyWarning/EarlyWarningDashboard';
 import { EarlyWarningSummary } from '../../components/earlyWarning/EarlyWarningSummary';
+import { FollowUpCenter } from '../../components/followUps/FollowUpCenter';
+import { GrowthPlanCenter } from '../../components/growthPlan/GrowthPlanCenter';
+import { MentorCopilot } from '../../components/ai/MentorCopilot';
 import {
   MentorSmartOverview,
   MenteeInsightIndicators,
@@ -274,6 +277,26 @@ export const FacultyDashboard: React.FC<FacultyDashboardProps> = ({ currentTab, 
   // assigned mentees.
   if (currentTab === 'early-warning') {
     return <EarlyWarningDashboard />;
+  }
+
+  // Smart Follow-up & Reminder (Step 9) — self-loading, rendered before the
+  // shared mentor loading/error gates below. The API restricts a mentor to
+  // follow-ups for their own assigned mentees.
+  if (currentTab === 'follow-ups') {
+    return <FollowUpCenter />;
+  }
+
+  // Student Growth Plan (Step 10) — self-loading, rendered before the shared
+  // mentor loading/error gates below. The API restricts a mentor to growth-plan
+  // goals for their own assigned mentees.
+  if (currentTab === 'growth-plans') {
+    return <GrowthPlanCenter />;
+  }
+
+  // AI Mentor Copilot (Step 11) — the server re-checks that every requested
+  // student is one of this mentor's assigned mentees.
+  if (currentTab === 'ai-copilot') {
+    return <MentorCopilot />;
   }
 
   if (loading) {

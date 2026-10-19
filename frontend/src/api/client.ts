@@ -755,10 +755,47 @@ async function request<T = any>(
     if (response.status === 401) {
       removeAuthToken();
     }
-    throw new ApiError(response.status, data?.message, endpoint, data?.errors);
+    throw new ApiError(response.status, data?.message, endpoint, data?.errors, data?.data);
   }
 
   return data as ApiResponse<T>;
+}
+
+/* ------------------------------------------------------------ AI Mentor Copilot (Step 11) */
+
+/** Grammar-check payload returned by the GRAMMAR copilot capability. */
+export interface CopilotGrammarResult {
+  /** The caller's exact input — never trimmed or altered server-side. */
+  original: string;
+  /** The suggestion; equals `original` when nothing reliable was found. */
+  corrected: string;
+  hasCorrections: boolean;
+  status: string;
+  confidence?: number;
+  notes?: Array<{ category: string; label: string }>;
+}
+
+/**
+ * Response of `POST /api/ai/copilot`. The two-part contract:
+ * `facts` are derived SERVER-SIDE from stored records (verified); `recommendation`
+ * is AI-generated and advisory only, and is `null` whenever the provider did
+ * not answer (the `aiError` field then carries the honest reason).
+ */
+export interface CopilotResult {
+  capability: string;
+  capabilityLabel: string;
+  scopeLabel: string;
+  student: { id: string; registerNumber: string; fullName: string } | null;
+  /** Verified facts — server-derived from stored records, never invented. */
+  facts: string[];
+  /** AI-generated advisory text; null when the provider did not answer. */
+  recommendation: string | null;
+  /** Grammar payload for the GRAMMAR capability; null otherwise. */
+  grammar: CopilotGrammarResult | null;
+  provider: string | null;
+  model: string | null;
+  aiError: { kind: string; message: string } | null;
+  disclaimer: string;
 }
 
 /* ------------------------------------------------------------ Bulk actions types */
@@ -1189,6 +1226,225 @@ export interface EarlyWarningAlertsResponse {
 export interface EarlyWarningSettingsInput {
   marksDecline: { highPp: number; mediumPp: number; minPp: number };
   arrear: { highCount: number; mediumCount: number };
+}
+
+/* -------------------------------------- Smart Follow-up & Reminder (Step 9) */
+
+export type FollowUpStatus = 'OPEN' | 'IN_PROGRESS' | 'COMPLETED';
+export type FollowUpDueState = 'OVERDUE' | 'DUE_TODAY' | 'DUE_SOON' | 'SCHEDULED' | 'CLOSED';
+
+/**
+ * One smart follow-up item. `status` is stored, but `dueState`, `isOverdue` and
+ * `daysUntilDue` are DERIVED BY THE SERVER from the stored due date and the
+ * real calendar — the client never computes or sends them.
+ */
+export interface FollowUpItem {
+  _id: string;
+  source: string;
+  sourceLabel: string;
+  title: string;
+  description: string;
+  /** Stored as YYYY-MM-DD; the only date form the API accepts. */
+  dueDate: string;
+  status: FollowUpStatus;
+  statusLabel: string;
+  note: string;
+  isOverdue: boolean;
+  dueState: FollowUpDueState;
+  dueStateLabel: string;
+  daysUntilDue: number | null;
+  student: {
+    id: string;
+    fullName: string;
+    registerNumber: string;
+    departmentName: string;
+    year: number | null;
+    section: string;
+  } | null;
+  createdByName: string;
+  completedAt: string | null;
+  updatedAt: string | null;
+}
+
+export interface FollowUpScope {
+  role: string;
+  label: string;
+  description: string;
+  /** False for STUDENT and PRINCIPAL — the server refuses their writes. */
+  canManage: boolean;
+}
+
+export interface FollowUpSummary {
+  total: number;
+  byStatus: Record<FollowUpStatus, number>;
+  byDueState: Record<FollowUpDueState, number>;
+  overdue: number;
+  dueSoon: number;
+}
+
+export interface FollowUpListResponse {
+  scope: FollowUpScope;
+  items: FollowUpItem[];
+  summary: FollowUpSummary;
+  filters: {
+    statuses: Array<{ value: FollowUpStatus; label: string }>;
+    dueStates: Array<{ value: FollowUpDueState; label: string }>;
+    sources: Array<{ value: string; label: string }>;
+  };
+  reminderPolicy: {
+    dueSoonDays: number;
+    note: string;
+  };
+  pagination: { page: number; limit: number; total: number; pages: number; hasMore: boolean };
+  generatedAt: string;
+}
+
+export interface FollowUpCreateInput {
+  studentId: string;
+  title: string;
+  description?: string;
+  dueDate: string;
+  note?: string;
+}
+
+export interface FollowUpUpdateInput {
+  status?: FollowUpStatus;
+  title?: string;
+  description?: string;
+  dueDate?: string;
+  note?: string;
+}
+
+/* --------------------------------------------- Student Growth Plan (Step 10) */
+
+export type GoalStatus = 'OPEN' | 'IN_PROGRESS' | 'COMPLETED' | 'CANCELLED';
+export type GoalDueState = 'OVERDUE' | 'DUE_TODAY' | 'DUE_SOON' | 'SCHEDULED' | 'CLOSED';
+
+/** One of the institution's 5 mentoring domains (mirrors the server taxonomy). */
+export type GoalCategory =
+  | 'Academic Development'
+  | 'Skill Development'
+  | 'Career Development'
+  | 'Personal Development'
+  | 'Extra-Curricular Activities';
+
+/**
+ * One growth-plan goal. `status` and `targetDate` are stored; `dueState`,
+ * `isOverdue` and `daysUntilDue` are DERIVED BY THE SERVER from the stored
+ * target date via the same calendar engine as follow-ups — the client never
+ * computes or sends them, and plan progress is never a field on this record.
+ */
+export interface GrowthGoalItem {
+  _id: string;
+  category: GoalCategory;
+  categoryLabel: string;
+  title: string;
+  description: string;
+  /** Stored as YYYY-MM-DD; the only date form the API accepts. */
+  targetDate: string;
+  status: GoalStatus;
+  statusLabel: string;
+  note: string;
+  isOverdue: boolean;
+  dueState: GoalDueState;
+  dueStateLabel: string;
+  daysUntilDue: number | null;
+  student: {
+    id: string;
+    fullName: string;
+    registerNumber: string;
+    departmentName: string;
+    year: number | null;
+    section: string;
+  } | null;
+  createdByName: string;
+  completedAt: string | null;
+  updatedAt: string | null;
+}
+
+/** Server-side scope resolution — the UI renders it, never decides it. */
+export interface GrowthPlanScope {
+  role: string;
+  label: string;
+  description: string;
+  /** False for STUDENT and PRINCIPAL — the server refuses their writes. */
+  canManage: boolean;
+}
+
+/** Derived per-domain progress slice; `completionPercent` is computed on read. */
+export interface GoalProgressSlice {
+  total: number;
+  /** Goals that are not cancelled: the denominator of the completion percentage. */
+  tracked: number;
+  active: number;
+  open: number;
+  inProgress: number;
+  completed: number;
+  cancelled: number;
+  overdue: number;
+  dueSoon: number;
+  completionPercent: number;
+}
+
+export interface PlanProgress extends GoalProgressSlice {
+  byCategory: Array<{ category: GoalCategory; label: string } & GoalProgressSlice>;
+}
+
+export interface GrowthPlanSummary {
+  total: number;
+  byStatus: Record<GoalStatus, number>;
+  byDueState: Record<GoalDueState, number>;
+  overdue: number;
+  dueSoon: number;
+}
+
+export interface GrowthPlanListResponse {
+  scope: GrowthPlanScope;
+  items: GrowthGoalItem[];
+  summary: GrowthPlanSummary;
+  planProgress: PlanProgress;
+  filters: {
+    statuses: Array<{ value: GoalStatus; label: string }>;
+    categories: Array<{ value: GoalCategory; label: string }>;
+    dueStates: Array<{ value: GoalDueState; label: string }>;
+  };
+  progressPolicy: { note: string };
+  pagination: { page: number; limit: number; total: number; pages: number; hasMore: boolean };
+  generatedAt: string;
+}
+
+/** GET /api/growth-plans/student/:id — one student's plan, grouped by domain. */
+export interface StudentPlanResponse {
+  student: {
+    id: string;
+    fullName: string;
+    registerNumber: string;
+    departmentName: string;
+    year: number | null;
+    section: string;
+  };
+  byCategory: Array<{ category: GoalCategory; label: string; goals: GrowthGoalItem[] }>;
+  planProgress: PlanProgress;
+  progressPolicy: { note: string };
+  generatedAt: string;
+}
+
+export interface GrowthGoalCreateInput {
+  studentId: string;
+  category: GoalCategory;
+  title: string;
+  description?: string;
+  targetDate: string;
+  note?: string;
+}
+
+export interface GrowthGoalUpdateInput {
+  status?: GoalStatus;
+  title?: string;
+  description?: string;
+  category?: GoalCategory;
+  targetDate?: string;
+  note?: string;
 }
 
 /* ------------------------------------------------ Smart Mentor Dashboard (Step 3) */
@@ -3084,6 +3340,96 @@ return { success: true, filename: fileName };
   },
 
   /**
+   * Smart Follow-up & Reminder (Step 9). The server resolves the read scope per
+   * role and derives every urgency field; the client sends filters and the
+   * five writable fields only (never status-on-create, source, overdue flags
+   * or creator identity — those are refused or ignored server-side).
+   */
+  followUps: {
+    list: (params?: {
+      search?: string;
+      status?: string;
+      source?: string;
+      dueState?: string;
+      studentId?: string;
+      page?: number;
+      limit?: number;
+    }) => {
+      const qs = new URLSearchParams();
+      if (params?.search) qs.set('search', params.search);
+      if (params?.status) qs.set('status', params.status);
+      if (params?.source) qs.set('source', params.source);
+      if (params?.dueState) qs.set('dueState', params.dueState);
+      if (params?.studentId) qs.set('studentId', params.studentId);
+      if (params?.page) qs.set('page', String(params.page));
+      if (params?.limit) qs.set('limit', String(params.limit));
+      const suffix = qs.toString() ? `?${qs.toString()}` : '';
+      return request<FollowUpListResponse>(`/follow-ups${suffix}`);
+    },
+    create: (data: FollowUpCreateInput) =>
+      request<{ item: FollowUpItem }>('/follow-ups', { method: 'POST', body: JSON.stringify(data) }),
+    update: (id: string, data: FollowUpUpdateInput) =>
+      request<{ item: FollowUpItem }>(`/follow-ups/${encodeURIComponent(id)}`, {
+        method: 'PATCH',
+        body: JSON.stringify(data),
+      }),
+    remove: (id: string) =>
+      request<{ deleted: boolean; removedReminders: number }>(
+        `/follow-ups/${encodeURIComponent(id)}`,
+        { method: 'DELETE' }
+      ),
+  },
+
+  /**
+   * Student Growth Plan (Step 10). The server resolves the read scope per role,
+   * derives every urgency field and computes plan progress from stored
+   * statuses; the client sends filters and the five writable fields only
+   * (never status-on-create, completion identity, creator or any progress
+   * value — those are refused or stamped server-side).
+   */
+  growthPlans: {
+    list: (params?: {
+      search?: string;
+      status?: string;
+      category?: string;
+      dueState?: string;
+      studentId?: string;
+      page?: number;
+      limit?: number;
+    }) => {
+      const qs = new URLSearchParams();
+      if (params?.search) qs.set('search', params.search);
+      if (params?.status) qs.set('status', params.status);
+      if (params?.category) qs.set('category', params.category);
+      if (params?.dueState) qs.set('dueState', params.dueState);
+      if (params?.studentId) qs.set('studentId', params.studentId);
+      if (params?.page) qs.set('page', String(params.page));
+      if (params?.limit) qs.set('limit', String(params.limit));
+      const suffix = qs.toString() ? `?${qs.toString()}` : '';
+      return request<GrowthPlanListResponse>(`/growth-plans${suffix}`);
+    },
+    /** One student's plan grouped by mentoring domain, with derived progress. */
+    forStudent: (studentId: string) =>
+      request<StudentPlanResponse>(
+        `/growth-plans/student/${encodeURIComponent(studentId)}`
+      ),
+    create: (data: GrowthGoalCreateInput) =>
+      request<{ goal: GrowthGoalItem }>('/growth-plans', {
+        method: 'POST',
+        body: JSON.stringify(data),
+      }),
+    update: (id: string, data: GrowthGoalUpdateInput) =>
+      request<{ goal: GrowthGoalItem }>(`/growth-plans/${encodeURIComponent(id)}`, {
+        method: 'PATCH',
+        body: JSON.stringify(data),
+      }),
+    remove: (id: string) =>
+      request<{ deleted: boolean }>(`/growth-plans/${encodeURIComponent(id)}`, {
+        method: 'DELETE',
+      }),
+  },
+
+  /**
    * Student Growth Timeline (Step 4): one chronological, record-backed view of a
    * single student. The server enforces role scope + counselling privacy; the
    * student id here is a *request*, never proof of authority.
@@ -3793,6 +4139,15 @@ return { success: true, filename: fileName };
       conversation?: any;
     }>> =>
       request('/ai/chat', { method: 'POST', body: JSON.stringify(payload) }),
+    // AI Mentor Copilot (Step 11): one structured, task-scoped, advisory call.
+    // Never persists anything; on provider failure the server still returns
+    // the verified facts with a non-2xx status — ApiError.data carries them.
+    copilot: (payload: {
+      capability: string;
+      studentId?: string;
+      text?: string;
+    }): Promise<ApiResponse<CopilotResult>> =>
+      request('/ai/copilot', { method: 'POST', body: JSON.stringify(payload) }),
   },
 };
 

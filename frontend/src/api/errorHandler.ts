@@ -187,8 +187,15 @@ export class ApiError extends Error {
   public userMessage: string;
   public rawMessage?: string;
   public details?: any;
+  /**
+   * Step 11: structured payloads returned ALONGSIDE an honest failure status
+   * (e.g. the AI Mentor Copilot still returns its server-derived verified
+   * facts when the provider is down). Purely additive — no existing caller
+   * reads it; `details` keeps its original meaning (`errors`).
+   */
+  public data?: any;
 
-  constructor(statusCode: number, rawMessage?: string, endpoint?: string, details?: any) {
+  constructor(statusCode: number, rawMessage?: string, endpoint?: string, details?: any, data?: any) {
     const formatted = formatApiError(statusCode, rawMessage, endpoint);
     super(formatted.message);
     this.name = 'ApiError';
@@ -198,5 +205,6 @@ export class ApiError extends Error {
     this.userMessage = formatted.message;
     this.rawMessage = rawMessage;
     this.details = details;
+    this.data = data;
   }
 }

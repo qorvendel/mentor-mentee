@@ -22,7 +22,6 @@ import aiAssistantRoutes from './modules/ai/ai-assistant.routes.js';
 import hodRoutes from './modules/hod/hod.routes.js';
 import progressRoutes from './modules/monthly-progress/progress.routes.js';
 import notificationRoutes from './modules/notifications/notification.routes.js';
-import { scheduleMeetingNotificationSync } from './modules/notifications/notification.service.js';
 import pdfRoutes from './modules/pdf/pdf.routes.js';
 import auditRoutes from './modules/audit/audit.routes.js';
 import reportRoutes from './modules/reports/report.routes.js';
@@ -35,6 +34,12 @@ import achievementRoutes from './modules/achievements/achievement.routes.js';
 import leaderboardRoutes from './modules/leaderboard/leaderboard.routes.js';
 import earlyWarningRoutes from './modules/early-warning/early-warning.routes.js';
 import growthTimelineRoutes from './modules/growth-timeline/growth-timeline.routes.js';
+import followUpRoutes from './modules/follow-ups/follow-up.routes.js';
+import growthPlanRoutes from './modules/growth-plans/growth-plan.routes.js';
+import {
+  scheduleMeetingNotificationSync,
+} from './modules/notifications/notification.service.js';
+import { scheduleFollowUpReminderSync } from './modules/follow-ups/follow-up.service.js';
 
 dotenv.config();
 
@@ -149,6 +154,21 @@ app.use('/api/leaderboard', leaderboardRoutes);
 // deferred and no attendance signal exists in this surface.
 app.use('/api/early-warning', earlyWarningRoutes);
 
+// Smart Follow-up & Reminder (Step 9) — dated mentor action items with
+// SERVER-derived urgency (overdue is never stored) and idempotent in-app
+// reminder notifications to the responsible mentor. Scope is resolved per
+// request (student self, mentor mentees, HOD department, Admin/Principal
+// institution-wide); writes are refused to STUDENT and PRINCIPAL by role.
+app.use('/api/follow-ups', followUpRoutes);
+
+// Student Growth Plan (Step 10) — mentor-set goals per student across the
+// existing 5 mentoring domains, with SERVER-derived plan progress (completion
+// percentage and overdue/urgency are never stored or client-supplied). Scope
+// is resolved per request (student self read-only, mentor mentees, HOD
+// department, Admin/Principal institution-wide); writes are refused to
+// STUDENT and PRINCIPAL by role. No notifications or email are generated.
+app.use('/api/growth-plans', growthPlanRoutes);
+
 // Student Growth Timeline — one chronological, record-backed view merging
 // academic marks/results, counselling, achievements, certificates, skills,
 // mentor follow-ups and verified milestones. Read-only; scope + counselling
@@ -202,10 +222,12 @@ async function startServer() {
     // 2. Apply non-destructive system defaults (Admin account, Feeder schools, master lookups)
     await ensureSystemBootstrap();
 
-    // 3. Start automatic meeting-reminder synchronisation. Reminders must fire
-    //    without an operator pressing a button, so the scheduler runs at boot
-    //    and then hourly. It shares its logic with the manual admin endpoint.
+    // 3. Start automatic reminder synchronisation. Reminders must fire
+    //    without an operator pressing a button, so the schedulers run at boot
+    //    and then hourly. They share their logic with the manual endpoints and
+    //    with the immediate sync each follow-up create/update triggers.
     scheduleMeetingNotificationSync();
+    scheduleFollowUpReminderSync();
 
     // 4. Warm the grammar lexicon once, off the request path, so the first
     //    writing-assistant request does not pay the one-time dictionary load.

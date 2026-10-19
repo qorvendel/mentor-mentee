@@ -289,7 +289,14 @@ async function loadScopedData(filter: Record<string, any>): Promise<LoadedData> 
 }
 
 /** Compute the full (unfiltered) alert set for one student. */
-function computeStudentAlerts(
+/**
+ * Assemble the full, deduplicated, sorted alert list for ONE student.
+ *
+ * Exported for reuse by the Step 11 AI Mentor Copilot, which must explain the
+ * EXACT same alerts (same rules source, same engine) as the Early Warning
+ * screen — one engine, no second implementation drifting apart.
+ */
+export function computeStudentAlerts(
   student: any,
   marks: any[],
   records: any[],

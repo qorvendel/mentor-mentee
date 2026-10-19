@@ -384,7 +384,7 @@ export const AdminInternalMarks: React.FC = () => {
             <Inbox size={18} color="#0B2545" />
             Mentor correction requests
           </h3>
-          <div style={{ display: 'flex', gap: '0.4rem' }}>
+          <div style={{ display: 'flex', gap: '0.4rem', flexWrap: 'wrap' }}>
             {(['PENDING', 'APPROVED', 'REJECTED'] as QueueFilter[]).map((f) => (
               <button
                 key={f}

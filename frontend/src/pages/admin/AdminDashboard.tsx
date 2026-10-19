@@ -16,6 +16,9 @@ import { AdminSubjectManagement } from './AdminSubjectManagement';
 import { AdminStudentDocuments } from './AdminStudentDocuments';
 import { AdminBulkUpload } from './AdminBulkUpload';
 import { EarlyWarningDashboard } from '../../components/earlyWarning/EarlyWarningDashboard';
+import { FollowUpCenter } from '../../components/followUps/FollowUpCenter';
+import { GrowthPlanCenter } from '../../components/growthPlan/GrowthPlanCenter';
+import { MentorCopilot } from '../../components/ai/MentorCopilot';
 import { BulkAssignMentees } from '../../components/mentorship/BulkAssignMentees';
 import { useRowSelection } from '../../hooks/useRowSelection';
 import { BulkActionBar, type BulkBusyAction } from '../../components/bulk/BulkActionBar';
@@ -968,6 +971,24 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
     return <EarlyWarningDashboard />;
   }
 
+  // Smart Follow-up & Reminder (Step 9) — institution-wide follow-up centre.
+  // Self-loading, so it renders before the shared loading/error gates.
+  if (currentTab === 'follow-ups') {
+    return <FollowUpCenter />;
+  }
+
+  // Student Growth Plan (Step 10) — self-loading, institution-wide scope
+  // resolved and enforced by the server.
+  if (currentTab === 'growth-plans') {
+    return <GrowthPlanCenter />;
+  }
+
+  // AI Mentor Copilot (Step 11) — structured advisory surface; every request
+  // re-checked server-side against this role's scope.
+  if (currentTab === 'ai-copilot') {
+    return <MentorCopilot />;
+  }
+
   // Internal Marks tab (mark-entry window + correction queue). Self-loading.
   if (currentTab === 'internal-marks') {
     return <AdminInternalMarks />;
@@ -1126,7 +1147,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
             ))}
           </div>
 
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1.5rem', marginBottom: '1.5rem' }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(300px, 100%), 1fr))', gap: '1.5rem', marginBottom: '1.5rem' }}>
             {/* Saturday Meeting Compliance */}
             <div className="card">
               <div className="card-header">
@@ -1158,7 +1179,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
               <div className="card-header">
                 <h3 className="card-title"><Settings size={18} /> Administrative Operations</h3>
               </div>
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem' }}>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(240px, 100%), 1fr))', gap: '0.75rem' }}>
                 <button
                   className="btn btn-primary"
                   onClick={() => setShowAddStudentModal(true)}
@@ -2102,7 +2123,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
             subtitle={<>Enforces the Cardinal Rule: <strong>Student Data is Permanent</strong>. When Mentor A is changed to Mentor B, all academic, meeting, and mentoring records are preserved.</>}
           />
 
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1.5rem' }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(300px, 100%), 1fr))', gap: '1.5rem' }}>
             <div className="card" style={{ borderLeft: '4px solid #C59B27' }}>
               <div className="card-header">
                 <h3 className="card-title"><UserCog size={18} /> Execute Mentor Reassignment</h3>

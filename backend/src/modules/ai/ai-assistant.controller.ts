@@ -11,6 +11,7 @@ import {
 } from '../../services/ai-provider.service.js';
 import { buildAiRoleContext } from './ai-context.service.js';
 import { logAudit } from '../../middleware/audit.middleware.js';
+import { enforceAiRateLimit, AI_RATE_LIMIT_MESSAGE } from './ai-rate-limit.js';
 
 // ---------------------------------------------------------------------------
 // Limits
@@ -18,29 +19,6 @@ import { logAudit } from '../../middleware/audit.middleware.js';
 const MAX_MESSAGE_LENGTH = 4000;
 const MAX_MESSAGES_PER_CONVERSATION = 200;
 const HISTORY_WINDOW = 24; // most recent messages sent to the model
-const DEFAULT_RATE_LIMIT = 30; // chat requests per minute per user
-
-// ---------------------------------------------------------------------------
-// In-memory sliding-window rate limiter (per authenticated user)
-// ---------------------------------------------------------------------------
-const rateBuckets = new Map<string, number[]>();
-
-function rateLimitKey(userId: string): number {
-  return Number(process.env.AI_CHAT_RATE_LIMIT) || DEFAULT_RATE_LIMIT;
-}
-
-function enforceChatRateLimit(userId: string): boolean {
-  const limit = rateLimitKey(userId);
-  const now = Date.now();
-  const bucket = (rateBuckets.get(userId) || []).filter((ts) => now - ts < 60_000);
-  if (bucket.length >= limit) {
-    rateBuckets.set(userId, bucket);
-    return false;
-  }
-  bucket.push(now);
-  rateBuckets.set(userId, bucket);
-  return true;
-}
 
 // ---------------------------------------------------------------------------
 // Prompt construction — grounded ONLY in the verified role-scoped context
@@ -233,8 +211,8 @@ export async function sendChatMessage(req: AuthRequest, res: Response) {
     return sendError(res, `Message must be at most ${MAX_MESSAGE_LENGTH} characters.`, 400);
   }
 
-  if (!enforceChatRateLimit(req.user.id)) {
-    return sendError(res, 'Too many AI requests. Please wait a minute and try again.', 429);
+  if (!enforceAiRateLimit(req.user.id, 'chat')) {
+    return sendError(res, AI_RATE_LIMIT_MESSAGE, 429);
   }
 
   try {

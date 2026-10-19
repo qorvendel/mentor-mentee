@@ -21,6 +21,9 @@ import { StudentDetailsView } from '../common/StudentDetailsView';
 import { HodMarksManagement } from './HodMarksManagement';
 import { HodClassManagement } from './HodClassManagement';
 import { EarlyWarningDashboard } from '../../components/earlyWarning/EarlyWarningDashboard';
+import { FollowUpCenter } from '../../components/followUps/FollowUpCenter';
+import { GrowthPlanCenter } from '../../components/growthPlan/GrowthPlanCenter';
+import { MentorCopilot } from '../../components/ai/MentorCopilot';
 import { InstitutionAnalytics } from '../../components/analytics/InstitutionAnalytics';
 import { Modal } from '../../components/common/Modal';
 import { PageHeader } from '../../components/common/PageHeader';
@@ -564,6 +567,24 @@ export const HodDashboard: React.FC<HodDashboardProps> = ({ currentTab, onSelect
   // department loading/error gates below. Scope is enforced by the API.
   if (currentTab === 'early-warning') {
     return <EarlyWarningDashboard />;
+  }
+
+  // Smart Follow-up & Reminder (Step 9) — self-loading, rendered before the
+  // shared department loading/error gates below. Scope is enforced by the API.
+  if (currentTab === 'follow-ups') {
+    return <FollowUpCenter />;
+  }
+
+  // Student Growth Plan (Step 10) — self-loading, rendered before the shared
+  // department loading/error gates below. Department scope is enforced by the API.
+  if (currentTab === 'growth-plans') {
+    return <GrowthPlanCenter />;
+  }
+
+  // AI Mentor Copilot (Step 11) — the server re-checks that every requested
+  // student belongs to this HOD's own department.
+  if (currentTab === 'ai-copilot') {
+    return <MentorCopilot />;
   }
 
   // Institution Analytics (Step 5) — self-loading, READ-ONLY, scoped to the
