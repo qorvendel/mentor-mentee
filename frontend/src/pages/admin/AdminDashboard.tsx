@@ -18,6 +18,10 @@ import { AdminBulkUpload } from './AdminBulkUpload';
 import { EarlyWarningDashboard } from '../../components/earlyWarning/EarlyWarningDashboard';
 import { FollowUpCenter } from '../../components/followUps/FollowUpCenter';
 import { GrowthPlanCenter } from '../../components/growthPlan/GrowthPlanCenter';
+import { PlacementReadinessView } from '../../components/placement/PlacementReadinessView';
+import { CertificateCenter } from '../../components/certificates/CertificateCenter';
+import { NotificationCentre } from '../../components/notifications/NotificationCentre';
+import { ExportCentre } from '../../components/reports/ExportCentre';
 import { MentorCopilot } from '../../components/ai/MentorCopilot';
 import { BulkAssignMentees } from '../../components/mentorship/BulkAssignMentees';
 import { useRowSelection } from '../../hooks/useRowSelection';
@@ -981,6 +985,14 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
   // resolved and enforced by the server.
   if (currentTab === 'growth-plans') {
     return <GrowthPlanCenter />;
+  }
+
+  if (currentTab === 'placement-readiness') {
+    return <PlacementReadinessView />;
+  }
+
+  if (currentTab === 'certificates') {
+    return <CertificateCenter />;
   }
 
   // AI Mentor Copilot (Step 11) — structured advisory surface; every request
@@ -2360,6 +2372,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
               </table>
             </div>
           </div>
+
+          <ExportCentre
+            eyebrow="Institution-wide"
+            title="Export Centre"
+            subtitle="Download role-scoped reports generated from the same services the dashboards read."
+          />
         </div>
       )}
 
@@ -3196,55 +3214,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
             </div>
           )}
 
-          <div className="card">
-            <div className="card-header">
-              <h3 className="card-title"><Bell size={18} /> Recent System Notifications</h3>
-            </div>
-            <div className="table-responsive">
-              <table className="table">
-                <thead>
-                  <tr>
-                    <th>Title</th>
-                    <th>Message</th>
-                    <th>Type</th>
-                    <th>Faculty</th>
-                    <th>Department</th>
-                    <th>Status</th>
-                    <th>Timestamp</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {notifications.length === 0 ? (
-                    <tr>
-                      <td colSpan={7} style={{ textAlign: 'center', padding: '2.5rem', color: 'var(--color-slate-500)' }}>
-                        No system notifications logged yet.
-                      </td>
-                    </tr>
-                  ) : (
-                    notifications.map((n) => (
-                      <tr key={n.id || n._id}>
-                        <td style={{ fontWeight: 600 }}>{n.title}</td>
-                        <td>{n.message}</td>
-                        <td><span className="badge badge-info">{n.type}</span></td>
-                        <td>{n.faculty_name || '—'}</td>
-                        <td>{n.department_name || '—'}</td>
-                        <td>
-                          {n.type === 'FACULTY_NOTIFICATION' ? (
-                            <span className={`badge ${n.is_read ? 'badge-success' : 'badge-warning'}`}>
-                              {n.is_read ? 'Read' : 'Unread'}
-                            </span>
-                          ) : (
-                            '—'
-                          )}
-                        </td>
-                        <td>{new Date(n.created_at || Date.now()).toLocaleString()}</td>
-                      </tr>
-                    ))
-                  )}
-                </tbody>
-              </table>
-            </div>
-          </div>
+          {/* Step 16: the shared Notification Centre replaces the old ad-hoc
+              table. Same data, but filterable/paginated with read management
+              and a server-computed summary — one inbox, not a second copy. */}
+          <NotificationCentre eyebrow="Administration" title="Notification Centre" />
         </div>
       )}
 

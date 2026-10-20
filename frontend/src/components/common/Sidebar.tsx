@@ -68,10 +68,7 @@ const NAV_BY_ROLE: Record<string, NavSection[]> = {
   ADMIN: [
     {
       label: 'MAIN',
-      items: [
-        { key: 'overview', label: 'Admin Dashboard', icon: LayoutDashboard },
-        { key: 'mentoring-dashboard', label: 'Mentoring Dashboard', icon: BarChart3 },
-      ],
+      items: [{ key: 'overview', label: 'Admin Dashboard', icon: LayoutDashboard }],
     },
     {
       label: 'MANAGEMENT',
@@ -92,18 +89,6 @@ const NAV_BY_ROLE: Record<string, NavSection[]> = {
       ],
     },
     {
-      label: 'MENTORING',
-      items: [
-        { key: 'counselling', label: 'Mentoring Records', icon: FileText },
-        { key: 'meetings', label: 'Saturday Meetings', icon: CalendarCheck2 },
-        { key: 'monthly-progress', label: 'Monthly Progress', icon: Award },
-        { key: 'documents', label: 'Student Documents', icon: FileCheck },
-        { key: 'follow-ups', label: 'Follow-up Centre', icon: ListChecks },
-        { key: 'growth-plans', label: 'Growth Plans', icon: Target },
-        { key: 'ai-copilot', label: 'AI Mentor Copilot', icon: Bot },
-      ],
-    },
-    {
       label: 'DATA',
       items: [
         { key: 'bulk-upload', label: 'Bulk Upload', icon: Upload },
@@ -114,7 +99,6 @@ const NAV_BY_ROLE: Record<string, NavSection[]> = {
     {
       label: 'INSIGHTS & SYSTEM',
       items: [
-        { key: 'early-warning', label: 'Early Warning', icon: ShieldAlert },
         { key: 'mentoring-analytics', label: 'Institution Analytics', icon: PieChart },
         { key: 'reports', label: 'Institutional Reports', icon: BarChart3 },
         { key: 'pdf-downloads', label: 'PDF Downloads', icon: Download },
@@ -162,7 +146,6 @@ const NAV_BY_ROLE: Record<string, NavSection[]> = {
         { key: 'meetings', label: 'Saturday Meetings', icon: CalendarCheck2 },
         { key: 'follow-ups', label: 'Follow-up Centre', icon: ListChecks },
         { key: 'growth-plans', label: 'Growth Plans', icon: Target },
-        { key: 'ai-copilot', label: 'AI Mentor Copilot', icon: Bot },
       ],
     },
     {
@@ -171,6 +154,8 @@ const NAV_BY_ROLE: Record<string, NavSection[]> = {
         { key: 'early-warning', label: 'Early Warning', icon: ShieldAlert },
         { key: 'analytics', label: 'Department Analytics', icon: PieChart },
         { key: 'placement', label: 'Placement Monitoring', icon: Briefcase },
+        { key: 'placement-readiness', label: 'Placement Readiness', icon: ListChecks },
+        { key: 'certificates', label: 'Certificates', icon: Award },
         { key: 'leaderboard', label: 'Achievement Leaderboard', icon: Trophy },
       ],
     },
@@ -195,6 +180,8 @@ const NAV_BY_ROLE: Record<string, NavSection[]> = {
         { key: 'counselling', label: '5-Domain Mentoring', icon: BookOpen },
         { key: 'follow-ups', label: 'Follow-up Centre', icon: ListChecks },
         { key: 'growth-plans', label: 'Growth Plans', icon: Target },
+        { key: 'placement-readiness', label: 'Placement Readiness', icon: Briefcase },
+        { key: 'certificates', label: 'Certificates', icon: Award },
       ],
     },
     {
@@ -202,6 +189,7 @@ const NAV_BY_ROLE: Record<string, NavSection[]> = {
       items: [
         { key: 'documents', label: 'Student Documents', icon: FileCheck },
         { key: 'progress', label: 'Monthly Improvement', icon: Award },
+        { key: 'reports', label: 'Reports & Exports', icon: BarChart3 },
       ],
     },
     {
@@ -243,6 +231,8 @@ const NAV_BY_ROLE: Record<string, NavSection[]> = {
         { key: 'my-progress', label: 'My Progress', icon: Award },
         { key: 'timeline', label: 'Growth Timeline', icon: Activity },
         { key: 'growth-plans', label: 'My Growth Plan', icon: Target },
+        { key: 'placement-readiness', label: 'Placement Readiness', icon: Briefcase },
+        { key: 'certificates', label: 'Certificates', icon: Award },
         { key: 'ai-copilot', label: 'AI Mentor Copilot', icon: Bot },
       ],
     },
@@ -271,6 +261,15 @@ export const getNavLabel = (role: string | undefined, tab: string): string | und
   }
   return undefined;
 };
+
+/**
+ * True when the current role's navigation actually offers this tab.
+ * Single source of truth for menu visibility: the sidebar and any in-page
+ * shortcut strip both consult it, so a shortcut can never advertise a surface
+ * the role's navigation does not expose.
+ */
+export const hasNavItem = (role: string | undefined, tab: string): boolean =>
+  getNavLabel(role, tab) !== undefined;
 
 export const Sidebar: React.FC<SidebarProps> = ({ currentTab, onSelectTab, isOpen = false, onClose }) => {
   const { user, logout } = useAuth();
@@ -397,7 +396,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ currentTab, onSelectTab, isOpe
           <div className="sidebar-user-role" style={{ marginBottom: '0.35rem' }}>
             {roleBadge}
           </div>
-          <div style={{ fontSize: '0.68rem', color: 'rgba(203,213,225,0.55)', letterSpacing: '0.03em' }}>
+          <div style={{ fontSize: '0.68rem', color: 'rgba(203,213,225,0.78)', letterSpacing: '0.03em' }}>
             KSRCE Mentoring v1.0
           </div>
         </div>

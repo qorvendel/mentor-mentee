@@ -16,6 +16,8 @@ import {
   type AdminWeeklyProgress,
 } from '../../api/client';
 import { useToast } from '../../context/ToastContext';
+import { useAuth } from '../../context/AuthContext';
+import { hasNavItem } from '../../components/common/Sidebar';
 import { EmptyState } from '../../components/common/EmptyState';
 import { PageHeader } from '../../components/common/PageHeader';
 import { DashboardSkeleton, ReportsSkeleton } from '../../components/common/SkeletonLoader';
@@ -343,6 +345,22 @@ export const AdminMentoringDashboard: React.FC<AdminMentoringDashboardProps> = (
     const d = new Date();
     return d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0');
   });
+
+  const { user } = useAuth();
+
+  /**
+   * The in-page shortcut strip mirrors the sidebar. A mentoring sub-tab is only
+   * offered when the signed-in role's navigation actually exposes it, so an
+   * admin who has no mentoring menu never sees an entry point to one here.
+   */
+  const visibleTabs = useMemo(
+    () =>
+      TABS.filter((t) =>
+        hasNavItem(user?.role, t.id === 'overview' ? 'mentoring-dashboard' : `mentoring-${t.id}`)
+      ),
+    [user?.role]
+  );
+
   const loadData = useCallback(async () => {
     setLoading(true);
     setLoadError(null);
@@ -698,21 +716,23 @@ export const AdminMentoringDashboard: React.FC<AdminMentoringDashboardProps> = (
   /* ------------------------------------------------------------- dashboard */
   return (
     <div>
-      <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap', marginBottom: '1.5rem' }}>
-        {TABS.map((t) => {
-          const Icon = t.icon;
-          const active = currentTab === `mentoring-${t.id}` || (t.id === 'overview' && currentTab === 'mentoring-dashboard');
-          return (
-            <button
-              key={t.id}
-              className={`btn ${active ? 'btn-gold' : 'btn-secondary'} btn-sm`}
-              onClick={() => onSelectTab(t.id === 'overview' ? 'mentoring-dashboard' : `mentoring-${t.id}`)}
-            >
-              <Icon size={15} /> {t.label}
-            </button>
-          );
-        })}
-      </div>
+      {visibleTabs.length > 1 && (
+        <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap', marginBottom: '1.5rem' }}>
+          {visibleTabs.map((t) => {
+            const Icon = t.icon;
+            const active = currentTab === `mentoring-${t.id}` || (t.id === 'overview' && currentTab === 'mentoring-dashboard');
+            return (
+              <button
+                key={t.id}
+                className={`btn ${active ? 'btn-gold' : 'btn-secondary'} btn-sm`}
+                onClick={() => onSelectTab(t.id === 'overview' ? 'mentoring-dashboard' : `mentoring-${t.id}`)}
+              >
+                <Icon size={15} /> {t.label}
+              </button>
+            );
+          })}
+        </div>
+      )}
 
       {/* ============================ OVERALL ============================ */}
       {(currentTab === 'mentoring-dashboard' || currentTab === 'mentoring-overview') && (
@@ -991,9 +1011,15 @@ export const AdminMentoringDashboard: React.FC<AdminMentoringDashboardProps> = (
           <div className="card" style={{ marginBottom: '1.5rem' }}>
             <div className="card-header">
               <h3 className="card-title"><Award size={18} /> Department Comparison — current month</h3>
-              <span className="badge badge-success">
-                Highest: {comparison?.highestCoveragePercent ?? 0}%
-              </span>
+              {/* Only shown when the server actually reported a coverage
+                  figure; while loading (or when nothing is recorded) the
+                  badge is absent rather than claiming a "Highest: 0%". */}
+              {comparison?.highestCoveragePercent !== null &&
+                comparison?.highestCoveragePercent !== undefined && (
+                  <span className="badge badge-success">
+                    Highest: {comparison.highestCoveragePercent}%
+                  </span>
+              )}
             </div>
             {(comparison?.departments || []).length === 0 ? (
               <EmptyState

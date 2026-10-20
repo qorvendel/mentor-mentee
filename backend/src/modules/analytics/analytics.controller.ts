@@ -42,6 +42,7 @@ import {
   MentorAssignment,
   Student,
   StudentDocument,
+  StudentGoal,
 } from '../../models/index.js';
 import {
   FOLLOW_UP_STATUS_LABEL,
@@ -242,9 +243,9 @@ interface AnalyticsLoad {
   scope: AnalyticsScope;
 }
 
-type LoadOutcome = { ok: true; value: AnalyticsLoad } | { ok: false; status: number; message: string };
+export type LoadOutcome = { ok: true; value: AnalyticsLoad } | { ok: false; status: number; message: string };
 
-async function loadAnalytics(req: AuthRequest): Promise<LoadOutcome> {
+export async function loadAnalytics(req: AuthRequest): Promise<LoadOutcome> {
   const user = req.user;
   if (!user) return { ok: false, status: 401, message: 'Authentication required.' };
 
@@ -317,6 +318,7 @@ async function loadAnalytics(req: AuthRequest): Promise<LoadOutcome> {
     marks,
     records,
     followUpRows,
+    growthGoalRows,
     assignments,
     counselling,
     meetings,
@@ -335,6 +337,14 @@ async function loadAnalytics(req: AuthRequest): Promise<LoadOutcome> {
       : Promise.resolve([]),
     hasStudents
       ? EarlyWarningFollowUp.find({ student: { $in: studentIds } }).lean()
+      : Promise.resolve([]),
+    // Step 14: growth goals feed COUNTS ONLY. The narrative goal note and the
+    // latest mentor remark are deliberately NOT selected — an institution-wide
+    // summary must never be able to carry them (same rule as counselling).
+    hasStudents
+      ? StudentGoal.find({ student: { $in: studentIds } })
+          .select('student status category createdAt')
+          .lean()
       : Promise.resolve([]),
     hasStudents
       ? MentorAssignment.find({ student: { $in: studentIds }, status: 'ACTIVE' }).lean()
@@ -417,6 +427,7 @@ async function loadAnalytics(req: AuthRequest): Promise<LoadOutcome> {
     marks: marks as any[],
     records: records as any[],
     followUps: followUpRows as any[],
+    growthGoals: growthGoalRows as any[],
     achievements: achievements as any[],
     documents: documents as any[],
     rules: rules.rules,

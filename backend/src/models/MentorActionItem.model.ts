@@ -84,6 +84,14 @@ export interface IMentorActionItem extends LocalDocument {
   source: ActionSource;
   /** The student this action is about. Access is always checked via this id. */
   student: LocalId;
+  /**
+   * Step 15 — the CounsellingRecord this action was raised from
+   * (COUNSELLING_ACTION only, always null for FOLLOW_UP). A LINK, not a copy:
+   * the tracker shows only the record's NON-NARRATIVE identity (session date +
+   * domains) and the record's narrative is never copied onto the item nor read
+   * back through it.
+   */
+  counsellingRecord?: LocalId;
   title: string;
   description: string;
   /** "YYYY-MM-DD" — a calendar date, matching Meeting.meetingDate's convention. */
@@ -113,6 +121,11 @@ const MentorActionItemSchema = new Schema<IMentorActionItem>(
       type: 'ObjectId',
       ref: 'Student',
       required: true,
+      index: true,
+    },
+    counsellingRecord: {
+      type: 'ObjectId',
+      ref: 'CounsellingRecord',
       index: true,
     },
     title: {

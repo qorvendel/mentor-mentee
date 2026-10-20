@@ -18,6 +18,9 @@
  *   - 2 achievements (1 verified), 2 certificate documents (1 verified) plus a
  *     student_details_form that must never be counted as a certificate.
  *   - 2 follow-ups: one OPEN, one RESOLVED (so pending = 7 of 8 warnings).
+ *   - 5 growth goals (Step 14): A OPEN/IN_PROGRESS/COMPLETED, B CANCELLED,
+ *     C OPEN — so the growth block shows every recorded status, active = 3 and
+ *     one Cancelled goal that is never folded into another bucket.
  *
  * The scratch directory is chosen by the harness via `DATA_DIR` / `UPLOADS_DIR`
  * environment variables. They MUST be set (and MUST NOT point at the live
@@ -46,6 +49,7 @@ import {
   Achievement,
   StudentDocument,
   EarlyWarningFollowUp,
+  StudentGoal,
 } from '../models/index.js';
 import { buildAlertKey } from '../modules/early-warning/early-warning.service.js';
 
@@ -375,6 +379,27 @@ async function main() {
     verificationStatus: 'Verified',
     uploadedAt: new Date(),
   } as any);
+
+  // ---- Growth goals (Step 14 state consumed by Steps 9/14) ------------------
+  // One goal per recorded status, so the analytics growth block can show the
+  // four real statuses (and the Cancelled bucket) without inventing anything.
+  const mkGoal = (student: any, status: string, title: string) =>
+    StudentGoal.create({
+      student: student._id,
+      category: 'Academic Development',
+      title,
+      description: `${title} (analytics fixture)`,
+      targetDate: dayOffset(60),
+      status,
+      note: 'Fixture goal note.',
+      createdBy: mentorAUser._id,
+      createdByName: 'Dr Priya Analytics',
+    } as any);
+  await mkGoal(studentA, 'OPEN', 'Complete the aptitude drill set');
+  await mkGoal(studentA, 'IN_PROGRESS', 'Finish the mock interview series');
+  await mkGoal(studentA, 'COMPLETED', 'Publish the mini-project report');
+  await mkGoal(studentB, 'CANCELLED', 'Join the coding club (dropped)');
+  await mkGoal(studentC, 'OPEN', 'Build a personal portfolio page');
 
   // ---- One mentor follow-up (Step 2 state consumed by Step 5) ---------------
   await EarlyWarningFollowUp.create({

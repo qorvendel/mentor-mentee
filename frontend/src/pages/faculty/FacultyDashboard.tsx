@@ -12,6 +12,10 @@ import { EarlyWarningDashboard } from '../../components/earlyWarning/EarlyWarnin
 import { EarlyWarningSummary } from '../../components/earlyWarning/EarlyWarningSummary';
 import { FollowUpCenter } from '../../components/followUps/FollowUpCenter';
 import { GrowthPlanCenter } from '../../components/growthPlan/GrowthPlanCenter';
+import { PlacementReadinessView } from '../../components/placement/PlacementReadinessView';
+import { CertificateCenter } from '../../components/certificates/CertificateCenter';
+import { NotificationCentre } from '../../components/notifications/NotificationCentre';
+import { ExportCentre } from '../../components/reports/ExportCentre';
 import { MentorCopilot } from '../../components/ai/MentorCopilot';
 import {
   MentorSmartOverview,
@@ -291,6 +295,14 @@ export const FacultyDashboard: React.FC<FacultyDashboardProps> = ({ currentTab, 
   // goals for their own assigned mentees.
   if (currentTab === 'growth-plans') {
     return <GrowthPlanCenter />;
+  }
+
+  if (currentTab === 'placement-readiness') {
+    return <PlacementReadinessView />;
+  }
+
+  if (currentTab === 'certificates') {
+    return <CertificateCenter />;
   }
 
   // AI Mentor Copilot (Step 11) — the server re-checks that every requested
@@ -1647,6 +1659,22 @@ export const FacultyDashboard: React.FC<FacultyDashboardProps> = ({ currentTab, 
         <LeaderboardView onViewStudent={(id) => openMenteeProfile(id, 'overview')} />
       )}
 
+      {/* Reports & Exports Tab */}
+      {currentTab === 'reports' && (
+        <div>
+          <PageHeader
+            eyebrow="Faculty"
+            title="Reports & Exports"
+            subtitle="Download your assigned mentees' readiness, certificates and counselling actions."
+          />
+          <ExportCentre
+            eyebrow="Mentee scope"
+            title="Export Centre"
+            subtitle="Every figure is generated server-side from the same services the dashboards read, and is limited to the mentees assigned to you."
+          />
+        </div>
+      )}
+
       {/* Department Notifications Tab */}
       {currentTab === 'notifications' && (
         <div>
@@ -1655,6 +1683,9 @@ export const FacultyDashboard: React.FC<FacultyDashboardProps> = ({ currentTab, 
             title="Notifications"
             subtitle="The notice goes to your own department's Head of Department. You cannot address another department."
           />
+
+          {/* Step 16: the shared in-app inbox (the caller's OWN notifications). */}
+          <NotificationCentre eyebrow="Faculty" title="Notification Centre" />
 
           <div className="card" style={{ marginBottom: '1.5rem' }}>
             <div className="card-header">

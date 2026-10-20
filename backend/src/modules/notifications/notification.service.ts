@@ -25,6 +25,7 @@ import {
   SystemSetting,
   Meeting,
 } from '../../models/index.js';
+import { notificationDedupeKey } from '../../models/Notification.model.js';
 import { describeMeetingDate, formatMeetingDate } from '../../utils/meetingDate.util.js';
 
 const AUTO_MEETING_TYPES = [
@@ -114,6 +115,11 @@ export async function syncMeetingNotifications(): Promise<IMeetingSyncResult> {
     const studentBody = `${label.description} Time: ${time}. Venue: ${location}.`;
     const mentorBody = `${label.description} Mentee: ${student.fullName} (${student.registerNumber}). Time: ${time}. Venue: ${location}.`;
 
+    // Event identity per recipient (Step 16): one meeting + one person + one
+    // notice type maps to exactly one row, so repeated sweeps can never stack.
+    const studentKey = notificationDedupeKey(student.user, noticeType, 'MEETING', meetingId);
+    const mentorKey = notificationDedupeKey(mentorUser._id, noticeType, 'MEETING', meetingId);
+
     const existingStudent = await Notification.findOne({ ...staleFilter, user: student.user });
     const existingMentor = await Notification.findOne({ ...staleFilter, user: mentorUser._id });
 
@@ -128,6 +134,7 @@ export async function syncMeetingNotifications(): Promise<IMeetingSyncResult> {
       existingStudent.title = label.title;
       existingStudent.message = studentBody;
       existingStudent.type = noticeType;
+      existingStudent.dedupeKey = studentKey || undefined;
       if (changed) existingStudent.isRead = false;
       await existingStudent.save();
       updatedCount++;
@@ -139,6 +146,7 @@ export async function syncMeetingNotifications(): Promise<IMeetingSyncResult> {
         type: noticeType,
         relatedEntity: 'MEETING',
         relatedEntityId: meetingId,
+        dedupeKey: studentKey || undefined,
       });
       createdCount++;
     }
@@ -151,6 +159,7 @@ export async function syncMeetingNotifications(): Promise<IMeetingSyncResult> {
       existingMentor.title = label.title;
       existingMentor.message = mentorBody;
       existingMentor.type = noticeType;
+      existingMentor.dedupeKey = mentorKey || undefined;
       if (mentorChanged) existingMentor.isRead = false;
       await existingMentor.save();
     } else {
@@ -161,6 +170,7 @@ export async function syncMeetingNotifications(): Promise<IMeetingSyncResult> {
         type: noticeType,
         relatedEntity: 'MEETING',
         relatedEntityId: meetingId,
+        dedupeKey: mentorKey || undefined,
       });
       createdCount++;
     }

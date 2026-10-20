@@ -7,6 +7,8 @@ import { StudentProgressView } from '../../components/student/StudentProgressVie
 import { AcademicPerformancePanel } from '../../components/academic/AcademicPerformancePanel';
 import { EarlyWarningDashboard } from '../../components/earlyWarning/EarlyWarningDashboard';
 import { GrowthPlanCenter } from '../../components/growthPlan/GrowthPlanCenter';
+import { PlacementReadinessView } from '../../components/placement/PlacementReadinessView';
+import { CertificateCenter } from '../../components/certificates/CertificateCenter';
 import { MentorCopilot } from '../../components/ai/MentorCopilot';
 import { EarlyWarningSummary } from '../../components/earlyWarning/EarlyWarningSummary';
 import { GrowthTimelinePanel } from '../../components/growth/GrowthTimelinePanel';
@@ -311,6 +313,14 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({ currentTab, 
   // read-only; goals are set by their mentor (no self-writes, like Step 9).
   if (currentTab === 'growth-plans') {
     return <GrowthPlanCenter />;
+  }
+
+  if (currentTab === 'placement-readiness') {
+    return <PlacementReadinessView />;
+  }
+
+  if (currentTab === 'certificates') {
+    return <CertificateCenter />;
   }
 
   // AI Mentor Copilot (Step 11) — students get their OWN record only; the
@@ -629,7 +639,7 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({ currentTab, 
         <div>
           {/* Welcome Banner */}
           <div
-            className="card"
+            className="card student-hero"
             style={{
               marginBottom: '1.5rem',
               background: 'linear-gradient(135deg, #0B2545 0%, #13315C 100%)',
@@ -638,15 +648,15 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({ currentTab, 
               padding: '1.75rem',
             }}
           >
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '1rem' }}>
-              <div>
+            <div className="student-hero-row">
+              <div className="student-hero-text">
                 <span className="badge badge-warning" style={{ marginBottom: '8px' }}>
                   Permanent Institutional Record
                 </span>
                 <h2 style={{ fontSize: '1.5rem', fontWeight: 800, margin: '4px 0' }}>
                   Welcome, {profile?.full_name}
                 </h2>
-                <div style={{ fontSize: '0.875rem', color: '#CBD5E1', display: 'flex', gap: '0.75rem' }}>
+                <div style={{ fontSize: '0.875rem', color: '#CBD5E1', display: 'flex', gap: '0.75rem', flexWrap: 'wrap' }}>
                   <span>Register No: <strong>{profile?.register_number}</strong></span>
                   <span>•</span>
                   <span>{profile?.department_name}</span>
@@ -656,7 +666,7 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({ currentTab, 
               </div>
 
               {/* Prominent PDF Download */}
-              <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'stretch', gap: '0.5rem' }}>
+              <div className="student-hero-actions">
                 <button
                   className="btn btn-pdf"
                   onClick={() => handleDownloadPdf('full')}
@@ -666,7 +676,7 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({ currentTab, 
                   <FileText size={18} />
                   {pdfDownloading ? 'Generating...' : 'DOWNLOAD MY RECORD BOOK (PDF)'}
                 </button>
-                <div style={{ display: 'flex', gap: '0.5rem', justifyContent: 'flex-end' }}>
+                <div className="student-hero-subactions">
                   <button
                     className="btn btn-secondary btn-sm"
                     onClick={() => handleDownloadPdf('internal')}
@@ -710,7 +720,7 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({ currentTab, 
                   {activeArrears}
                 </div>
                 <div style={{ fontSize: '0.72rem', color: '#64748B', marginTop: '2px' }}>
-                  {activeArrears === 0 ? '🟢 No Active Arrears' : '🔴 Uncleared Subjects'}
+                  {activeArrears === 0 ? 'No active arrears' : 'Uncleared subjects'}
                 </div>
               </div>
             </div>
@@ -2156,7 +2166,15 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({ currentTab, 
                 {myAcademicRequests.map((r: any) => (
                   <tr key={r.requestId || r._id || r.id}>
                     <td style={{ fontWeight: 600 }}>Semester 0{r.semesterNumber}</td>
-                    <td>CGPA {Number(r.currentCgpa || 0).toFixed(2)}</td>
+                    <td>
+                      {/* A semester with no recorded CGPA is ABSENT, not 0.00 —
+                          the honest label never fabricates a grade point. */}
+                      {r.currentCgpa !== null && r.currentCgpa !== undefined && r.currentCgpa !== '' ? (
+                        <>CGPA {Number(r.currentCgpa).toFixed(2)}</>
+                      ) : (
+                        <span className="value-missing">Not recorded</span>
+                      )}
+                    </td>
                     <td>
                       CGPA {Number(r.requestedCgpa || 0).toFixed(2)}
                       {r.requestedSgpa !== null && r.requestedSgpa !== undefined

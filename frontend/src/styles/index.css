@@ -291,6 +291,15 @@ textarea {
   border: 0;
 }
 
+/* Honest "no value recorded" rendering. A real zero is a number; an ABSENT
+   value is this: a quiet, italic dash/label that can never be misread as
+   "zero happened". Use it anywhere the server may legitimately have nothing. */
+.value-missing {
+  color: var(--color-slate-400, #94a3b8);
+  font-style: italic;
+  font-weight: 500;
+}
+
 /* Honour reduced-motion preferences across every animated surface. */
 @media (prefers-reduced-motion: reduce) {
   *,
@@ -413,7 +422,10 @@ input, select, textarea {
   align-items: center;
   justify-content: space-between;
   border-bottom: 3px solid var(--gold-500);
-  box-shadow: var(--shadow-md);
+  /* Layered: a faint warm seam right under the gold rule, then a deeper
+     content shadow so scrolled content clearly passes beneath the bar. */
+  box-shadow: 0 1px 0 rgba(212, 175, 55, 0.4),
+    0 14px 28px -20px rgba(7, 21, 38, 0.75);
   position: sticky;
   top: 0;
   z-index: 1000;
@@ -659,7 +671,9 @@ div.desktop-only.table-responsive {
   justify-content: space-between;
   margin-bottom: 1.25rem;
   padding-bottom: 0.75rem;
-  border-bottom: 1px solid var(--slate-100);
+  /* Warm gold hairline instead of the near-invisible slate line — ties every
+     card header to the navy/gold identity without adding weight. */
+  border-bottom: 1px solid rgba(212, 175, 55, 0.38);
 }
 
 .card-title {
@@ -712,6 +726,9 @@ div.desktop-only.table-responsive {
   gap: 1.1rem;
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.04);
   transition: transform var(--motion-fast) var(--ease-standard), box-shadow var(--motion-base) var(--ease-standard);
+  /* Grid child safety: without this the automatic minimum size lets a long
+     value push the card (and its grid track) past the viewport on phones. */
+  min-width: 0;
 }
 
 .stat-card:hover {
@@ -1083,6 +1100,25 @@ div.desktop-only.table-responsive {
   padding: 0.8rem 1rem;
   border-bottom: 1px solid var(--slate-200);
   white-space: nowrap;
+}
+
+/* Premium table header — deep navy field, white text, gold rule. Scoped to
+   `thead` so any row header inside tbody keeps the plain treatment. The two
+   corner radii match the `.table-responsive` wrapper so the dark band tucks
+   cleanly under the rounded edge instead of overshooting it. */
+.table thead th {
+  background-color: var(--color-navy-800);
+  background-image: linear-gradient(180deg, var(--color-navy-800) 0%, var(--color-navy-700) 100%);
+  color: #f8fafc;
+  border-bottom: 2px solid var(--color-gold-500);
+}
+
+.table thead th:first-child {
+  border-top-left-radius: 13px;
+}
+
+.table thead th:last-child {
+  border-top-right-radius: 13px;
 }
 
 .table td {
@@ -4509,13 +4545,15 @@ body {
   }
 }
 
-/* Section labels inside the nav */
+/* Section labels inside the nav — warm gold small-caps on navy: better
+   contrast than the old slate at 55% (≈6.5:1 vs ≈4.4:1) and it reads as
+   part of the gold accent system. */
 .nav-section-label {
   font-size: 0.63rem;
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.14em;
-  color: rgba(203, 213, 225, 0.55);
+  color: rgba(232, 201, 107, 0.78);
   padding: 0.85rem 0.9rem 0.3rem;
 }
 
@@ -4570,7 +4608,7 @@ body {
   padding: 0.85rem 1rem;
   border-top: 1px solid rgba(255, 255, 255, 0.08);
   font-size: var(--text-sm);
-  color: rgba(203, 213, 225, 0.6);
+  color: rgba(203, 213, 225, 0.78);
   flex-shrink: 0;
 }
 
@@ -4987,6 +5025,43 @@ body {
 }
 
 /* ------------------------------------------------------------
+   NOTIFICATION CENTRE (Step 16) — the shared in-app inbox
+   ------------------------------------------------------------ */
+.notif-list {
+  display: flex;
+  flex-direction: column;
+}
+
+.ew-eyebrow {
+  font-size: 0.68rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--color-slate-500, #64748b);
+}
+
+.ew-card-title {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  margin: 0.15rem 0 0;
+  font-size: 1.02rem;
+  font-weight: 800;
+  color: var(--color-navy-800, #0b2545);
+}
+
+.ew-chip-warn {
+  background: #fef3c7;
+  color: #92400e;
+  border-color: #fde68a;
+}
+
+.ew-check {
+  font-size: 0.85rem;
+  color: var(--color-slate-700, #334155);
+}
+
+/* ------------------------------------------------------------
    4. PAGE HEADER / BREADCRUMBS
    ------------------------------------------------------------ */
 
@@ -5286,8 +5361,10 @@ textarea.form-control {
   position: sticky;
   top: 0;
   z-index: 2;
-  background-color: var(--color-slate-50);
-  box-shadow: inset 0 -1px 0 var(--color-slate-200);
+  background-color: var(--color-navy-800);
+  background-image: linear-gradient(180deg, var(--color-navy-800) 0%, var(--color-navy-700) 100%);
+  color: #f8fafc;
+  box-shadow: inset 0 -2px 0 var(--color-gold-500);
 }
 
 /* ------------------------------------------------------------
@@ -10535,6 +10612,7 @@ textarea.form-control {
 }
 .ew-followup-buttons {
   display: flex;
+  flex-wrap: wrap;
   gap: 0.5rem;
 }
 
@@ -13087,3 +13165,675 @@ textarea.form-control {
   }
 }
 
+
+/* ============================================================================
+   PLACEMENT READINESS TRACKER (Step 12) — pr-* block
+   ----------------------------------------------------------------------------
+   Sits alongside the audited ew-* and gp-* surfaces and reuses the same
+   navy/gold/slate tokens. No readiness percentage exists anywhere in this
+   surface — the summary tiles are plain counts, and a "not recorded" category
+   is styled as neutral (never as an error or as done).
+   ============================================================================ */
+
+.pr-loading {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 1rem;
+  color: var(--color-slate-500, #64748b);
+  font-size: 0.85rem;
+}
+
+.pr-scope {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.6rem 0.9rem;
+  border: 1px solid var(--color-slate-200, #e2e8f0);
+  border-radius: var(--radius-lg, 12px);
+  background: var(--color-navy-50, #f2f6fc);
+  color: var(--color-navy-800, #0B2545);
+  font-size: 0.82rem;
+}
+
+.pr-scope svg {
+  flex-shrink: 0;
+  color: var(--color-navy-700, #13315C);
+}
+
+/* --------------------------------------------------------- detail header */
+.pr-detail-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+}
+
+.pr-detail-title {
+  margin: 0;
+  font-size: 1.15rem;
+  font-weight: 800;
+  color: var(--color-navy-800, #0B2545);
+}
+
+.pr-detail-sub {
+  margin: 0.2rem 0 0;
+  font-size: 0.82rem;
+  color: var(--color-slate-500, #64748b);
+}
+
+/* ------------------------------------------------------------ summary tiles */
+.pr-summary {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0.75rem;
+  margin: 1rem 0;
+}
+
+.pr-tile {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  padding: 0.8rem 0.9rem;
+  border: 1px solid var(--color-slate-200, #e2e8f0);
+  border-radius: var(--radius-lg, 12px);
+  background: #ffffff;
+  text-align: center;
+}
+
+.pr-tile-value {
+  font-size: 1.4rem;
+  font-weight: 800;
+  color: var(--color-navy-800, #0B2545);
+}
+
+.pr-tile-label {
+  font-size: 0.72rem;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  color: var(--color-slate-500, #64748b);
+}
+
+/* ---------------------------------------------------------- honesty policy */
+.pr-policy {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.6rem;
+  padding: 0.8rem 0.95rem;
+  margin-bottom: 1rem;
+  border: 1px dashed var(--color-slate-300, #cbd5e1);
+  border-radius: var(--radius-lg, 12px);
+  background: #fbfcfe;
+  color: var(--color-slate-500, #64748b);
+  font-size: 0.78rem;
+  line-height: 1.55;
+}
+
+.pr-policy svg {
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
+.pr-policy p {
+  margin: 0 0 0.3rem;
+}
+
+.pr-policy p:last-child {
+  margin-bottom: 0;
+}
+
+.pr-policy-note {
+  margin: 0.8rem 0 0;
+  font-size: 0.76rem;
+  color: var(--color-slate-500, #64748b);
+}
+
+/* --------------------------------------------------------- category grid */
+.pr-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  gap: 0.9rem;
+}
+
+.pr-category {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  padding: 0.9rem 1rem;
+  border: 1px solid var(--color-slate-200, #e2e8f0);
+  border-radius: var(--radius-lg, 12px);
+  background: #ffffff;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+}
+
+.pr-category-derived {
+  border-style: dashed;
+  background: var(--color-navy-50, #f2f6fc);
+}
+
+.pr-category-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.pr-category-name {
+  font-size: 0.95rem;
+  font-weight: 800;
+  color: var(--color-navy-800, #0B2545);
+}
+
+.pr-category-hint {
+  margin: 0;
+  font-size: 0.78rem;
+  color: var(--color-slate-500, #64748b);
+}
+
+.pr-category-expl {
+  margin: 0;
+  font-size: 0.75rem;
+  font-style: italic;
+  color: var(--color-slate-500, #64748b);
+}
+
+.pr-derived-detail {
+  margin: 0;
+  padding-left: 1.1rem;
+  font-size: 0.76rem;
+  color: var(--color-navy-700, #13315C);
+}
+
+.pr-derived-detail li {
+  margin-bottom: 0.15rem;
+}
+
+.pr-category-note {
+  margin: 0;
+  font-size: 0.78rem;
+  color: var(--color-navy-800, #0B2545);
+}
+
+.pr-note-empty {
+  color: var(--color-slate-400, #94a3b8);
+}
+
+.pr-category-meta {
+  margin: 0;
+  font-size: 0.72rem;
+  color: var(--color-slate-400, #94a3b8);
+}
+
+.pr-category-derived-note {
+  margin: 0;
+  font-size: 0.72rem;
+  color: var(--color-slate-500, #64748b);
+}
+
+.pr-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+}
+
+/* -------------------------------------------------------------- inline edit */
+.pr-edit {
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+  margin-top: 0.35rem;
+  padding: 0.7rem 0.8rem;
+  border: 1px solid var(--color-slate-200, #e2e8f0);
+  border-radius: var(--radius-md, 10px);
+  background: #fbfcfe;
+}
+
+.pr-edit-field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  font-size: 0.75rem;
+  color: var(--color-slate-500, #64748b);
+}
+
+.pr-edit-field textarea.ew-input {
+  min-height: 52px;
+  resize: vertical;
+}
+
+.pr-edit-actions {
+  display: flex;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.pr-edit-hint {
+  margin: 0;
+  font-size: 0.7rem;
+  color: var(--color-slate-400, #94a3b8);
+}
+
+/* ------------------------------------------------------------ next actions */
+.pr-next {
+  margin-top: 1rem;
+  padding: 0.9rem 1rem;
+}
+
+.pr-next-title {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  margin: 0 0 0.5rem;
+  font-size: 0.9rem;
+  font-weight: 800;
+  color: var(--color-navy-800, #0B2545);
+}
+
+.pr-next-list {
+  margin: 0;
+  padding-left: 1.1rem;
+  font-size: 0.8rem;
+  color: var(--color-navy-800, #0B2545);
+}
+
+.pr-next-list li {
+  margin-bottom: 0.25rem;
+}
+
+.pr-next-note,
+.pr-careerlink {
+  margin: 0.5rem 0 0;
+  font-size: 0.74rem;
+  color: var(--color-slate-500, #64748b);
+}
+
+.pr-careerlink {
+  margin-top: 1rem;
+}
+
+/* ------------------------------------------------------------ overview list */
+.pr-overview {
+  display: flex;
+  flex-direction: column;
+  gap: 0.7rem;
+}
+
+.pr-overview-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.8rem;
+  flex-wrap: wrap;
+  padding: 0.8rem 1rem;
+  border: 1px solid var(--color-slate-200, #e2e8f0);
+  border-radius: var(--radius-lg, 12px);
+  background: #ffffff;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+}
+
+.pr-overview-id {
+  display: flex;
+  flex-direction: column;
+  gap: 0.1rem;
+  min-width: 0;
+}
+
+.pr-overview-name {
+  font-size: 0.92rem;
+  font-weight: 800;
+  color: var(--color-navy-800, #0B2545);
+}
+
+.pr-overview-meta {
+  font-size: 0.75rem;
+  color: var(--color-slate-500, #64748b);
+}
+
+.pr-overview-counts {
+  display: flex;
+  gap: 0.4rem;
+  flex-wrap: wrap;
+}
+
+/* -------------------------------------------------------------- responsive */
+@media (max-width: 900px) {
+  .pr-summary {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 640px) {
+  .pr-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .pr-overview-row {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .pr-overview-counts {
+    justify-content: flex-start;
+  }
+}
+
+/* ==========================================================================
+   CERTIFICATE CENTRE (Step 13) — cc-* primitives
+   Read-only archive: picker, cards, history timeline, honest file notices.
+   ========================================================================== */
+
+.cc-picker {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3, 12px);
+  flex-wrap: wrap;
+}
+
+.cc-roster-error {
+  font-size: 12.5px;
+  color: var(--danger, #b42318);
+}
+
+.cc-file-note {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: -4px 0 var(--space-4, 16px);
+  font-size: 12.5px;
+  color: var(--warning-text, #92400e);
+}
+
+.cc-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4, 16px);
+}
+
+.cc-card {
+  background: #fff;
+  border: 1px solid #e2e8f0;
+  border-radius: var(--radius-lg, 14px);
+  padding: var(--space-5, 20px);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3, 12px);
+}
+
+.cc-card-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-3, 12px);
+}
+
+.cc-card-id {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.cc-card-title {
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--navy-900, #0b1f3a);
+}
+
+.cc-card-meta {
+  font-size: 12.5px;
+  color: #64748b;
+}
+
+.cc-card-expl {
+  font-size: 13px;
+  color: #475569;
+}
+
+.cc-card-reject {
+  font-size: 12.5px;
+  color: var(--danger, #b42318);
+}
+
+.cc-card-facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 18px;
+  font-size: 12.5px;
+  color: #64748b;
+}
+
+.cc-file-missing {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12.5px;
+  color: var(--warning-text, #92400e);
+  background: #fffbeb;
+  border: 1px solid #fde68a;
+  border-radius: 8px;
+  padding: 8px 10px;
+}
+
+.cc-card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2, 8px);
+}
+
+/* ── History modal ──────────────────────────────────────────────────────── */
+
+.cc-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  background: rgba(11, 31, 58, 0.55);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--space-5, 20px);
+}
+
+.cc-modal {
+  background: #fff;
+  border-radius: var(--radius-lg, 14px);
+  width: min(680px, 100%);
+  max-height: 85vh;
+  overflow-y: auto;
+  box-shadow: 0 24px 60px rgba(11, 31, 58, 0.35);
+}
+
+.cc-modal-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3, 12px);
+  padding: var(--space-4, 16px) var(--space-5, 20px);
+  border-bottom: 1px solid #e2e8f0;
+}
+
+.cc-modal-head h3 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--navy-900, #0b1f3a);
+}
+
+.cc-modal-body {
+  padding: var(--space-5, 20px);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4, 16px);
+}
+
+.cc-rec-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-3, 12px);
+}
+
+.cc-rec-title {
+  display: block;
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--navy-900, #0b1f3a);
+}
+
+.cc-rec-meta {
+  display: block;
+  font-size: 12.5px;
+  color: #64748b;
+  margin-top: 2px;
+}
+
+.cc-rec-reject {
+  font-size: 12.5px;
+  color: var(--danger, #b42318);
+}
+
+.cc-empty-note {
+  font-size: 13px;
+  color: #64748b;
+  font-style: italic;
+}
+
+.cc-loading {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: var(--space-5, 20px);
+  font-size: 13.5px;
+  color: #64748b;
+}
+
+.cc-timeline {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3, 12px);
+  border-left: 2px solid #e2e8f0;
+  padding-left: var(--space-4, 16px);
+}
+
+.cc-tl-item {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  position: relative;
+}
+
+.cc-tl-item::before {
+  content: '';
+  position: absolute;
+  left: calc(-1 * var(--space-4, 16px) - 6px);
+  top: 5px;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--navy-700, #1e3a5f);
+  border: 2px solid #fff;
+}
+
+.cc-tl-when {
+  font-size: 11.5px;
+  color: #64748b;
+}
+
+.cc-tl-action {
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--navy-900, #0b1f3a);
+}
+
+.cc-tl-actor {
+  font-size: 12.5px;
+  color: #475569;
+}
+
+.cc-tl-reject {
+  font-size: 12px;
+  color: var(--danger, #b42318);
+}
+
+.cc-policy {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  font-size: 12.5px;
+  color: #64748b;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  padding: 10px 12px;
+}
+
+.cc-policy svg {
+  flex: 0 0 auto;
+  margin-top: 2px;
+}
+
+/* ============================================================
+   STUDENT DASHBOARD — INSTITUTIONAL RECORD BANNER
+   The permanent-record download cluster must never overlap the
+   welcome text, nor spill outside its card, at narrow widths.
+   ============================================================ */
+.student-hero {
+  overflow: hidden;
+}
+
+.student-hero-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 1rem;
+  min-width: 0;
+}
+
+.student-hero-text {
+  flex: 1 1 18rem;
+  min-width: 0;
+}
+
+.student-hero-actions {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0.5rem;
+  flex: 0 1 auto;
+  max-width: 100%;
+  min-width: 0;
+}
+
+.student-hero-actions > .btn {
+  max-width: 100%;
+}
+
+.student-hero-subactions {
+  display: flex;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+@media (max-width: 640px) {
+  /* Let the long "DOWNLOAD MY RECORD BOOK (PDF)" label wrap instead of
+     forcing a horizontal scrollbar on a 320/390px phone. */
+  .student-hero-actions > .btn {
+    white-space: normal;
+  }
+
+  .student-hero-subactions {
+    justify-content: flex-start;
+  }
+
+  .student-hero-subactions > .btn {
+    flex: 1 1 auto;
+  }
+}

@@ -12,6 +12,7 @@ import {
   type DueState,
   type IMentorActionItem,
 } from '../../models/MentorActionItem.model.js';
+import { notificationDedupeKey } from '../../models/Notification.model.js';
 import {
   daysFromToday,
   formatMeetingDate,
@@ -166,14 +167,21 @@ function buildReminderWording(
   student: any,
   state: ActionState
 ): ReminderWording | null {
+  // Step 15: the SAME reminder engine serves both stored sources, so the noun
+  // follows the item's source. The FOLLOW_UP wording is byte-for-byte
+  // unchanged (Step 9's reminders must never shift); a counselling action says
+  // "counselling action" instead of "follow-up".
+  const isCounselling = item?.source === 'COUNSELLING_ACTION';
+  const noun = isCounselling ? 'counselling action' : 'follow-up';
+  const Title = isCounselling ? 'Counselling action' : 'Follow-up';
   if (state.dueState === 'OVERDUE') {
     const late = Math.abs(state.daysUntilDue ?? 0);
     const lateText = late === 1 ? '1 day ago' : `${late} days ago`;
     return {
       type: 'FOLLOW_UP_OVERDUE',
-      title: 'Follow-up overdue',
+      title: `${Title} overdue`,
       message:
-        `"${item.title}" — follow-up for ${student?.fullName || 'a student'}` +
+        `"${item.title}" — ${noun} for ${student?.fullName || 'a student'}` +
         `${student?.registerNumber ? ` (${student.registerNumber})` : ''} was due ` +
         `${formatMeetingDate(item.dueDate)} (${lateText}) and is still ` +
         `${item.status === 'IN_PROGRESS' ? 'in progress' : 'open'}.`,
@@ -182,9 +190,9 @@ function buildReminderWording(
   if (state.dueState === 'DUE_TODAY') {
     return {
       type: 'FOLLOW_UP_DUE_SOON',
-      title: 'Follow-up due today',
+      title: `${Title} due today`,
       message:
-        `"${item.title}" — follow-up for ${student?.fullName || 'a student'}` +
+        `"${item.title}" — ${noun} for ${student?.fullName || 'a student'}` +
         `${student?.registerNumber ? ` (${student.registerNumber})` : ''} is due today ` +
         `(${formatMeetingDate(item.dueDate)}).`,
     };
@@ -194,9 +202,9 @@ function buildReminderWording(
     const aheadText = days === 1 ? 'tomorrow' : `in ${days} days`;
     return {
       type: 'FOLLOW_UP_DUE_SOON',
-      title: `Follow-up due ${aheadText}`,
+      title: `${Title} due ${aheadText}`,
       message:
-        `"${item.title}" — follow-up for ${student?.fullName || 'a student'}` +
+        `"${item.title}" — ${noun} for ${student?.fullName || 'a student'}` +
         `${student?.registerNumber ? ` (${student.registerNumber})` : ''} is due ` +
         `${formatMeetingDate(item.dueDate)} (${aheadText}).`,
     };
@@ -325,10 +333,18 @@ export async function syncFollowUpNotifications(
       // resetting isRead would flip a notice the mentor already read back to
       // unread on every hourly tick.
       const changed = current.title !== wording.title || current.message !== wording.message;
+      const key = notificationDedupeKey(recipient, wording.type, 'FOLLOW_UP', itemId);
       if (changed) {
         await Notification.updateOne(
           { _id: current._id },
-          { $set: { title: wording.title, message: wording.message, isRead: false } }
+          {
+            $set: {
+              title: wording.title,
+              message: wording.message,
+              isRead: false,
+              dedupeKey: key || undefined,
+            },
+          }
         );
         result.updatedCount++;
       }
@@ -340,6 +356,7 @@ export async function syncFollowUpNotifications(
         type: wording.type,
         relatedEntity: 'FOLLOW_UP',
         relatedEntityId: itemId,
+        dedupeKey: notificationDedupeKey(recipient, wording.type, 'FOLLOW_UP', itemId) || undefined,
       });
       result.createdCount++;
     }

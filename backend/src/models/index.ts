@@ -27,4 +27,5 @@ export * from './Achievement.model.js';
 export * from './AiConversation.model.js';
 export * from './MentorActionItem.model.js';
 export * from './StudentGoal.model.js';
+export * from './PlacementPreparation.model.js';
 

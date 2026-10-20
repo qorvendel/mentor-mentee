@@ -62,6 +62,16 @@ export interface IStudentDocument extends LocalDocument {
   /** When the watermarked copy was generated. */
   watermarkAppliedAt?: Date;
   /**
+   * SHA-256 of the uploaded file's bytes, stamped at upload time (Step 13).
+   * It is the CONTENT identity used by duplicate-submission detection: the
+   * same physical file re-uploaded for the same student is refused with a
+   * pointer to the existing record, instead of silently becoming a second
+   * "certificate". Records created before Step 13 have no hash; they are never
+   * compared by hash (only by the metadata rule), so no pre-existing row can
+   * produce a false duplicate.
+   */
+  contentHash?: string;
+  /**
    * Renderer/version stamp of the generated Student Details Form. The record-book
    * renderer evolves over time; when the stamp differs from the current version
    * the (derived) stored form is regenerated on next access so a stale PDF from a
@@ -169,6 +179,11 @@ const StudentDocumentSchema = new Schema<IStudentDocument>(
     watermarkAppliedAt: {
       type: Date,
       default: null,
+    },
+    contentHash: {
+      type: String,
+      trim: true,
+      index: true,
     },
     renderVersion: {
       type: String,

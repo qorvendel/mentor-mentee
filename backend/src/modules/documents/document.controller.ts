@@ -2,6 +2,7 @@ import { Request, Response } from 'express';
 import multer from 'multer';
 import path from 'path';
 import fs from 'fs';
+import crypto from 'crypto';
 import { StudentDocument, Student, StudentProgress } from '../../models/index.js';
 import { sendSuccess, sendError } from '../../utils/response.js';
 import { AuthRequest } from '../../middleware/auth.middleware.js';
@@ -487,6 +488,71 @@ export async function uploadDocument(req: AuthRequest, res: Response) {
       );
     }
 
+    // ── Duplicate-submission detection (Step 13) ──────────────────────────
+    // Two honest identities, NEITHER of them title similarity alone:
+    //   1. CONTENT — the SHA-256 of the uploaded bytes TOGETHER with the same
+    //      declared title: the same physical certificate re-uploaded under its
+    //      own name is a duplicate, full stop. (Byte-identity with a DIFFERENT
+    //      title is allowed: an established contract registers one physical
+    //      file under distinct certificate names — a mixed document set — and
+    //      a title on its own must never block an upload.)
+    //   2. METADATA — the same (title, category, eventDate) TRIPLE for the same
+    //      student. All three must match exactly; a similar title on its own
+    //      never blocks anything, and this rule needs no stored hash, so it
+    //      also covers pre-Step-13 rows.
+    // Scoped to the DOCUMENT store on purpose: the cross-store merge (documents
+    // + progress ledger) keeps folding its own duplicates at read time exactly
+    // as before.
+    const contentHash = crypto
+      .createHash('sha256')
+      .update(fs.readFileSync(file.path))
+      .digest('hex');
+    const normText = (v: string) => v.trim().toLowerCase().replace(/\s+/g, ' ');
+    const normTitle = normText(effectiveTitle);
+    const normCategory = normText(effectiveCategory);
+    const normEventDate = (eventDate || '').trim();
+
+    const existingDocs = (await StudentDocument.find({
+      studentId: student._id,
+      isPrimary: false,
+      documentType: { $ne: 'student_details_form' },
+    }).lean()) as any[];
+
+    const dupByHash = existingDocs.find(
+      (d) =>
+        d.contentHash &&
+        d.contentHash === contentHash &&
+        normText(String(d.title || '')) === normTitle
+    );
+    const dupByMetadata =
+      normTitle && normCategory && normEventDate
+        ? existingDocs.find(
+            (d) =>
+              normText(String(d.title || '')) === normTitle &&
+              normText(String(d.category || '')) === normCategory &&
+              String(d.eventDate || '').trim() === normEventDate
+          )
+        : undefined;
+    const duplicate = dupByHash || dupByMetadata;
+    if (duplicate) {
+      cleanup();
+      return sendError(
+        res,
+        `This looks like a duplicate submission: ${
+          dupByHash
+            ? 'the identical file is'
+            : 'a record with the same title, category and event date is'
+        } already on file for this student ("${duplicate.title || duplicate.fileName}", status ${
+          duplicate.verificationStatus
+        }${
+          duplicate.uploadedAt
+            ? `, uploaded ${new Date(duplicate.uploadedAt).toLocaleDateString()}`
+            : ''
+        }). Review or resubmit the existing record instead of uploading it again.`,
+        409
+      );
+    }
+
     const fileUrl = `/uploads/documents/${file.filename}`;
     const docType = reqDocType === 'other' ? 'other' : 'certificate';
 
@@ -507,6 +573,7 @@ export async function uploadDocument(req: AuthRequest, res: Response) {
       watermarkStatus: watermark.watermarkStatus,
       watermarkText: watermark.watermarkText,
       watermarkAppliedAt: watermark.watermarkAppliedAt,
+      contentHash,
       title: effectiveTitle,
       category: effectiveCategory,
       eventName: eventName?.trim() || '',

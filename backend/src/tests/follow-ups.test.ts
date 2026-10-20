@@ -808,6 +808,10 @@ async function main() {
     const allowed = new Set([
       '_id', 'user', 'title', 'message', 'type', 'isRead', 'relatedEntity', 'relatedEntityId',
       'actionUrl', 'scheduledFor', 'department', 'facultyId', 'facultyName', 'recipientRole',
+      // Step 16: an in-app identity for the announced event (`<user>|<type>|<entity>|<entityId>`),
+      // used to guarantee no duplicate notice per event+recipient. Still an in-app
+      // field — it is not an email/SMS/phone/external-channel address.
+      'dedupeKey',
       'createdAt', 'updatedAt',
     ]);
     for (const n of ns) {

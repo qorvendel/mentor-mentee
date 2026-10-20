@@ -23,10 +23,14 @@ import { HodClassManagement } from './HodClassManagement';
 import { EarlyWarningDashboard } from '../../components/earlyWarning/EarlyWarningDashboard';
 import { FollowUpCenter } from '../../components/followUps/FollowUpCenter';
 import { GrowthPlanCenter } from '../../components/growthPlan/GrowthPlanCenter';
+import { PlacementReadinessView } from '../../components/placement/PlacementReadinessView';
+import { CertificateCenter } from '../../components/certificates/CertificateCenter';
 import { MentorCopilot } from '../../components/ai/MentorCopilot';
 import { InstitutionAnalytics } from '../../components/analytics/InstitutionAnalytics';
 import { Modal } from '../../components/common/Modal';
 import { PageHeader } from '../../components/common/PageHeader';
+import { NotificationCentre } from '../../components/notifications/NotificationCentre';
+import { ExportCentre } from '../../components/reports/ExportCentre';
 import { EmptyState } from '../../components/common/EmptyState';
 import { FacultyMentorCard } from '../../components/faculty/FacultyMentorCard';
 import { FacultyDetailView } from '../../components/faculty/FacultyDetailView';
@@ -579,6 +583,17 @@ export const HodDashboard: React.FC<HodDashboardProps> = ({ currentTab, onSelect
   // department loading/error gates below. Department scope is enforced by the API.
   if (currentTab === 'growth-plans') {
     return <GrowthPlanCenter />;
+  }
+
+  // Placement Readiness Tracker (Step 12) — self-loading, rendered before the
+  // shared department loading/error gates below. Department scope is enforced
+  // by the API (a foreign-department student is a 403, never an empty success).
+  if (currentTab === 'placement-readiness') {
+    return <PlacementReadinessView />;
+  }
+
+  if (currentTab === 'certificates') {
+    return <CertificateCenter />;
   }
 
   // AI Mentor Copilot (Step 11) — the server re-checks that every requested
@@ -1525,6 +1540,12 @@ export const HodDashboard: React.FC<HodDashboardProps> = ({ currentTab, onSelect
               </table>
             </div>
           </div>
+
+          <ExportCentre
+            eyebrow="Own department"
+            title="Export Centre"
+            subtitle="Every figure is generated server-side from the same services the dashboards read, and is limited to your own department."
+          />
         </div>
       )}
 
@@ -1554,6 +1575,9 @@ export const HodDashboard: React.FC<HodDashboardProps> = ({ currentTab, onSelect
               </>
             }
           />
+
+          {/* Step 16: the shared in-app inbox (the caller's OWN notifications). */}
+          <NotificationCentre eyebrow="Insights" title="Notification Centre" />
 
           <div className="card">
             {deptNotesLoading && !deptNotes ? (

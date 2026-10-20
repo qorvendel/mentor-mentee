@@ -369,6 +369,18 @@ async function loadAccessibleItem(user: NonNullable<AuthRequest['user']>, id: st
   if (!item) {
     return { item: null, student: null, error: { status: 404, message: 'Follow-up not found.' } };
   }
+  // Step 15 boundary: counselling actions share this collection but are written
+  // ONLY by the counselling router. A follow-up request may never touch one.
+  if (String(item.source || 'FOLLOW_UP') !== 'FOLLOW_UP') {
+    return {
+      item: null,
+      student: null,
+      error: {
+        status: 409,
+        message: 'This record is a counselling action; manage it from the counselling action tracker.',
+      },
+    };
+  }
   const { student, decision } = await loadAccessibleStudent(user, toId(item.student));
   if (!student) {
     return { item: null, student: null, error: { status: decision.status, message: decision.message } };

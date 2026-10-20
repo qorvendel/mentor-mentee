@@ -15,6 +15,12 @@ import { authenticate } from '../../middleware/auth.middleware.js';
 import { authorize } from '../../middleware/rbac.middleware.js';
 import { ROLES } from '../../config/constants.js';
 import { evidenceUploadArray } from './evidence.service.js';
+import {
+  createCounsellingAction,
+  deleteCounsellingAction,
+  getCounsellingActions,
+  updateCounsellingAction,
+} from './counselling-action.controller.js';
 
 const router = Router();
 
@@ -64,6 +70,41 @@ router.post(
 //    photo is only ever served through here after an ownership check.
 router.get('/evidence/:evidenceId/file', getEvidenceFile);
 router.get('/evidence/:evidenceId/download', downloadEvidenceFile);
+
+// ---------------------------------------------------------------------------
+// COUNSELLING ACTION TRACKER (Step 15) — declared BEFORE `/:studentId` so
+// "actions" is never swallowed by the dynamic student route. These rows live in
+// the shared MentorActionItem collection (source COUNSELLING_ACTION) and are
+// the ONLY writer of that source.
+// ---------------------------------------------------------------------------
+
+// 6a. Tracked actions in the caller's server-scoped student set.
+router.get(
+  '/actions',
+  authorize(ROLES.ADMIN, ROLES.PRINCIPAL, ROLES.HOD, ROLES.FACULTY, ROLES.STUDENT),
+  getCounsellingActions
+);
+
+// 6b. Raise an action FROM one counselling record (student derived from it).
+router.post(
+  '/actions',
+  authorize(ROLES.FACULTY, ROLES.HOD, ROLES.ADMIN),
+  createCounsellingAction
+);
+
+// 6c. Explicit, authorised status/detail update — the only way to complete one.
+router.patch(
+  '/actions/:id',
+  authorize(ROLES.FACULTY, ROLES.HOD, ROLES.ADMIN),
+  updateCounsellingAction
+);
+
+// 6d. Remove an action (and its reminder notices).
+router.delete(
+  '/actions/:id',
+  authorize(ROLES.FACULTY, ROLES.HOD, ROLES.ADMIN),
+  deleteCounsellingAction
+);
 
 // 6. Mentoring records for a student
 router.get('/:studentId', getCounsellingRecords);

@@ -38,6 +38,7 @@ import { PrincipalDashboardSkeleton } from '../../components/principal/Principal
 import { EarlyWarningDashboard } from '../../components/earlyWarning/EarlyWarningDashboard';
 import { InstitutionAnalytics } from '../../components/analytics/InstitutionAnalytics';
 import { LeaderboardView } from '../../components/leaderboard/LeaderboardView';
+import { ExportCentre } from '../../components/reports/ExportCentre';
 import {
   Activity,
   AlertTriangle,
@@ -507,6 +508,12 @@ export const PrincipalDashboard: React.FC<PrincipalDashboardProps> = ({
                 </div>
               )}
             </div>
+
+            <ExportCentre
+              eyebrow="Institution-wide (read-only)"
+              title="Export Centre"
+              subtitle="Download role-scoped reports generated from the same services the dashboards read."
+            />
           </>
         ) : (
           <EmptyState

@@ -24,8 +24,10 @@ import {
   ChevronRight,
   GraduationCap,
   Info,
+  ListChecks,
   RefreshCw,
   Search,
+  Target,
   TrendingDown,
   TrendingUp,
   UserCheck,
@@ -722,6 +724,35 @@ export const InstitutionAnalytics: React.FC<{
               : overview.certificates.unavailableReason}
           </span>
         </div>
+
+        {/* Step 14 — growth goals and early-warning follow-ups. Both are CURRENT
+            STATE and COUNT-ONLY; a department with no records reads as
+            "unavailable" with the reason shown, never as a silent 0. */}
+        <div className="aa-kpi">
+          <span className="aa-kpi-label">
+            <Target size={14} aria-hidden="true" /> Growth goals
+          </span>
+          <MetricValue block={overview.growthPlans} value={overview.growthPlans.total} />
+          <span className="aa-kpi-hint">
+            {overview.growthPlans.available
+              ? `${overview.growthPlans.active} active · ${overview.growthPlans.completed} completed · ` +
+                `${overview.growthPlans.studentsWithGoals} students`
+              : overview.growthPlans.unavailableReason}
+          </span>
+        </div>
+
+        <div className="aa-kpi">
+          <span className="aa-kpi-label">
+            <ListChecks size={14} aria-hidden="true" /> Follow-up records
+          </span>
+          <MetricValue block={overview.followUps} value={overview.followUps.total} />
+          <span className="aa-kpi-hint">
+            {overview.followUps.available
+              ? `${overview.followUps.active} active · ${overview.followUps.studentsAffected} students · ` +
+                `${overview.warnings.pendingFollowUps} pending on current alerts`
+              : overview.followUps.unavailableReason}
+          </span>
+        </div>
       </div>
 
       {/* ---- Department comparison ---------------------------------------- */}
@@ -751,6 +782,10 @@ export const InstitutionAnalytics: React.FC<{
                     <th className="aa-num">Arrears</th>
                     <th className="aa-num">Warnings</th>
                     <th className="aa-num">Sessions</th>
+                    <th className="aa-num">Achievements</th>
+                    <th className="aa-num">Certificates</th>
+                    <th className="aa-num">Goals</th>
+                    <th className="aa-num">Follow-ups</th>
                     <th className="aa-num">Share</th>
                   </tr>
                 </thead>
@@ -792,6 +827,42 @@ export const InstitutionAnalytics: React.FC<{
                       <td className="aa-num">
                         {d.counselling.available ? d.counselling.sessions : <span className="aa-muted">—</span>}
                       </td>
+                      <td className="aa-num">
+                        {d.achievements.available ? (
+                          d.achievements.verified
+                        ) : (
+                          <span className="aa-muted" title={d.achievements.unavailableReason || undefined}>
+                            —
+                          </span>
+                        )}
+                      </td>
+                      <td className="aa-num">
+                        {d.certificates.available ? (
+                          d.certificates.verified
+                        ) : (
+                          <span className="aa-muted" title={d.certificates.unavailableReason || undefined}>
+                            —
+                          </span>
+                        )}
+                      </td>
+                      <td className="aa-num">
+                        {d.growthPlans.available ? (
+                          d.growthPlans.total
+                        ) : (
+                          <span className="aa-muted" title={d.growthPlans.unavailableReason || undefined}>
+                            —
+                          </span>
+                        )}
+                      </td>
+                      <td className="aa-num">
+                        {d.followUps.available ? (
+                          d.followUps.active
+                        ) : (
+                          <span className="aa-muted" title={d.followUps.unavailableReason || undefined}>
+                            —
+                          </span>
+                        )}
+                      </td>
                       <td className="aa-num">{d.sharePercent}%</td>
                     </tr>
                   ))}
@@ -819,12 +890,17 @@ export const InstitutionAnalytics: React.FC<{
               {overview.academic.trend.map((point) => {
                 // `internalPercentage` is Step 1's mean of every RECORDED
                 // internal component for the semester; null means nothing was
-                // recorded there (rendered as an honest dash, never a bar).
-                const value = point.internalPercentage ?? 0;
+                // recorded there — render NO bar at all (the value line below
+                // shows the honest dash). A 2%-tall stub still read as "a very
+                // low result", which is exactly the missing-vs-zero confusion
+                // this screen promises not to make.
+                const value = point.internalPercentage;
                 return (
                   <div key={point.semesterNumber} className="aa-trend-col">
                     <div className="aa-trend-bar-wrap">
-                      <div className="aa-trend-bar" style={{ height: `${Math.max(2, value)}%` }} />
+                      {value !== null && value !== undefined && (
+                        <div className="aa-trend-bar" style={{ height: `${Math.max(2, value)}%` }} />
+                      )}
                     </div>
                     <span className="aa-trend-label">Sem {point.semesterNumber}</span>
                     <span className="aa-trend-value">

@@ -36,6 +36,8 @@ import earlyWarningRoutes from './modules/early-warning/early-warning.routes.js'
 import growthTimelineRoutes from './modules/growth-timeline/growth-timeline.routes.js';
 import followUpRoutes from './modules/follow-ups/follow-up.routes.js';
 import growthPlanRoutes from './modules/growth-plans/growth-plan.routes.js';
+import placementReadinessRoutes from './modules/placement-readiness/placement-readiness.routes.js';
+import certificateRoutes from './modules/certificates/certificate.routes.js';
 import {
   scheduleMeetingNotificationSync,
 } from './modules/notifications/notification.service.js';
@@ -134,6 +136,12 @@ app.use('/api/pdf', pdfRoutes);
 app.use('/api/audit-logs', auditRoutes);
 app.use('/api/reports', reportRoutes);
 app.use('/api/documents', documentRoutes);
+// Achievement & Certificate Intelligence (Step 13) — READ-ONLY reporting over
+// the existing certificate stores: the de-duplicated archive with full details
+// and the audit-derived status timeline. Verification decisions keep flowing
+// through the documents / student-progress state machines, and points keep
+// flowing through the leaderboard engine; this router changes neither.
+app.use('/api/certificates', certificateRoutes);
 app.use('/api/schools', schoolRoutes);
 app.use('/api/student/progress', studentProgressRoutes);
 app.use('/api/students/progress', studentProgressRoutes);
@@ -168,6 +176,15 @@ app.use('/api/follow-ups', followUpRoutes);
 // department, Admin/Principal institution-wide); writes are refused to
 // STUDENT and PRINCIPAL by role. No notifications or email are generated.
 app.use('/api/growth-plans', growthPlanRoutes);
+
+// Placement Readiness Tracker (Step 12) — the placement-PREPARATION checklist
+// (resume / skills / aptitude / communication / projects / mock interviews /
+// career goals) plus two SERVER-DERIVED read-only categories (verified
+// certifications, documented final-year eligibility). No readiness percentage
+// exists anywhere in this surface. Scope is resolved per request (student self,
+// mentor mentees, HOD department, Admin/Principal institution-wide); PRINCIPAL
+// is view-only and the two derived categories refuse every write.
+app.use('/api/placement-readiness', placementReadinessRoutes);
 
 // Student Growth Timeline — one chronological, record-backed view merging
 // academic marks/results, counselling, achievements, certificates, skills,

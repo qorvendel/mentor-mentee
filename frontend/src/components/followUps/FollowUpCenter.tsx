@@ -5,6 +5,7 @@ import {
   type FollowUpListResponse,
   type FollowUpItem,
   type FollowUpStatus,
+  type CounsellingActionRecordRef,
 } from '../../api/client';
 import { useToast } from '../../context/ToastContext';
 import { PageHeader } from '../common/PageHeader';
@@ -45,9 +46,51 @@ import {
  * server's own honest statement of that. The layout reuses the audited `ew-*`
  * design-system classes so this surface inherits every Step-7 responsive
  * behaviour instead of inventing a parallel one.
+ *
+ * STEP 15 — ONE TRACKER FOR BOTH STORED SOURCES
+ * ----------------------------------------------------------------------------
+ * Counselling actions live in the SAME store as follow-ups
+ * (`MentorActionItem`, `source: COUNSELLING_ACTION`) and share the same overdue
+ * engine, reminder scheduler and this same list. So this one component shows
+ * BOTH sources, adds an honest source filter, labels every row with its
+ * non-narrative source, and routes each write to the API that OWNS that source
+ * (the follow-up API refuses a counselling action with 409 and vice versa).
+ * A counselling action may only be raised FROM a counselling record, so the
+ * create form gains an explicit source toggle that requires choosing the record
+ * it comes from — the student is then derived from that record on the server.
+ * None of the record's confidential narrative ever reaches this component: the
+ * API returns only the record's id, session date, categories and kind.
  */
 
 const PAGE_SIZE = 25;
+
+/** A tracker row — the follow-up fields plus the optional counselling link. */
+type TrackerItem = FollowUpItem & {
+  counsellingRecord?: CounsellingActionRecordRef | null;
+  linkedRecordMissing?: boolean;
+};
+
+/**
+ * The tracker renders ONE list across BOTH read envelopes
+ * (`/api/follow-ups` and `/api/counselling/actions`), which share this shape.
+ * The counselling envelope additionally carries the record link + privacy note.
+ */
+interface TrackerData {
+  scope: FollowUpListResponse['scope'];
+  items: TrackerItem[];
+  summary: FollowUpListResponse['summary'] & {
+    studentsAffected?: number;
+    withLinkedRecord?: number;
+    missingLinkedRecord?: number;
+  };
+  filters: FollowUpListResponse['filters'];
+  reminderPolicy: { dueSoonDays: number; note: string };
+  privacyPolicy?: { note: string };
+  pagination: FollowUpListResponse['pagination'];
+}
+
+/** The two stored sources, mirroring the server's ACTION_SOURCES enum. */
+type TrackerSource = '' | 'FOLLOW_UP' | 'COUNSELLING_ACTION';
 
 /** Presentation-only mapping of the server's derived dueState to a chip style. */
 const DUE_CHIP: Record<string, string> = {
@@ -90,7 +133,7 @@ function daysHint(item: FollowUpItem): string | null {
 export const FollowUpCenter: React.FC = () => {
   const toast = useToast();
 
-  const [data, setData] = useState<FollowUpListResponse | null>(null);
+  const [data, setData] = useState<TrackerData | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -98,6 +141,7 @@ export const FollowUpCenter: React.FC = () => {
   const [search, setSearch] = useState('');
   const [status, setStatus] = useState('');
   const [dueState, setDueState] = useState('');
+  const [source, setSource] = useState<TrackerSource>('');
   const [page, setPage] = useState(1);
 
   const [showCreate, setShowCreate] = useState(false);
@@ -118,34 +162,42 @@ export const FollowUpCenter: React.FC = () => {
     setLoading(true);
     setError(null);
     try {
-      const res = await api.followUps.list({
+      const common = {
         search: search || undefined,
         status: status || undefined,
         dueState: dueState || undefined,
         page,
         limit: PAGE_SIZE,
-      });
+      };
+      // The counselling endpoint is the ONE that carries the non-narrative
+      // record link, so a counselling-only view reads it; the follow-up endpoint
+      // serves the mixed and follow-up-only views. Both are server-scoped.
+      const res =
+        source === 'COUNSELLING_ACTION'
+          ? await api.counsellingActions.list(common)
+          : await api.followUps.list({ ...common, source: source || undefined });
       if (id !== fetchId.current) return; // a newer request superseded this one
-      setData(res.data);
+      setData(res.data as unknown as TrackerData);
     } catch (err: any) {
       if (id !== fetchId.current) return;
-      setError(err instanceof ApiError ? err.message : err?.message || 'Could not load follow-ups.');
+      setError(err instanceof ApiError ? err.message : err?.message || 'Could not load the tracker.');
     } finally {
       if (id === fetchId.current) setLoading(false);
     }
-  }, [search, status, dueState, page]);
+  }, [search, status, dueState, source, page]);
 
   useEffect(() => {
     void load();
   }, [load]);
 
-  const hasFilters = Boolean(searchInput || status || dueState);
+  const hasFilters = Boolean(searchInput || status || dueState || source);
 
   const clearFilters = () => {
     setSearchInput('');
     setSearch('');
     setStatus('');
     setDueState('');
+    setSource('');
     setPage(1);
   };
 
@@ -157,16 +209,19 @@ export const FollowUpCenter: React.FC = () => {
   const summary = data?.summary;
   const scope = data?.scope;
   const canManage = Boolean(scope?.canManage);
+  const isCounsellingView = source === 'COUNSELLING_ACTION';
+  const noun = isCounsellingView ? 'counselling action' : 'follow-up';
+  const nounPlural = isCounsellingView ? 'counselling actions' : 'follow-ups';
 
   return (
     <div className="ew-root">
       <PageHeader
-        eyebrow="Smart Follow-up & Reminder"
+        eyebrow="Smart Follow-up & Counselling Actions"
         title="Follow-up Centre"
         subtitle={
           scope
-            ? `${scope.description} Urgency and reminders are derived on the server from each stored due date.`
-            : 'Tracked follow-up actions across your scope, with server-derived urgency and in-app reminders.'
+            ? `${scope.description} Urgency and reminders are derived on the server from each stored due date; counselling actions stay linked to the record they were raised from.`
+            : 'Tracked follow-up and counselling actions across your scope, with server-derived urgency and in-app reminders.'
         }
         actions={
           <>
@@ -178,7 +233,7 @@ export const FollowUpCenter: React.FC = () => {
                 aria-expanded={showCreate}
               >
                 {showCreate ? <X size={15} /> : <Plus size={15} />}{' '}
-                {showCreate ? 'Close' : 'New follow-up'}
+                {showCreate ? 'Close' : 'New action'}
               </button>
             )}
             <button type="button" className="btn btn-secondary btn-sm" onClick={() => void load()} disabled={loading}>
@@ -195,8 +250,8 @@ export const FollowUpCenter: React.FC = () => {
           <span>
             <strong>{scope.label}.</strong>{' '}
             {canManage
-              ? 'You can create, update and complete follow-ups for the students in this scope.'
-              : 'This view is read-only — creating or editing follow-ups is not available for your role.'}
+              ? 'You can create, update and complete follow-ups and counselling actions for the students in this scope.'
+              : 'This view is read-only — creating or editing follow-ups and counselling actions is not available for your role.'}
           </span>
         </div>
       )}
@@ -205,7 +260,9 @@ export const FollowUpCenter: React.FC = () => {
       {summary && (
         <div className="ew-stats">
           <div className="ew-stat">
-            <span className="ew-stat-label">Follow-ups in scope</span>
+            <span className="ew-stat-label">
+              {isCounsellingView ? 'Counselling actions' : 'Follow-ups'} in scope
+            </span>
             <span className="ew-stat-value">{summary.total}</span>
             <span className="ew-stat-hint">open + in progress + completed</span>
           </div>
@@ -230,7 +287,8 @@ export const FollowUpCenter: React.FC = () => {
       {/* Create form (managing roles only). The student picker below is already
           scoped by the server — a mentor only receives their own mentees. */}
       {canManage && showCreate && data && (
-        <CreateFollowUpForm
+        <CreateActionForm
+          initialSource={source === 'COUNSELLING_ACTION' ? 'COUNSELLING_ACTION' : 'FOLLOW_UP'}
           onCreated={() => {
             setShowCreate(false);
             void load();
@@ -283,6 +341,20 @@ export const FollowUpCenter: React.FC = () => {
             ))}
           </select>
 
+          {/* The values mirror the server's ACTION_SOURCES enum, so the filter is
+              valid for both read endpoints (the counselling envelope does not
+              re-send the option list). */}
+          <select
+            className="ew-select"
+            value={source}
+            onChange={(e) => setFilter(setSource as (v: string) => void)(e.target.value)}
+            aria-label="Filter by action source"
+          >
+            <option value="">All sources</option>
+            <option value="FOLLOW_UP">Follow-ups</option>
+            <option value="COUNSELLING_ACTION">Counselling actions</option>
+          </select>
+
           {hasFilters && (
             <button type="button" className="btn btn-ghost btn-sm" onClick={clearFilters}>
               Clear
@@ -307,13 +379,13 @@ export const FollowUpCenter: React.FC = () => {
       {data && !error && data.items.length === 0 && (
         <EmptyState
           icon={<CalendarClock size={26} />}
-          title={hasFilters ? 'No follow-ups match these filters' : 'No follow-ups recorded yet'}
+          title={hasFilters ? `No ${nounPlural} match these filters` : `No ${nounPlural} recorded yet`}
           description={
             hasFilters
-              ? 'Try widening or clearing the filters above. Only follow-ups inside your server-enforced scope appear here.'
+              ? `Try widening or clearing the filters above. Only ${nounPlural} inside your server-enforced scope appear here.`
               : canManage
-                ? 'Create a follow-up to track an agreed action for a student. Overdue and due-soon reminders are derived automatically from the due date — no manual scheduling is needed.'
-                : 'No follow-ups have been recorded about you in this scope yet.'
+                ? 'Create a follow-up for an agreed action, or a counselling action raised from a mentoring record. Overdue and due-soon reminders are derived automatically from the due date — no manual scheduling is needed.'
+                : `No ${nounPlural} have been recorded about you in this scope yet.`
           }
           action={
             hasFilters ? (
@@ -351,7 +423,7 @@ export const FollowUpCenter: React.FC = () => {
                 <ChevronLeft size={15} /> Previous
               </button>
               <span className="ew-pageinfo">
-                Page {data.pagination.page} of {data.pagination.pages} · {data.pagination.total} follow-up
+                Page {data.pagination.page} of {data.pagination.pages} · {data.pagination.total} {noun}
                 {data.pagination.total === 1 ? '' : 's'}
               </span>
               <button
@@ -373,25 +445,46 @@ export const FollowUpCenter: React.FC = () => {
           <Info size={13} aria-hidden="true" /> <span>{data.reminderPolicy.note}</span>
         </p>
       )}
+
+      {/* Confidentiality statement, verbatim from the counselling API: only the
+          record's non-narrative identity is ever exposed to the tracker. */}
+      {data?.privacyPolicy && (
+        <p className="ew-availability" role="note">
+          <ShieldAlert size={13} aria-hidden="true" /> <span>{data.privacyPolicy.note}</span>
+        </p>
+      )}
     </div>
   );
 };
 
 /* --------------------------------------------------------------------------
- * Create form — the five writable fields only. `status` and `source` are
- * server-derived on create and are never sent from here; the API refuses them.
+ * Create form — the shared writable fields only. The ACTION's status is
+ * server-owned on create. The SOURCE is chosen here: a plain follow-up, or a
+ * counselling action that MUST name the counselling record it is raised from
+ * (whose student the server then derives) — so neither the source nor the
+ * student is ever guessed from a dropdown the server would have to trust.
  * ------------------------------------------------------------------------ */
 
 interface CreateProps {
+  initialSource: 'FOLLOW_UP' | 'COUNSELLING_ACTION';
   onCreated: () => void;
   onError: (message: string) => void;
   onSuccess: (message: string) => void;
 }
 
-const CreateFollowUpForm: React.FC<CreateProps> = ({ onCreated, onError, onSuccess }) => {
+const CreateActionForm: React.FC<CreateProps> = ({
+  initialSource,
+  onCreated,
+  onError,
+  onSuccess,
+}) => {
+  const [mode, setMode] = useState<'FOLLOW_UP' | 'COUNSELLING_ACTION'>(initialSource);
   const [students, setStudents] = useState<Array<{ id: string; label: string }> | null>(null);
   const [studentsError, setStudentsError] = useState<string | null>(null);
   const [studentId, setStudentId] = useState('');
+  const [records, setRecords] = useState<Array<{ id: string; label: string }> | null>(null);
+  const [recordsError, setRecordsError] = useState<string | null>(null);
+  const [recordId, setRecordId] = useState('');
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
   const [dueDate, setDueDate] = useState('');
@@ -425,25 +518,75 @@ const CreateFollowUpForm: React.FC<CreateProps> = ({ onCreated, onError, onSucce
     };
   }, []);
 
+  // A counselling action is raised FROM a record, so in that mode load the
+  // chosen student's own counselling records. This is a non-narrative list
+  // (session date + domain) — the record's confidential text never arrives.
+  useEffect(() => {
+    setRecords(null);
+    setRecordsError(null);
+    setRecordId('');
+    if (mode !== 'COUNSELLING_ACTION' || !studentId) return;
+    let cancelled = false;
+    void (async () => {
+      try {
+        const res: any = await api.counselling.getByStudent(studentId);
+        if (cancelled) return;
+        const rows: any[] = Array.isArray(res?.data) ? res.data : res?.data?.records || [];
+        setRecords(
+          rows.map((r) => {
+            const id = String(r.id || r._id || '');
+            const when = r.sessionDate || r.session_date || r.date || r.counsellingDate || '';
+            const cats = Array.isArray(r.categories) ? r.categories.join(', ') : r.category || '';
+            return { id, label: `${when}${cats ? ` · ${cats}` : ''}`.trim() || id };
+          })
+        );
+      } catch (err: any) {
+        if (cancelled) return;
+        setRecordsError(
+          err instanceof ApiError ? err.message : err?.message || 'Could not load counselling records.'
+        );
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [mode, studentId]);
+
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!studentId || !title.trim() || !dueDate) {
       onError('Choose a student, enter a title and pick a due date.');
       return;
     }
+    if (mode === 'COUNSELLING_ACTION' && !recordId) {
+      onError('Choose the counselling record this action is raised from.');
+      return;
+    }
     setSaving(true);
     try {
-      await api.followUps.create({
-        studentId,
-        title: title.trim(),
-        description: description.trim(),
-        dueDate,
-        note: note.trim(),
-      });
-      onSuccess('Follow-up created. Its reminder is armed automatically from the due date.');
+      if (mode === 'COUNSELLING_ACTION') {
+        // The student is derived on the server from this record — never sent.
+        await api.counsellingActions.create({
+          counsellingRecordId: recordId,
+          title: title.trim(),
+          description: description.trim(),
+          dueDate,
+          note: note.trim(),
+        });
+        onSuccess('Counselling action created from the record. Its reminder is armed from the due date.');
+      } else {
+        await api.followUps.create({
+          studentId,
+          title: title.trim(),
+          description: description.trim(),
+          dueDate,
+          note: note.trim(),
+        });
+        onSuccess('Follow-up created. Its reminder is armed automatically from the due date.');
+      }
       onCreated();
     } catch (err: any) {
-      onError(err instanceof ApiError ? err.message : err?.message || 'Could not create the follow-up.');
+      onError(err instanceof ApiError ? err.message : err?.message || 'Could not create the action.');
     } finally {
       setSaving(false);
     }
@@ -452,6 +595,34 @@ const CreateFollowUpForm: React.FC<CreateProps> = ({ onCreated, onError, onSucce
   return (
     <form className="ew-card fu-create" onSubmit={submit} noValidate>
       <div className="fu-create-grid">
+        <label className="form-group fu-create-wide" style={{ margin: 0 }}>
+          <span className="form-label">Action type</span>
+          <div
+            role="radiogroup"
+            aria-label="Action type"
+            style={{ display: 'flex', gap: '1.25rem', flexWrap: 'wrap', fontSize: '0.85rem' }}
+          >
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}>
+              <input
+                type="radio"
+                name="fu-action-type"
+                checked={mode === 'FOLLOW_UP'}
+                onChange={() => setMode('FOLLOW_UP')}
+              />
+              Follow-up
+            </span>
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}>
+              <input
+                type="radio"
+                name="fu-action-type"
+                checked={mode === 'COUNSELLING_ACTION'}
+                onChange={() => setMode('COUNSELLING_ACTION')}
+              />
+              Counselling action
+            </span>
+          </div>
+        </label>
+
         <label className="form-group" style={{ margin: 0 }}>
           <span className="form-label">
             Student <span className="required-star">*</span>
@@ -479,6 +650,46 @@ const CreateFollowUpForm: React.FC<CreateProps> = ({ onCreated, onError, onSucce
             </select>
           )}
         </label>
+
+        {mode === 'COUNSELLING_ACTION' && (
+          <label className="form-group fu-create-wide" style={{ margin: 0 }}>
+            <span className="form-label">
+              Counselling record <span className="required-star">*</span>
+            </span>
+            {recordsError ? (
+              <span className="fu-create-hint" role="alert">
+                {recordsError}
+              </span>
+            ) : (
+              <select
+                className="form-control"
+                value={recordId}
+                onChange={(e) => setRecordId(e.target.value)}
+                disabled={!studentId || records === null}
+                required
+              >
+                <option value="">
+                  {!studentId
+                    ? 'Choose a student first…'
+                    : records === null
+                      ? 'Loading records…'
+                      : records.length === 0
+                        ? 'This student has no counselling records yet'
+                        : 'Select the record this action is raised from…'}
+                </option>
+                {records?.map((r) => (
+                  <option key={r.id} value={r.id}>
+                    {r.label}
+                  </option>
+                ))}
+              </select>
+            )}
+            <span className="fu-create-hint">
+              Only the record&rsquo;s session date and domain link the action; its confidential notes stay
+              inside the mentoring record.
+            </span>
+          </label>
+        )}
 
         <label className="form-group" style={{ margin: 0 }}>
           <span className="form-label">
@@ -535,10 +746,19 @@ const CreateFollowUpForm: React.FC<CreateProps> = ({ onCreated, onError, onSucce
 
       <div className="fu-create-actions">
         <span className="fu-create-hint">
-          Status starts as <strong>Open</strong> and urgency is derived from the due date — the form cannot set either.
+          Status starts as <strong>Open</strong> and urgency is derived from the due date — the form cannot set
+          either. {mode === 'COUNSELLING_ACTION'
+            ? 'The student is taken from the chosen record on the server.'
+            : 'A follow-up tracks any agreed action.'}
         </span>
         <button type="submit" className="btn btn-primary btn-sm" disabled={saving}>
-          {saving ? 'Saving…' : (<><Save size={14} /> Create follow-up</>)}
+          {saving ? (
+            'Saving…'
+          ) : (
+            <>
+              <Save size={14} /> {mode === 'COUNSELLING_ACTION' ? 'Create counselling action' : 'Create follow-up'}
+            </>
+          )}
         </button>
       </div>
     </form>
@@ -550,7 +770,7 @@ const CreateFollowUpForm: React.FC<CreateProps> = ({ onCreated, onError, onSucce
  * ------------------------------------------------------------------------ */
 
 interface RowProps {
-  item: FollowUpItem;
+  item: TrackerItem;
   canManage: boolean;
   onChanged: () => void;
   onError: (message: string) => void;
@@ -565,6 +785,16 @@ const FollowUpRow: React.FC<RowProps> = ({ item, canManage, onChanged, onError, 
   const [draftDueDate, setDraftDueDate] = useState(item.dueDate);
   const [draftNote, setDraftNote] = useState(item.note);
 
+  // Step 15: each source is written ONLY through the API that owns it. The
+  // follow-up API refuses a counselling action (409) and vice versa, so routing
+  // by the stored source keeps the boundary intact from the UI too.
+  const isCounselling = item.source === 'COUNSELLING_ACTION';
+  const noun = isCounselling ? 'Counselling action' : 'Follow-up';
+  const update = (payload: any) =>
+    isCounselling ? api.counsellingActions.update(item._id, payload) : api.followUps.update(item._id, payload);
+  const destroy = () =>
+    isCounselling ? api.counsellingActions.remove(item._id) : api.followUps.remove(item._id);
+
   useEffect(() => {
     setDraftTitle(item.title);
     setDraftDescription(item.description);
@@ -576,11 +806,11 @@ const FollowUpRow: React.FC<RowProps> = ({ item, canManage, onChanged, onError, 
   const setStatus = async (next: FollowUpStatus) => {
     setBusy(true);
     try {
-      await api.followUps.update(item._id, { status: next });
-      onSuccess(next === 'COMPLETED' ? 'Follow-up completed; its reminder was cleared.' : 'Follow-up updated.');
+      await update({ status: next as any });
+      onSuccess(next === 'COMPLETED' ? `${noun} completed; its reminder was cleared.` : `${noun} updated.`);
       onChanged();
     } catch (err: any) {
-      onError(err instanceof ApiError ? err.message : err?.message || 'Could not update the follow-up.');
+      onError(err instanceof ApiError ? err.message : err?.message || `Could not update the ${noun.toLowerCase()}.`);
     } finally {
       setBusy(false);
     }
@@ -593,32 +823,32 @@ const FollowUpRow: React.FC<RowProps> = ({ item, canManage, onChanged, onError, 
     }
     setBusy(true);
     try {
-      await api.followUps.update(item._id, {
+      await update({
         title: draftTitle.trim(),
         description: draftDescription.trim(),
         dueDate: draftDueDate,
         note: draftNote.trim(),
       });
-      onSuccess('Follow-up saved.');
+      onSuccess(`${noun} saved.`);
       setEditing(false);
       onChanged();
     } catch (err: any) {
-      onError(err instanceof ApiError ? err.message : err?.message || 'Could not save the follow-up.');
+      onError(err instanceof ApiError ? err.message : err?.message || `Could not save the ${noun.toLowerCase()}.`);
     } finally {
       setBusy(false);
     }
   };
 
   const remove = async () => {
-    if (!window.confirm(`Delete the follow-up "${item.title}"? Its reminders are removed with it.`)) return;
+    if (!window.confirm(`Delete the ${noun.toLowerCase()} "${item.title}"? Its reminders are removed with it.`)) return;
     setBusy(true);
     try {
-      const res = await api.followUps.remove(item._id);
+      const res = await destroy();
       const cleared = res.data?.removedReminders || 0;
-      onSuccess(cleared > 0 ? `Follow-up deleted; ${cleared} reminder(s) cleared with it.` : 'Follow-up deleted.');
+      onSuccess(cleared > 0 ? `${noun} deleted; ${cleared} reminder(s) cleared with it.` : `${noun} deleted.`);
       onChanged();
     } catch (err: any) {
-      onError(err instanceof ApiError ? err.message : err?.message || 'Could not delete the follow-up.');
+      onError(err instanceof ApiError ? err.message : err?.message || `Could not delete the ${noun.toLowerCase()}.`);
     } finally {
       setBusy(false);
     }
@@ -631,10 +861,33 @@ const FollowUpRow: React.FC<RowProps> = ({ item, canManage, onChanged, onError, 
       <div className="ew-warning">
         <div className="ew-warning-main">
           <div className="ew-warning-tags">
+            {/* Step 15: the stored SOURCE, labelled, plus the non-narrative
+                identity of the counselling record the action came from. */}
+            {isCounselling && (
+              <span className="ew-chip ew-chip-type" title="Raised from a counselling record">
+                {item.sourceLabel || 'Counselling action'}
+              </span>
+            )}
             {/* dueState is the SERVER's derived label — rendered, never recomputed. */}
             <span className={`ew-chip ${DUE_CHIP[item.dueState] || 'ew-chip-neutral'}`}>{item.dueStateLabel}</span>
             <span className={`ew-chip ${STATUS_CHIP[item.status] || 'ew-chip-neutral'}`}>{item.statusLabel}</span>
             {hint && <span className="ew-chip ew-chip-type">{hint}</span>}
+            {item.counsellingRecord && (
+              <span className="ew-chip ew-chip-neutral">
+                Record {item.counsellingRecord.sessionDate}
+                {item.counsellingRecord.categories?.length
+                  ? ` · ${item.counsellingRecord.categories.join(', ')}`
+                  : ''}
+              </span>
+            )}
+            {item.linkedRecordMissing && (
+              <span
+                className="ew-chip ew-chip-neutral"
+                title="The linked counselling record no longer exists"
+              >
+                Linked record unavailable
+              </span>
+            )}
           </div>
 
           <h3 className="ew-warning-title">{item.title}</h3>
@@ -651,7 +904,7 @@ const FollowUpRow: React.FC<RowProps> = ({ item, canManage, onChanged, onError, 
           {item.note && <p className="ew-warning-why">Note: {item.note}</p>}
 
           <p className="ew-warning-updated">
-            Created by {item.createdByName || 'unknown'}
+            {isCounselling ? 'Raised by' : 'Created by'} {item.createdByName || 'unknown'}
             {item.completedAt ? ` · completed ${item.completedAt.slice(0, 10)}` : ''}
             {item.updatedAt ? ` · updated ${item.updatedAt.slice(0, 10)}` : ''}
           </p>

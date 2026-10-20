@@ -41,6 +41,16 @@ export interface INotification extends LocalDocument {
    * listing the same notice once for every recipient.
    */
   recipientRole?: string;
+  /**
+   * Stable identity of the EVENT this notice announces, for ONE recipient:
+   * `<userId>|<type>|<relatedEntity>|<relatedEntityId>`. The automatic producers
+   * (the meeting sweep and the follow-up/counselling-action reminder sweep) stamp
+   * it on every row they create, so the same event+recipient can never produce a
+   * second notification — and the Notification Centre can prove that uniqueness.
+   * Left undefined for one-off human notices (e.g. a faculty -> HOD message),
+   * which legitimately repeat per send.
+   */
+  dedupeKey?: string;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -98,6 +108,10 @@ const NotificationSchema = new Schema<INotification>(
       type: String,
       index: true,
     },
+    dedupeKey: {
+      type: String,
+      index: true,
+    },
   },
   {
     timestamps: true,
@@ -110,3 +124,24 @@ NotificationSchema.index({ createdAt: -1 });
 NotificationSchema.index({ department: 1, isRead: 1 });
 
 export const Notification = defineModel<INotification>('Notification', NotificationSchema);
+
+/**
+ * Stable identity of the EVENT a notification announces, for ONE recipient:
+ * `<userId>|<type>|<relatedEntity>|<relatedEntityId>`.
+ *
+ * The automatic producers stamp this on every row they create so the same
+ * event+recipient maps to a single identity, and the Notification Centre can
+ * assert that no two rows share one. Returns null for notices not tied to a
+ * specific entity (one-off human notices), which legitimately repeat per send.
+ */
+export function notificationDedupeKey(
+  user: unknown,
+  type: string,
+  relatedEntity?: string | null,
+  relatedEntityId?: string | null
+): string | null {
+  const entity = (relatedEntity || '').trim();
+  const entityId = (relatedEntityId || '').trim();
+  if (!user || !entity || !entityId) return null;
+  return `${String(user)}|${String(type)}|${entity}|${entityId}`;
+}

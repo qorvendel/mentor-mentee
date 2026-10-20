@@ -17,6 +17,39 @@ import { logAudit } from '../../middleware/audit.middleware.js';
 const MAX_TITLE = 150;
 const MAX_MESSAGE = 2000;
 
+/**
+ * Human-readable labels for the stored notification categories. The label is
+ * computed server-side (never guessed by the client) so every role sees the
+ * same words. An unknown/future type is humanised rather than hidden — the
+ * centre never silently drops a notice it does not recognise.
+ */
+const NOTIFICATION_TYPE_LABELS: Record<string, string> = {
+  MEETING_REMINDER: 'Meeting reminder',
+  MEETING_REMINDER_FRIDAY: 'Meeting reminder',
+  MEETING_TODAY_SATURDAY: 'Meeting today',
+  MEETING_PENDING: 'Pending meeting update',
+  PENDING_MEETING_UPDATE: 'Pending meeting update',
+  MENTOR_ASSIGNMENT: 'Mentor assignment',
+  REASSIGNMENT: 'Mentor reassignment',
+  PROFILE_COMPLETION: 'Profile completion',
+  SYSTEM_ANNOUNCEMENT: 'System announcement',
+  FACULTY_NOTIFICATION: 'Department notice',
+  FOLLOW_UP_DUE_SOON: 'Follow-up due soon',
+  FOLLOW_UP_OVERDUE: 'Follow-up overdue',
+  GENERAL: 'General',
+};
+
+function notificationTypeLabel(type: unknown): string {
+  const t = String(type || 'GENERAL');
+  if (NOTIFICATION_TYPE_LABELS[t]) return NOTIFICATION_TYPE_LABELS[t];
+  return t
+    .toLowerCase()
+    .split('_')
+    .filter(Boolean)
+    .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
+    .join(' ');
+}
+
 /** Normalise any stored date (Date | ISO string) to an ISO string, or null. */
 function isoOf(value: any): string | null {
   if (!value) return null;
@@ -41,19 +74,71 @@ async function attachDepartmentNames(rows: Array<{ department?: string | null; d
   }
 }
 
+/**
+ * GET /api/notifications — the caller's OWN in-app inbox (the Notification
+ * Centre read).
+ *
+ * Recipient authorization is structural: every query is filtered by
+ * `user: <the authenticated user>` and the id is taken from the verified token,
+ * never from the request, so a caller can never read another person's feed.
+ *
+ * Optional query parameters (all validated + clamped server-side):
+ *   - `unread=1`  → only unread rows
+ *   - `type=<TYPE>` → only that stored category
+ *   - `page` (≥1) / `limit` (1..100)
+ *
+ * The response keeps the original `notifications` + `unreadCount` keys (the
+ * bell dropdown depends on them) and adds:
+ *   - `summary`    → total/unread/read + per-type counts over the caller's
+ *                    FULL set, never just the page being shown
+ *   - `filters`    → the distinct types the caller actually has
+ *   - `pagination` → page/limit/total/pages/hasMore
+ */
 export async function getUserNotifications(req: AuthRequest, res: Response) {
   try {
     const userId = req.user!.id;
     const userObjId = isValidId(userId) ? toLocalId(userId) : userId;
 
-    const rawNotifications = await Notification.find({ user: userObjId })
-      .sort({ createdAt: -1 })
-      .limit(50);
+    const q: any = req.query || {};
+    const unreadOnly = q.unread === '1' || q.unread === 'true' || q.unread === true;
+    const typeFilter =
+      typeof q.type === 'string' && q.type.trim() ? q.type.trim() : '';
+    const parsedPage = Number.parseInt(String(q.page ?? '1'), 10);
+    const parsedLimit = Number.parseInt(String(q.limit ?? '50'), 10);
+    let page = Number.isFinite(parsedPage) && parsedPage > 0 ? parsedPage : 1;
+    const limit = Number.isFinite(parsedLimit)
+      ? Math.min(100, Math.max(1, parsedLimit))
+      : 50;
 
-    const unreadCount = await Notification.countDocuments({
-      user: userObjId,
-      isRead: false,
-    });
+    // Summary over the caller's FULL set — never just the page.
+    const allRows = (await Notification.find({ user: userObjId })
+      .select('type isRead')
+      .lean()) as any[];
+    const total = allRows.length;
+    const unread = allRows.filter((r) => !r.isRead).length;
+    const countByType = new Map<string, number>();
+    for (const r of allRows) {
+      const t = String(r.type || 'GENERAL');
+      countByType.set(t, (countByType.get(t) || 0) + 1);
+    }
+    const byType = [...countByType.entries()]
+      .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+      .map(([value, count]) => ({ type: value, label: notificationTypeLabel(value), count }));
+
+    const listFilter: Record<string, any> = { user: userObjId };
+    if (typeFilter) listFilter.type = typeFilter;
+    if (unreadOnly) listFilter.isRead = false;
+
+    const filteredTotal = await Notification.countDocuments(listFilter);
+    const pages = Math.max(1, Math.ceil(filteredTotal / limit));
+    // Keep the page inside range so a deep link or a shrinking inbox never
+    // strands the caller on a blank page.
+    if (page > pages) page = pages;
+
+    const rawNotifications = await Notification.find(listFilter)
+      .sort({ createdAt: -1 })
+      .skip((page - 1) * limit)
+      .limit(limit);
 
     const notifications = rawNotifications.map((n: any) => ({
       id: n._id.toString(),
@@ -62,10 +147,11 @@ export async function getUserNotifications(req: AuthRequest, res: Response) {
       title: n.title,
       message: n.message,
       type: n.type,
+      typeLabel: notificationTypeLabel(n.type),
       is_read: n.isRead ? 1 : 0,
       related_entity: n.relatedEntity || null,
       related_entity_id: n.relatedEntityId || null,
-      created_at: n.createdAt,
+      created_at: isoOf(n.createdAt),
       // Faculty -> department notices carry their author and department here.
       // Every other notification type returns null for both.
       faculty_name: n.facultyName || null,
@@ -77,7 +163,24 @@ export async function getUserNotifications(req: AuthRequest, res: Response) {
 
     return sendSuccess(res, {
       notifications,
-      unreadCount,
+      unreadCount: unread,
+      summary: {
+        total,
+        unread,
+        read: total - unread,
+        byType,
+      },
+      filters: {
+        types: byType.map((t) => ({ value: t.type, label: t.label, count: t.count })),
+      },
+      pagination: {
+        page,
+        limit,
+        total: filteredTotal,
+        pages,
+        hasMore: page < pages,
+      },
+      generatedAt: new Date().toISOString(),
     });
   } catch (err: any) {
     console.error('getUserNotifications error:', err);

@@ -630,6 +630,77 @@ export interface SendFacultyNotificationResult {
   recipient_count: number;
 }
 
+/* --------------------------------------------- Notification Centre (Step 16) */
+
+/**
+ * One row of the caller's OWN in-app inbox. The server scopes every row to the
+ * authenticated user; `type` is the stored category and `typeLabel` its
+ * human-readable label (both come from the server, never guessed here).
+ */
+export interface NotificationCentreItem {
+  id: string;
+  _id?: string;
+  user_id?: string;
+  title: string;
+  message: string;
+  type: string;
+  typeLabel: string;
+  /** 1 = read, 0 = unread (the shape the existing bell dropdown already uses). */
+  is_read: number;
+  related_entity: string | null;
+  related_entity_id: string | null;
+  created_at: string;
+  faculty_name?: string | null;
+  department?: string | null;
+  department_name?: string | null;
+}
+
+export interface NotificationCentreResponse {
+  notifications: NotificationCentreItem[];
+  /** Total unread for the caller — NOT just the page being shown. */
+  unreadCount: number;
+  summary: {
+    total: number;
+    unread: number;
+    read: number;
+    byType: Array<{ type: string; label: string; count: number }>;
+  };
+  filters: {
+    types: Array<{ value: string; label: string; count: number }>;
+  };
+  pagination: { page: number; limit: number; total: number; pages: number; hasMore: boolean };
+  generatedAt: string;
+}
+
+/**
+ * One downloadable report offered by the Export Centre. The description, the
+ * scope and the column list are computed SERVER-side for the caller's role, so
+ * the UI can only ever offer a report the caller is authorised to generate.
+ */
+export interface ReportExportItem {
+  id: string;
+  title: string;
+  description: string;
+  /** Which system capability the rows come from (wording the dashboards use). */
+  source: string;
+  /** What one row represents, e.g. "student". */
+  rowUnit: string;
+  formats: string[];
+  columns: string[];
+}
+
+export interface ReportExportCatalogue {
+  scope: { role: string; label: string; description: string };
+  items: ReportExportItem[];
+  policy: {
+    narrative: string;
+    emptyData: string;
+    formats: string;
+    generatedAt: string;
+  };
+  generatedAt: string;
+}
+
 export interface HodAssignmentResult {
   assignmentId: string;
   message: string;
@@ -1315,6 +1386,82 @@ export interface FollowUpUpdateInput {
   note?: string;
 }
 
+/* ---------------------------------------- Counselling Action Tracker (Step 15) */
+
+/**
+ * The four statuses the shared action store may hold. The tracker UI only ever
+ * OFFERS the forward transitions (see `nextStatuses`), exactly like follow-ups.
+ */
+export type CounsellingActionStatus = 'OPEN' | 'IN_PROGRESS' | 'COMPLETED' | 'CANCELLED';
+
+/**
+ * The ONLY view of the linked counselling record the tracker ever receives: its
+ * id, the session date, the 5-domain categories and the record kind. The
+ * record's confidential narrative is never sent to the browser by this API.
+ */
+export interface CounsellingActionRecordRef {
+  id: string;
+  sessionDate: string;
+  categories: string[];
+  recordKind: string;
+}
+
+/**
+ * One counselling action — a `MentorActionItem` with `source: COUNSELLING_ACTION`
+ * raised FROM one counselling record. It is edited ONLY through the counselling
+ * action API; the follow-up API refuses it (409) and vice versa.
+ */
+export interface CounsellingActionItem extends Omit<FollowUpItem, 'source' | 'sourceLabel' | 'status'> {
+  source: 'COUNSELLING_ACTION';
+  sourceLabel: string;
+  status: CounsellingActionStatus;
+  /** Non-narrative record identity, or null when the link target is gone. */
+  counsellingRecord: CounsellingActionRecordRef | null;
+  /** True when the link points at a record that no longer exists (honest). */
+  linkedRecordMissing: boolean;
+}
+
+export interface CounsellingActionListResponse {
+  scope: FollowUpScope;
+  items: CounsellingActionItem[];
+  summary: FollowUpSummary & {
+    studentsAffected: number;
+    withLinkedRecord: number;
+    missingLinkedRecord: number;
+  };
+  filters: {
+    statuses: Array<{ value: CounsellingActionStatus; label: string }>;
+    dueStates: Array<{ value: FollowUpDueState; label: string }>;
+  };
+  privacyPolicy: { note: string };
+  reminderPolicy: {
+    dueSoonDays: number;
+    note: string;
+  };
+  pagination: { page: number; limit: number; total: number; pages: number; hasMore: boolean };
+  generatedAt: string;
+}
+
+export interface CounsellingActionCreateInput {
+  /**
+   * The counselling record the action is raised FROM. The STUDENT is taken from
+   * this record on the server — the client never sends a student id.
+   */
+  counsellingRecordId: string;
+  title: string;
+  description?: string;
+  dueDate: string;
+  note?: string;
+}
+
+export interface CounsellingActionUpdateInput {
+  status?: CounsellingActionStatus;
+  title?: string;
+  description?: string;
+  dueDate?: string;
+  note?: string;
+}
+
 /* --------------------------------------------- Student Growth Plan (Step 10) */
 
 export type GoalStatus = 'OPEN' | 'IN_PROGRESS' | 'COMPLETED' | 'CANCELLED';
@@ -1445,6 +1592,225 @@ export interface GrowthGoalUpdateInput {
   category?: GoalCategory;
   targetDate?: string;
   note?: string;
+}
+
+/* ------------------------------------------- Placement Readiness Tracker (Step 12) */
+
+export type PreparationStatus = 'NOT_RECORDED' | 'IN_PROGRESS' | 'COMPLETED';
+
+/**
+ * The 9 canonical readiness categories. Seven are edited by the student or
+ * mentor; CERTIFICATIONS and ACADEMIC_ELIGIBILITY are DERIVED SERVER-SIDE from
+ * existing records and are read-only through the API (writes are refused 409).
+ */
+export type PreparationCategory =
+  | 'RESUME'
+  | 'TECHNICAL_SKILLS'
+  | 'APTITUDE'
+  | 'COMMUNICATION'
+  | 'PROJECTS'
+  | 'MOCK_INTERVIEWS'
+  | 'CERTIFICATIONS'
+  | 'CAREER_GOALS'
+  | 'ACADEMIC_ELIGIBILITY';
+
+/**
+ * One checklist category in the readiness payload. `status` for editable
+ * categories is stored; the two derived categories carry `detail` counts and an
+ * `explanation` computed at read time. There is no percentage or score field —
+ * with no approved scoring model, readiness is a checklist/category status.
+ */
+export interface ReadinessCategoryView {
+  category: PreparationCategory;
+  label: string;
+  hint: string;
+  status: PreparationStatus;
+  statusLabel: string;
+  note: string;
+  derived: boolean;
+  editable: boolean;
+  updatedByName: string | null;
+  updatedAt: string | null;
+  detail?: {
+    verifiedCertificates?: number;
+    verifiedAchievements?: number;
+    eligible?: boolean;
+    year?: number | null;
+    ruleYear?: number;
+  };
+  explanation?: string;
+}
+
+export interface ReadinessSummary {
+  totalCategories: number;
+  completed: number;
+  inProgress: number;
+  notRecorded: number;
+  editableCategories: number;
+  derivedCategories: number;
+}
+
+/** GET /api/placement-readiness/student/:id — one student's checklist view. */
+export interface StudentReadinessResponse {
+  scope: { role: string; label: string; canManage: boolean };
+  student: {
+    id: string;
+    fullName: string;
+    registerNumber: string;
+    departmentName: string;
+    year: number | null;
+    section: string;
+  };
+  categories: ReadinessCategoryView[];
+  summary: ReadinessSummary;
+  nextActions: Array<{ category: PreparationCategory; label: string; action: string }>;
+  careerGoals: { count: number; active: number };
+  policy: { scoring: string; derived: string; eligibility: string };
+  generatedAt: string;
+}
+
+/** PUT response carries the rebuilt view so the UI never refetches to render. */
+export interface ReadinessUpdateResponse {
+  categories: ReadinessCategoryView[];
+  summary: ReadinessSummary;
+  nextActions: Array<{ category: PreparationCategory; label: string; action: string }>;
+  careerGoals: { count: number; active: number };
+}
+
+/** GET /api/placement-readiness/students — the mentee-wise overview list. */
+export interface ReadinessListResponse {
+  scope: { role: string; label: string; description: string };
+  items: Array<{
+    student: {
+      id: string;
+      fullName: string;
+      registerNumber: string;
+      departmentName: string;
+      year: number | null;
+      section: string;
+      currentMentorName: string;
+    };
+    /** Counts across the 7 EDITABLE categories only (derived are not listed). */
+    summary: {
+      completed: number;
+      inProgress: number;
+      notRecorded: number;
+      totalEditable: number;
+    };
+    /** Every editable category reported explicitly, including NOT_RECORDED. */
+    statuses: Record<string, PreparationStatus>;
+  }>;
+  categories: Array<{ value: string; label: string; hint: string }>;
+  policy: { scoring: string; derived: string; eligibility: string };
+  pagination: { page: number; limit: number; total: number; pages: number; hasMore: boolean };
+  generatedAt: string;
+}
+
+/* -------------------------- Achievement & Certificate Intelligence (Step 13) */
+
+/** Server-derived capability set for the requesting role (never trusted from the client). */
+export interface CertificatePermissions {
+  state: string;
+  label: string;
+  explanation: string;
+  locked: boolean;
+  canEdit: boolean;
+  canDelete: boolean;
+  canSubmit: boolean;
+  canReview: boolean;
+  canConfirm: boolean;
+  canReject: boolean;
+  reason: string;
+}
+
+/**
+ * ONE row of the de-duplicated certificate archive. The same physical file
+ * referenced by BOTH stores (Student Documents and My Progress) appears once.
+ * File links go through AUTHENTICATED endpoints; `fileAvailable` is an honest
+ * disk check — a missing file is reported unavailable, never faked.
+ */
+export interface CertificateRecordView {
+  id: string;
+  source: 'DOCUMENT' | 'PROGRESS';
+  sourceLabel: string;
+  title: string;
+  category: string;
+  organization: string;
+  eventName: string;
+  eventDate: string;
+  level: string;
+  description: string;
+  status: string;
+  statusLabel: string;
+  stateExplanation: string;
+  rejectionReason: string;
+  reviewerName: string;
+  reviewedAt: string | null;
+  uploadedAt: string | null;
+  fileName: string;
+  certificateUrl: string;
+  fileUrlView: string;
+  fileUrlDownload: string;
+  fileAvailable: boolean;
+  historyUrl: string;
+  permissions: CertificatePermissions;
+}
+
+/** GET /api/certificates/student/:id — the certificate intelligence archive. */
+export interface CertificateArchiveResponse {
+  scope: { role: string; label: string };
+  student: { id: string; fullName: string; registerNumber: string; departmentName: string };
+  certificates: CertificateRecordView[];
+  summary: {
+    total: number;
+    verified: number;
+    pending: number;
+    rejected: number;
+    other: number;
+    fileAvailable: number;
+    fileMissing: number;
+  };
+  filters: {
+    statuses: Array<{ value: string; label: string }>;
+    categories: string[];
+    active: { status: string; category: string; search: string };
+  };
+  policy: { dedupe: string; verification: string; files: string };
+  generatedAt: string;
+}
+
+/** One timeline entry derived from the immutable AuditLog — never stored on the record. */
+export interface CertificateHistoryEntry {
+  at: string | null;
+  action: string;
+  actionLabel: string;
+  from: string | null;
+  to: string | null;
+  byName: string;
+  byRole: string;
+  rejectionReason: string;
+}
+
+/** GET /api/certificates/record/:id/history — the audit-derived status timeline. */
+export interface CertificateHistoryResponse {
+  scope: { role: string; label: string };
+  record: {
+    id: string;
+    source: 'DOCUMENT' | 'PROGRESS';
+    sourceLabel: string;
+    title: string;
+    category: string;
+    status: string;
+    statusLabel: string;
+    fileName: string;
+    fileAvailable: boolean;
+    uploadedAt: string | null;
+    rejectionReason: string;
+    reviewerName: string;
+  };
+  history: CertificateHistoryEntry[];
+  policy: string;
+  generatedAt: string;
 }
 
 /* ------------------------------------------------ Smart Mentor Dashboard (Step 3) */
@@ -1864,6 +2230,41 @@ export interface RecordCountBlock extends AnalyticsAvailability {
   undatedRecords: number;
 }
 
+/**
+ * Growth goals (Step 14) — stored StudentGoal rows counted by their RECORDED
+ * status. CURRENT STATE: the date range never moves these counts, and no
+ * completion percentage exists anywhere. Zero rows means `available: false`
+ * with an honest reason, never a silent 0.
+ */
+export interface GrowthPlansBlock extends AnalyticsAvailability {
+  total: number;
+  /** OPEN + IN_PROGRESS. */
+  active: number;
+  completed: number;
+  cancelled: number;
+  studentsWithGoals: number;
+  studentsWithoutGoals: number;
+  /** Every status in canonical order, zeros included. */
+  byStatus: { status: string; count: number }[];
+}
+
+/**
+ * Early-warning follow-ups (Step 14) — stored EarlyWarningFollowUp rows by
+ * status, COUNTS ONLY (the narrative note is never read into the summary).
+ * Distinct from `warnings.pendingFollowUps`, which counts pending follow-ups
+ * on the current verified alerts only. CURRENT STATE.
+ */
+export interface FollowUpsBlock extends AnalyticsAvailability {
+  total: number;
+  /** OPEN + ACKNOWLEDGED + IN_PROGRESS. */
+  active: number;
+  resolved: number;
+  dismissed: number;
+  studentsAffected: number;
+  /** Every status in canonical order, zeros included. */
+  byStatus: { status: string; count: number }[];
+}
+
 export interface AnalyticsOverview {
   students: StudentsBlock;
   faculty: FacultyBlock;
@@ -1874,6 +2275,8 @@ export interface AnalyticsOverview {
   counselling: CounsellingBlock;
   achievements: RecordCountBlock;
   certificates: RecordCountBlock;
+  growthPlans: GrowthPlansBlock;
+  followUps: FollowUpsBlock;
 }
 
 export interface AnalyticsAvailabilityFlags {
@@ -1883,9 +2286,11 @@ export interface AnalyticsAvailabilityFlags {
   counselling: boolean;
   achievements: boolean;
   certificates: boolean;
+  growthPlans: boolean;
+  followUps: boolean;
 }
 
-/** One per-department row — the nine blocks are spread at the TOP level. */
+/** One per-department row — the blocks are spread at the TOP level. */
 export interface DepartmentAnalytics extends AnalyticsOverview {
   departmentId: string;
   code: string;
@@ -3231,6 +3636,28 @@ return { success: true, filename: fileName };
       }),
   },
 
+  /**
+   * Notification Centre (Step 16). A typed, filterable, paginated read of the
+   * caller's OWN in-app inbox. The server scopes every row to the authenticated
+   * user (a caller can never read or mark another person's notification) and
+   * computes the summary + type list, so the client never recomputes counts.
+   */
+  notificationCentre: {
+    list: (params?: { unread?: boolean; type?: string; page?: number; limit?: number }) => {
+      const qs = new URLSearchParams();
+      if (params?.unread) qs.set('unread', '1');
+      if (params?.type) qs.set('type', params.type);
+      if (params?.page) qs.set('page', String(params.page));
+      if (params?.limit) qs.set('limit', String(params.limit));
+      const suffix = qs.toString() ? `?${qs.toString()}` : '';
+      return request<NotificationCentreResponse>(`/notifications${suffix}`);
+    },
+    markRead: (id: string) =>
+      request(`/notifications/${encodeURIComponent(id)}/read`, { method: 'PATCH' }),
+    /** Mark every notification of the caller read (the server's `all` scope). */
+    markAllRead: () => request('/notifications/all/read', { method: 'PATCH' }),
+  },
+
   // Internal Marks + Admin-controlled mark entry
   marks: {
     getPermission: () => request<{ permission: MarkEntryPermissionState }>('/marks/permission'),
@@ -3381,6 +3808,49 @@ return { success: true, filename: fileName };
   },
 
   /**
+   * Counselling Action Tracker (Step 15). A counselling action is a tracked,
+   * mentee-linked task raised FROM one confidential counselling record. The
+   * student is derived server-side from the record on create, every write is
+   * authorised against that student, and only the record's NON-NARRATIVE
+   * identity is ever returned. Writes are refused for STUDENT and PRINCIPAL.
+   */
+  counsellingActions: {
+    list: (params?: {
+      search?: string;
+      status?: string;
+      dueState?: string;
+      studentId?: string;
+      page?: number;
+      limit?: number;
+    }) => {
+      const qs = new URLSearchParams();
+      if (params?.search) qs.set('search', params.search);
+      if (params?.status) qs.set('status', params.status);
+      if (params?.dueState) qs.set('dueState', params.dueState);
+      if (params?.studentId) qs.set('studentId', params.studentId);
+      if (params?.page) qs.set('page', String(params.page));
+      if (params?.limit) qs.set('limit', String(params.limit));
+      const suffix = qs.toString() ? `?${qs.toString()}` : '';
+      return request<CounsellingActionListResponse>(`/counselling/actions${suffix}`);
+    },
+    create: (data: CounsellingActionCreateInput) =>
+      request<{ item: CounsellingActionItem }>('/counselling/actions', {
+        method: 'POST',
+        body: JSON.stringify(data),
+      }),
+    update: (id: string, data: CounsellingActionUpdateInput) =>
+      request<{ item: CounsellingActionItem }>(`/counselling/actions/${encodeURIComponent(id)}`, {
+        method: 'PATCH',
+        body: JSON.stringify(data),
+      }),
+    remove: (id: string) =>
+      request<{ deleted: boolean; removedReminders: number }>(
+        `/counselling/actions/${encodeURIComponent(id)}`,
+        { method: 'DELETE' }
+      ),
+  },
+
+  /**
    * Student Growth Plan (Step 10). The server resolves the read scope per role,
    * derives every urgency field and computes plan progress from stored
    * statuses; the client sends filters and the five writable fields only
@@ -3427,6 +3897,64 @@ return { success: true, filename: fileName };
       request<{ deleted: boolean }>(`/growth-plans/${encodeURIComponent(id)}`, {
         method: 'DELETE',
       }),
+  },
+
+  /**
+   * Placement Readiness Tracker (Step 12). The server resolves the read scope
+   * per role and derives the CERTIFICATIONS / ACADEMIC_ELIGIBILITY categories
+   * from existing records; the client sends a status and an optional note for
+   * ONE editable category only (never identity fields, percentages or scores —
+   * those are refused server-side) and never a readiness percentage, because
+   * no approved scoring model exists.
+   */
+  placementReadiness: {
+    /** Mentee-wise / department overview (ADMIN, PRINCIPAL, HOD, FACULTY). */
+    list: (params?: { search?: string; page?: number; limit?: number }) => {
+      const qs = new URLSearchParams();
+      if (params?.search) qs.set('search', params.search);
+      if (params?.page) qs.set('page', String(params.page));
+      if (params?.limit) qs.set('limit', String(params.limit));
+      const suffix = qs.toString() ? `?${qs.toString()}` : '';
+      return request<ReadinessListResponse>(`/placement-readiness/students${suffix}`);
+    },
+    /** One student's readiness view (self / mentee / own-dept / admin / principal-read-only). */
+    forStudent: (studentId: string) =>
+      request<StudentReadinessResponse>(
+        `/placement-readiness/student/${encodeURIComponent(studentId)}`
+      ),
+    /** Update ONE editable category (status + optional note) for a student. */
+    updateItem: (studentId: string, category: PreparationCategory, data: { status: PreparationStatus; note?: string }) =>
+      request<ReadinessUpdateResponse>(
+        `/placement-readiness/student/${encodeURIComponent(studentId)}/items/${encodeURIComponent(category)}`,
+        { method: 'PUT', body: JSON.stringify(data) }
+      ),
+  },
+
+  /**
+   * Achievement & Certificate Intelligence (Step 13). READ-ONLY by design:
+   * verification decisions keep flowing through the existing document /
+   * student-progress state machines and points through the leaderboard engine.
+   * This namespace only reports — the archive is the same de-duplicated merge
+   * the mentor review screen uses, and the timeline is derived from the audit
+   * trail on demand (never stored on a record).
+   */
+  certificates: {
+    /** One student's de-duplicated certificate archive (server-scoped per role). */
+    forStudent: (studentId: string, params?: { status?: string; category?: string; search?: string }) => {
+      const qs = new URLSearchParams();
+      if (params?.status) qs.set('status', params.status);
+      if (params?.category) qs.set('category', params.category);
+      if (params?.search) qs.set('search', params.search);
+      const suffix = qs.toString() ? `?${qs.toString()}` : '';
+      return request<CertificateArchiveResponse>(
+        `/certificates/student/${encodeURIComponent(studentId)}${suffix}`
+      );
+    },
+    /** The audit-derived status timeline for ONE record (either store). */
+    history: (recordId: string) =>
+      request<CertificateHistoryResponse>(
+        `/certificates/record/${encodeURIComponent(recordId)}/history`
+      ),
   },
 
   /**
@@ -3543,6 +4071,43 @@ return { success: true, filename: fileName };
       a.click();
       window.URL.revokeObjectURL(url);
       document.body.removeChild(a);
+    },
+  },
+
+  // Smart Reports & Export Centre (Step 17). The catalogue is role-aware and the
+  // file is generated server-side; the browser only saves the returned bytes.
+  exportCentre: {
+    catalogue: () => request<ReportExportCatalogue>('/reports/exports'),
+    download: async (reportId: string, format: string) => {
+      const token = getAuthToken();
+      const res = await fetch(
+        `${API_BASE}/reports/exports/${encodeURIComponent(reportId)}?format=${encodeURIComponent(format)}`,
+        { headers: token ? { Authorization: `Bearer ${token}` } : {} }
+      );
+      if (!res.ok) {
+        let message = 'The export could not be generated.';
+        try {
+          const body = await res.json();
+          message = body?.message || message;
+        } catch {
+          /* the error body was not JSON */
+        }
+        throw new ApiError(res.status, message);
+      }
+      // Trust the server's own filename rather than inventing one.
+      const disposition = res.headers.get('Content-Disposition') || '';
+      const match = /filename\*?=(?:UTF-8'')?"?([^";]+)"?/i.exec(disposition);
+      const filename = match ? decodeURIComponent(match[1]) : `${reportId}.${format}`;
+      const blob = await res.blob();
+      const url = window.URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      window.URL.revokeObjectURL(url);
+      document.body.removeChild(a);
+      return filename;
     },
   },
 

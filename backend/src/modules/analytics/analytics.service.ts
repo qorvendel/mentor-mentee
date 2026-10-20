@@ -203,6 +203,8 @@ export interface AnalyticsInput {
   marks: any[];
   records: any[];
   followUps: any[];
+  /** StudentGoal rows in scope (loaded without any narrative note field). */
+  growthGoals: any[];
   achievements: any[];
   documents: any[];
   rules: SeverityRules;
@@ -333,6 +335,48 @@ export interface RecordCountBlock extends AnalyticsAvailability {
   undatedRecords: number;
 }
 
+/**
+ * Growth goals (Step 14) — stored StudentGoal rows counted by their RECORDED
+ * status (the Step 9 action vocabulary). CURRENT STATE: the date range and
+ * the semester filter never move these counts, and NO completion percentage
+ * is ever computed or stored — the four statuses are reported exactly as the
+ * Growth Plan surface recorded them. Zero rows renders as "unavailable" with
+ * an honest reason (the established Step 5 rule), never as a silent 0.
+ */
+export interface GrowthPlansBlock extends AnalyticsAvailability {
+  /** StudentGoal rows on file for the students in this bucket. */
+  total: number;
+  /** OPEN + IN_PROGRESS — the two statuses that still demand mentoring action. */
+  active: number;
+  completed: number;
+  cancelled: number;
+  studentsWithGoals: number;
+  studentsWithoutGoals: number;
+  /** Every status in canonical order, zeros included — client and server never disagree. */
+  byStatus: { status: string; count: number }[];
+}
+
+/**
+ * Early-warning follow-ups (Step 14) — stored EarlyWarningFollowUp rows for
+ * the in-scope students, grouped by status. COUNTS ONLY: a follow-up's
+ * narrative note is never read into this summary (the privacy note governs,
+ * and the controller never needs it for the counts). This block answers
+ * "how many follow-up records exist and in what state"; it is deliberately
+ * distinct from `warnings.pendingFollowUps`, which counts pending follow-ups
+ * on the CURRENT verified warning alerts only. CURRENT STATE — the date range
+ * does not move it.
+ */
+export interface FollowUpsBlock extends AnalyticsAvailability {
+  total: number;
+  /** OPEN + ACKNOWLEDGED + IN_PROGRESS — the unresolved statuses. */
+  active: number;
+  resolved: number;
+  dismissed: number;
+  studentsAffected: number;
+  /** Every status in canonical order, zeros included. */
+  byStatus: { status: string; count: number }[];
+}
+
 export interface AnalyticsOverview {
   students: StudentsBlock;
   faculty: FacultyBlock;
@@ -343,6 +387,8 @@ export interface AnalyticsOverview {
   counselling: CounsellingBlock;
   achievements: RecordCountBlock;
   certificates: RecordCountBlock;
+  growthPlans: GrowthPlansBlock;
+  followUps: FollowUpsBlock;
 }
 
 export interface DataAvailabilityFlags {
@@ -352,6 +398,8 @@ export interface DataAvailabilityFlags {
   counselling: boolean;
   achievements: boolean;
   certificates: boolean;
+  growthPlans: boolean;
+  followUps: boolean;
 }
 
 export interface DepartmentAnalytics extends AnalyticsOverview {
@@ -431,8 +479,9 @@ export const ANALYTICS_DATE_NOTE =
   'The date range (and the academic-year preset derived from it) filters dated ' +
   'records: counselling sessions, meetings, achievements, certificates and the ' +
   'assessment marks themselves (by their stored record timestamp). Active ' +
-  'arrears, follow-up status and mentor assignments are CURRENT STATE and are ' +
-  'not changed by the date range — use the semester filter for those.';
+  'arrears, follow-up status, growth-goal status and mentor assignments are ' +
+  'CURRENT STATE and are not changed by the date range — use the semester ' +
+  'filter for those.';
 
 export const ANALYTICS_METRIC_DEFINITIONS: readonly AnalyticsMetricDefinition[] = Object.freeze([
   {
@@ -535,6 +584,34 @@ export const ANALYTICS_METRIC_DEFINITIONS: readonly AnalyticsMetricDefinition[] 
     filterScopes: ['department', 'dateRange'],
     drills: ['achievements'],
   },
+  {
+    id: 'growth-plans',
+    label: 'Growth goals',
+    definition:
+      'Stored StudentGoal rows for the students in scope, grouped by their RECORDED status ' +
+      '(Open, In progress, Completed, Cancelled — the counts are reported exactly as recorded). ' +
+      'Active = Open + In progress. NO completion percentage is computed or stored anywhere in ' +
+      'this system, and a status of Cancelled is never silently folded into either side. This is ' +
+      'CURRENT STATE: the date range and the semester filter do not move it. Zero goals renders ' +
+      'as "unavailable" with the reason shown, never as a silent 0.',
+    unit: 'count',
+    filterScopes: ['department'],
+    drills: [],
+  },
+  {
+    id: 'follow-ups',
+    label: 'Early-warning follow-ups',
+    definition:
+      'Stored EarlyWarningFollowUp rows for the students in scope, grouped by status (Open, ' +
+      'Acknowledged, In progress, Resolved, Dismissed). Active = the three unresolved statuses. ' +
+      'COUNTS ONLY: a follow-up\u2019s narrative note is never read into this summary. This block ' +
+      'counts follow-up RECORDS on file; it is deliberately different from "pending follow-ups" ' +
+      'in the warnings block, which counts pending follow-ups on the current verified warning ' +
+      'alerts only. CURRENT STATE — the date range does not move it.',
+    unit: 'count',
+    filterScopes: ['department'],
+    drills: [],
+  },
 ]);
 
 export const DRILL_DEFINITIONS: Record<AnalyticsDrillKey, { title: string; definition: string }> =
@@ -595,6 +672,8 @@ interface RowBucket {
   meetings: any[];
   achievements: any[];
   documents: any[];
+  growthGoals: any[];
+  followUps: any[];
 }
 
 interface FilteredRows {
@@ -607,6 +686,9 @@ interface FilteredRows {
   meetings: any[];
   achievements: any[];
   documents: any[];
+  /** Current state (Step 14): never date-narrowed, like records/assignments. */
+  growthGoals: any[];
+  followUps: any[];
   undated: { counselling: number; meetings: number; achievements: number; certificates: number };
 }
 
@@ -620,6 +702,8 @@ interface PresenceCounts {
   meetingRows: number;
   achievementRows: number;
   certificateRows: number;
+  growthGoalRows: number;
+  followUpRows: number;
 }
 
 interface AggContext {
@@ -752,6 +836,11 @@ function filterRows(raw: RowBucket, filters: AnalyticsFilters): FilteredRows {
     // Academic records are CURRENT STATE: clearance declarations can live in a
     // later semester row, so the arrear rule always receives every row.
     records: raw.records,
+    // Growth goals and follow-ups are CURRENT STATE too (Step 14): their
+    // statuses are "as of now", so neither the date range nor the semester
+    // filter narrows them — same contract as assignments and arrears.
+    growthGoals: raw.growthGoals,
+    followUps: raw.followUps,
     marks,
     counselling,
     meetings,
@@ -773,6 +862,8 @@ function mergeBuckets(buckets: RowBucket[]): RowBucket {
     merged.meetings.push(...bucket.meetings);
     merged.achievements.push(...bucket.achievements);
     merged.documents.push(...bucket.documents);
+    merged.growthGoals.push(...bucket.growthGoals);
+    merged.followUps.push(...bucket.followUps);
   }
   return merged;
 }
@@ -788,6 +879,8 @@ function emptyBucket(): RowBucket {
     meetings: [],
     achievements: [],
     documents: [],
+    growthGoals: [],
+    followUps: [],
   };
 }
 
@@ -815,6 +908,8 @@ function buildPresence(raw: RowBucket): PresenceCounts {
     meetingRows: raw.meetings.length,
     achievementRows: raw.achievements.length,
     certificateRows: raw.documents.filter((doc) => isCertificateDocument(doc)).length,
+    growthGoalRows: raw.growthGoals.length,
+    followUpRows: raw.followUps.length,
   };
 }
 
@@ -1281,6 +1376,65 @@ function aggregate(
     undatedRecords: filtered.undated.certificates,
   };
 
+  /* ---- growth goals (Step 14 — recorded statuses, no invented percentage) -- */
+  const growthGoalStatuses = ['OPEN', 'IN_PROGRESS', 'COMPLETED', 'CANCELLED'] as const;
+  const growthByStatus = new Map<string, number>(growthGoalStatuses.map((s) => [s, 0]));
+  let growthActive = 0;
+  let growthCompleted = 0;
+  let growthCancelled = 0;
+  const growthStudents = new Set<string>();
+  for (const row of filtered.growthGoals) {
+    growthStudents.add(idOf(row?.student));
+    const status = growthGoalStatuses.includes(row?.status as any) ? String(row.status) : 'OPEN';
+    growthByStatus.set(status, (growthByStatus.get(status) || 0) + 1);
+    if (status === 'OPEN' || status === 'IN_PROGRESS') growthActive += 1;
+    else if (status === 'COMPLETED') growthCompleted += 1;
+    else growthCancelled += 1;
+  }
+  const growthPlansBlock: GrowthPlansBlock = {
+    available: presence.growthGoalRows > 0,
+    unavailableReason:
+      presence.growthGoalRows > 0
+        ? null
+        : 'No growth goal is stored for any student in this scope — the Growth Plan surface has not been used here yet.',
+    total: filtered.growthGoals.length,
+    active: growthActive,
+    completed: growthCompleted,
+    cancelled: growthCancelled,
+    studentsWithGoals: growthStudents.size,
+    studentsWithoutGoals: Math.max(0, totalStudents - growthStudents.size),
+    byStatus: growthGoalStatuses.map((status) => ({ status, count: growthByStatus.get(status) || 0 })),
+  };
+
+  /* ---- early-warning follow-ups (Step 14 — counts only, never the note) --- */
+  const followUpStatuses = ['OPEN', 'ACKNOWLEDGED', 'IN_PROGRESS', 'RESOLVED', 'DISMISSED'] as const;
+  const followByStatus = new Map<string, number>(followUpStatuses.map((s) => [s, 0]));
+  let followActive = 0;
+  let followResolved = 0;
+  let followDismissed = 0;
+  const followStudents = new Set<string>();
+  for (const row of filtered.followUps) {
+    followStudents.add(idOf(row?.student));
+    const status = followUpStatuses.includes(row?.status as any) ? String(row.status) : 'OPEN';
+    followByStatus.set(status, (followByStatus.get(status) || 0) + 1);
+    if (status === 'RESOLVED') followResolved += 1;
+    else if (status === 'DISMISSED') followDismissed += 1;
+    else followActive += 1;
+  }
+  const followUpsBlock: FollowUpsBlock = {
+    available: presence.followUpRows > 0,
+    unavailableReason:
+      presence.followUpRows > 0
+        ? null
+        : 'No early-warning follow-up record exists for any student in this scope.',
+    total: filtered.followUps.length,
+    active: followActive,
+    resolved: followResolved,
+    dismissed: followDismissed,
+    studentsAffected: followStudents.size,
+    byStatus: followUpStatuses.map((status) => ({ status, count: followByStatus.get(status) || 0 })),
+  };
+
   return {
     students: studentsBlock,
     faculty: facultyBlock,
@@ -1291,6 +1445,8 @@ function aggregate(
     counselling: counsellingBlock,
     achievements: achievementsBlock,
     certificates: certificatesBlock,
+    growthPlans: growthPlansBlock,
+    followUps: followUpsBlock,
   };
 }
 
@@ -1386,6 +1542,8 @@ export function buildAnalytics(input: AnalyticsInput): AnalyticsResult {
   for (const row of input.achievements || []) bucketOfRow(row, 'student')?.achievements.push(row);
   for (const row of input.documents || []) bucketOfRow(row, 'studentId')?.documents.push(row);
   for (const row of input.assignments || []) bucketOfRow(row, 'student')?.assignments.push(row);
+  for (const row of input.growthGoals || []) bucketOfRow(row, 'student')?.growthGoals.push(row);
+  for (const row of input.followUps || []) bucketOfRow(row, 'student')?.followUps.push(row);
 
   for (const faculty of input.faculty || []) {
     bucketFor(keyFor(idOf(faculty?.department))).faculty.push(faculty);
@@ -1445,6 +1603,8 @@ export function buildAnalytics(input: AnalyticsInput): AnalyticsResult {
         counselling: presence.counsellingRows + presence.meetingRows > 0,
         achievements: presence.achievementRows > 0,
         certificates: presence.certificateRows > 0,
+        growthPlans: presence.growthGoalRows > 0,
+        followUps: presence.followUpRows > 0,
       },
     };
   });

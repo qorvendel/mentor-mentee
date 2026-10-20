@@ -1535,10 +1535,18 @@ export const MentorStudentProfileView: React.FC<MentorStudentProfileViewProps> =
                       <tr key={r.requestId || r._id || r.id}>
                         <td style={{ fontWeight: 700 }}>Semester 0{r.semesterNumber}</td>
                         <td>
-                          CGPA {Number(r.currentCgpa || 0).toFixed(2)}
-                          {Number(r.currentSgpa || 0) > 0
-                            ? ` / SGPA ${Number(r.currentSgpa).toFixed(2)}`
-                            : ''}
+                          {/* Absent CGPA is not 0.00 — the mentor sees the honest
+                              "Not recorded" state the student's own view shows. */}
+                          {r.currentCgpa !== null && r.currentCgpa !== undefined && r.currentCgpa !== '' ? (
+                            <>
+                              CGPA {Number(r.currentCgpa).toFixed(2)}
+                              {Number(r.currentSgpa || 0) > 0
+                                ? ` / SGPA ${Number(r.currentSgpa).toFixed(2)}`
+                                : ''}
+                            </>
+                          ) : (
+                            <span className="value-missing">Not recorded</span>
+                          )}
                         </td>
                         <td>
                           <strong style={{ color: 'var(--color-navy-500)' }}>
@@ -1781,7 +1789,7 @@ export const MentorStudentProfileView: React.FC<MentorStudentProfileViewProps> =
                         </td>
                         <td style={{ padding: '0.6rem 0.85rem' }}>Attempt #{hist.attempt || 1}</td>
                         <td style={{ padding: '0.6rem 0.85rem' }}>
-                          <span className="badge badge-success">🟢 Cleared (Archived)</span>
+                          <span className="badge badge-success">Cleared (Archived)</span>
                         </td>
                       </tr>
                     ))}

@@ -6960,3 +6960,235 @@ A block with `available: false` renders an "unavailable / not recorded" chip car
 **Git.** Branch `temp`; after `git fetch origin` the local branch and `origin/temp` were exactly aligned (0 ahead / 0 behind), so one commit covering the previously-reviewed Steps 9–11 uncommitted work was prepared and pushed with no force and no history rewrite (details in the delivery report).
 
 **Step 12 was not started.**
+
+---
+
+## Step 12 — Placement Readiness Tracker (2026-10-19)
+
+**Goal.** Give every student a placement-PREPARATION checklist across the areas the task named (resume, technical skills, aptitude, communication, projects, mock interviews, verified certifications, career goals, academic eligibility), let students and their mentors record progress on the areas a student manages themselves, give mentors a mentee-wise overview inside their server-enforced scope, and integrate — not duplicate — the existing `Placement` lifecycle, growth plans, certificates and AI surfaces.
+
+**What was built (backend).**
+- **New model** `backend/src/models/PlacementPreparation.model.ts` — ONE document per student (`student` unique), holding only the **editable** checklist items. The 9 canonical categories are a server-owned constant (`PREPARATION_CATEGORIES`): `RESUME, TECHNICAL_SKILLS, APTITUDE, COMMUNICATION, PROJECTS, MOCK_INTERVIEWS, CAREER_GOALS` (editable) + `CERTIFICATIONS, ACADEMIC_ELIGIBILITY` (**server-derived, read-only**). Stored status vocabulary is exactly `NOT_RECORDED | IN_PROGRESS | COMPLETED` — **no percentage, ratio or score exists anywhere in the model or payload** (the task's rule: with no approved scoring model, readiness is a checklist/category status). Each item stamps `updatedBy/updatedByName/updatedAt` **server-side from the token**; note is capped at 500 chars.
+- **New module** `backend/src/modules/placement-readiness/` (service + controller + routes), mounted at `/api/placement-readiness`:
+  - `GET /student/:studentId` — every role; scope resolved by the CENTRAL `loadAccessibleStudent` (STUDENT self, FACULTY active mentee, HOD own department, ADMIN institution-wide) plus the explicit PRINCIPAL read-only branch (same pattern as Step 9). Resolves by ObjectId **or register number**. Returns the 9-category view, summary counts, transparent next actions, growth-goal counts and the honesty policy.
+  - `GET /students` — the mentee-wise overview (ADMIN/PRINCIPAL/HOD/FACULTY; STUDENT 403). Scope via `buildScopedStudentFilter`; search by name/register; pagination (default 25, cap 200); rows carry the 7 editable statuses **explicitly** (NOT_RECORDED included, so client and server can never disagree) and counts only.
+  - `PUT /student/:studentId/items/:category` — STUDENT (self only), FACULTY, HOD, ADMIN; PRINCIPAL 403 by role. Accepts ONLY `{status, note?}`; `updatedBy/updatedByName/updatedAt/percentage/score/source` in the body are **refused 400, never stored**; the two derived categories are **refused 409** ("derived by the server…"); unknown category/invalid status/note>500 → 400; audit-logged as `PLACEMENT_PREP_UPDATE` with `{student, category, from, to}`.
+- **Derived categories are computed at READ time from records the system already holds — nothing is invented:**
+  - `CERTIFICATIONS` = count of VERIFIED certificates via the SAME de-duplicated `buildUnifiedProgressRecords` merge the mentor review screen and Record Book use (Pending excluded — proven by test) + verified achievements via `isVerifiedAchievement` (the same predicate the growth timeline and Step 5 analytics use).
+  - `ACADEMIC_ELIGIBILITY` = the ONE documented official rule in this codebase — final-year scope (`placement.util.ts :: FINAL_YEAR = 4`). Year-3 → "eligibility not established" (NOT_RECORDED, explicitly not a failure); year-4 → eligible. No further requirement is invented.
+- **No notifications** are created by readiness writes (in-app checklist only; test-proven). No AI call is made — next actions are a transparent, fixed-order listing of not-completed categories with their fixed hints, labelled as "not AI recommendations" in the UI.
+
+**What was built (frontend).**
+- New shared, role-aware component `frontend/src/components/placement/PlacementReadinessView.tsx`: STUDENT sees their own checklist (self-editable); FACULTY/HOD/ADMIN see the server-scoped overview with search + pagination + drill-in (Principal has API read access, no tab — consistent with Steps 9–11 scoping). Edit controls render only when the server says `scope.canManage`; derived categories never render edit controls; after a save the server's rebuilt view replaces the state (no refetch-to-render).
+- `api.placementReadiness` namespace + 5 new exported types in `frontend/src/api/client.ts`.
+- Sidebar (`NAV_BY_ROLE`): one new key `placement-readiness` ("Placement Readiness") for **STUDENT, FACULTY, HOD, ADMIN**; dashboard early-return branches added in all four dashboards.
+- New `pr-*` CSS block appended to `frontend/src/styles/index.css` (summary tiles, category grid, overview rows, inline edit; responsive at 900px/640px). One dangerous `*/`-producing sequence (`ew-*/gp-*` inside a comment) was caught by a dedicated grep check and fixed before the build.
+
+**Verification (all on the real production entrypoint, isolated scratch stores, sequential runs).**
+- **New suite** `backend/src/tests/placement-readiness.test.ts` (`npm run test:placement-readiness`, port **5134**, scratch store `placement-readiness-verify`): **43/43 PASS** — full RBAC matrix (anonymous 401; student self-only read+write 403; mentor mentee-only; HOD own-dept 403 across departments; admin institution-wide; principal read-only + write 403); empty state = 9 categories all NOT_RECORDED with reconciling counts and a deep payload scan proving **no percentage/score field exists**; client-supplied `updatedByName/percentage/score` refused 400 with stored state proven unchanged; derived-category writes refused 409 for student/mentor/admin alike; Pending certificate proven NOT counted, Verified certificate flips the category with an exact count, verified achievement counted alongside; year-3 vs year-4 eligibility under the same documented rule; server-stamped identity (student vs mentor name); audit rows with from/to; **zero notifications**; overview scoping per role; overview counts reconcile to 7 with statuses explicit; search by name and register; pagination honesty; policy shipped on both views; one-document-per-student persistence; untouched-checklist payload honest for a student with no data.
+- **Regressions (sequential):** `test:placement` **48/48**, `test:follow-ups` **43/43**, `test:growth-plans` **36/36**, `test:mentor-dashboard` **62/62** — all exit 0.
+- **Types/build:** backend `npx tsc --noEmit` exit 0; frontend `npx tsc --noEmit` exit 0; `npm run build` exit 0.
+- **Real-browser UI verification** — `node .runtime-verify/ui-audit/run.mjs`: **381 passed / 0 failed** (Step-11 baseline 365 + the 4 roles × 4 viewports "Placement Readiness" cells = 381), zero console.error observations, live `backend/data` proven byte-for-byte untouched at teardown.
+
+**Known limitations / honest notes.**
+- The overview list reports the 7 EDITABLE categories only; the two derived categories are fetched per student in the detail view (deriving them for a whole department in one list call would cost a full archive merge per student — deliberately not done).
+- `CERTIFICATIONS` counts what is VERIFIED on record; it cannot vouch for the authenticity of any individual certificate (that is the existing verification workflow's job), and cross-store duplicates are folded by the existing shared merge, not re-blocked here.
+- The "not established" eligibility state for non-final-year students is honest, not a bug: the codebase documents no other official placement-eligibility rule, and inventing one was out of scope by instruction.
+- PRINCIPAL has full readiness API read access (tested) but no sidebar tab — consistent with the Steps 9–11 decision; consuming it requires direct API use.
+- The UI audit exercises the new surface on the scratch seed's data volumes only.
+- No existing Placement lifecycle behaviour was touched; `Placement` (final-year status) and `PlacementPreparation` (preparation checklist) coexist and answer different questions ("being placed" vs "preparing").
+
+**Git.** No commit and no push were made. Step 13 was not started.
+
+## Step 13 — Achievement & Certificate Intelligence (2026-10-19)
+
+**Goal.** Turn the scattered certificate/achievement surfaces into one honest intelligence layer: a unified, DE-DUPLICATED certificate archive with full verification detail, a per-record status HISTORY derived from the immutable audit trail, duplicate-submission detection on upload that uses real content/metadata identity (never title similarity alone), safe authenticated file access, and leaderboard integrity guarantees — without moving verification or point awards out of the state machines that already own them.
+
+**What was built (backend).**
+- **Duplicate-submission detection on upload** (`document.controller.ts :: uploadDocument`) — two honest identities, **neither of them title similarity alone**:
+  1. **CONTENT identity** — SHA-256 of the uploaded bytes **together with the same declared title**: the same physical certificate re-uploaded under its own name is refused 409 with an explanatory message. (Byte-identity with a *different* title is allowed: the established runtime contract registers one physical file under distinct certificate names — a mixed document set — and a title on its own must never block an upload. This rule was refined *because* the existing `test:runtime` suite proved the counter-contract; the first, hash-only variant was corrected rather than the suite being weakened.)
+  2. **METADATA identity** — the same `(title, category, eventDate)` **triple** for the same student, all three required. Pre-Step-13 rows carry no hash, so they are only ever compared by this rule — no legacy row can produce a false duplicate.
+  - Scoped to the DOCUMENT store; the cross-store merge keeps folding its own duplicates at read time exactly as before. Refusals create no row and store no file. `contentHash` (64-hex) is stamped on every new upload and indexed.
+- **New read-only module** `backend/src/modules/certificates/` (service + controller + routes), mounted at `/api/certificates` — **zero mutation endpoints by design**:
+  - `GET /api/certificates/student/:studentId` — the unified archive built by the SAME `buildUnifiedProgressRecords` merge the mentor review screen and Record Book use (a progress row and a document row referencing one physical file are listed ONCE). Every row carries full detail (`title/category/organization/eventName/eventDate/status/statusLabel/stateExplanation/rejectionReason/reviewer/uploadedAt/fileName/fileAvailable/historyUrl/permissions`), authenticated `fileUrlView/fileUrlDownload` links, and an honest `fileAvailable` disk check (missing file → reported unavailable, never faked). Filters: `status` (unknown value → 400), `category`, `search`; summary counts (total/verified/pending/rejected/other/fileAvailable/fileMissing) computed over the **unfiltered** archive; scope label + policy block ship with every response. Scope via central `loadAccessibleStudent` + explicit PRINCIPAL read-only branch; records are resolved by document **or** progress id.
+  - `GET /api/certificates/record/:recordId/history` — the per-record timeline **derived from `AuditLog` at read time** (upload → approve → submit → confirm appear in order with actor, from/to state, timestamp and label; unknown actor rendered honestly as "Unknown (system)"). Missing record → 404, malformed id → 400. Same scope RBAC as the archive (owner/mentor-of-record/HOD-of-department/ADMIN/PRINCIPAL; foreign students and foreign mentors 403). **No timeline field is ever stored on a record** — the archive rows are proven not to carry one.
+- **Model change:** `StudentDocument.contentHash?: string` (trim, index, no default) in `backend/src/models/StudentDocument.model.ts`.
+- **No new notifications** are emitted by any Step 13 read; verification notifications continue to come only from the existing document/progress state machines.
+
+**What was built (frontend).**
+- New shared, role-aware component `frontend/src/components/certificates/CertificateCenter.tsx`: **STUDENT** sees their own de-duplicated archive (self scope); **FACULTY/HOD/ADMIN** get a server-scoped student picker (the roster endpoint already limits a mentor to their mentees, a HOD to their department) into that student's archive. Each card shows full verification detail (state explanation, reviewer, rejection reason, honest file-availability warning when the file is missing) with authenticated View/Download links; a **History modal** fetches the audit-derived timeline on demand (`api.certificates.history`) and renders the record header + timeline + policy — it shows exactly what the audit trail recorded and states honestly when there are no entries. Read-only: no upload, no verify, no point awards anywhere in the component.
+- `api.certificates` namespace + 4 new exported types (`CertificatePermissions`, `CertificateRecordView`, `CertificateArchiveResponse`, `CertificateHistoryEntry`, `CertificateHistoryResponse`) in `frontend/src/api/client.ts`.
+- Sidebar (`NAV_BY_ROLE`): one new key `certificates` ("Certificates") for **STUDENT, FACULTY, HOD, ADMIN**; dashboard early-return branches added in all four dashboards.
+- New `cc-*` CSS block appended to `frontend/src/styles/index.css` (picker, cards, honest file notices, history modal + timeline).
+
+**Verification (all on the real production entrypoint, isolated scratch stores, sequential runs).**
+- **New suite** `backend/src/tests/certificate-intelligence.test.ts` (`npm run test:certificate-intelligence`, port **5135**, scratch store `certificate-intelligence-verify`): **30/30 PASS** — duplicate detection (identical bytes+title refused 409 with message, no row created; same metadata triple with different bytes refused 409; similar title alone NOT blocked; triple rule per-student; `contentHash` proven equal to sha256 of the uploaded bytes; uploads create zero achievements and store no point fields); archive RBAC matrix (anonymous 401, student cross-read 403, mentor assigned-only, HOD own-dept-only, ADMIN institution-wide, PRINCIPAL read-only scope label); cross-store de-duplication (one physical file = one row); status/category/search filters + unknown status 400; `fileAvailable` honesty (ghost file paths reported unavailable, real uploads available); full Pending→Approved→Submitted→Verified workflow through the real endpoints; summary reconciles (verified=1 pending=1 total=2); history derived from audit with correct order/actors/labels + record block; history RBAC matrix (8 callers, exact codes); missing record 404 / malformed id 400; **POST/PATCH on `/api/certificates` both 404** (no mutation surface); safe file access (owner 200 / other student 403); leaderboard integrity (Pending achievement = **0** points, server-side verification awards exactly **50** once, Rejected awards **0**); reading archive/history creates **zero notifications**; stable unique record ids across reads.
+- **Regressions (sequential):** `test:certificate-visibility` **22/22**, `test:document-watermark-runtime` **46/46**, `test:document-watermark` **44/44**, `test:record-book-certificates` **27/27**, `test:runtime` **38/38**, `test:leaderboard` green, `test:leaderboard-step6` green, `test:evidence-location` **33/33** — all exit 0. (`test:runtime` initially failed twice: the hash-only duplicate rule blocked its deliberate same-bytes-different-titles uploads — fixed by requiring the declared title to match for content identity, then re-run to 38/38; the suite was not touched.)
+- **Types/build:** backend `npx tsc --noEmit` exit 0; frontend `npx tsc --noEmit` exit 0; `npm run build` exit 0.
+- **Real-browser UI verification** — `node .runtime-verify/ui-audit/run.mjs`: **397 passed / 0 failed** (Step-12 baseline 381 + the 4 roles × 4 viewports "Certificates" cells = 397), 8 console.error observations (bounded, reported not gated), main `frontend/dist` proven untouched by the scratch build, live `backend/data` proven byte-for-byte untouched at teardown.
+
+**Known limitations / honest notes.**
+- Duplicate detection is scoped to the document store: cross-store duplicates (the same certificate entered once via Student Documents and once via My Progress) are NOT refused at upload — they are folded to one row at read time by the existing shared merge (proven). The progress-ledger upload path was deliberately not given its own hash rule because it already participates in that fold and its rows carry no `contentHash`.
+- Byte-identity with a *different* declared title is treated as two distinct registrations, not one duplicate: the established runtime contract registers one physical file under distinct certificate names. This trade-off is documented in the controller comment and proven by both suites.
+- History exists only for what the audit trail actually recorded; records seeded directly into the store (never uploaded/transitioned through the API) honestly show "no recorded transitions" instead of an invented upload event. Orphaned audit entries for deleted records are not exposed here — they belong to the ADMIN audit-trail surface.
+- `fileAvailable` reflects this server's disk state at request time; a record whose file is missing remains fully listed with its history — only the file links are withheld.
+- Leaderboard points are re-verified through the public leaderboard API, but the awarding engine itself was NOT modified — Step 13 proves its guarantees (pending/rejected = 0, verified = exactly once) under the new archive surfaces.
+- PRINCIPAL has full archive/history API read access (tested) but no sidebar tab — consistent with the Steps 9–12 decision.
+
+**Git.** No commit and no push were made. Step 14 was not started.
+
+## Step 14 — Department Comparison Analytics (2026-10-19)
+
+**Goal.** Let the institution compare departments on the two dimensions the task named that were genuinely missing from the existing Step 5 analytics surface — growth/goal progress and counselling/follow-up action load — by EXTENDING that surface (its metric definitions, filters, scope RBAC, availability convention and drill-down machinery), **not** by building a second dashboard and not by re-deriving numbers that already existed.
+
+**What was built (backend).**
+- Extended `backend/src/modules/analytics/analytics.service.ts` with two new **CURRENT-STATE** blocks on `AnalyticsOverview`:
+  - `growthPlans` — stored `StudentGoal` rows counted by their **recorded** status: `total`, `active` (OPEN + IN_PROGRESS), `completed`, `cancelled`, `studentsWithGoals`, `studentsWithoutGoals`, and `byStatus` over **all four** statuses in canonical order (zeros included). **No completion percentage, ratio or score is computed or stored anywhere**; an unknown status is defensively folded to OPEN, and a Cancelled goal is never folded into either side.
+  - `followUps` — stored `EarlyWarningFollowUp` rows by status: `total`, `active` (OPEN + ACKNOWLEDGED + IN_PROGRESS), `resolved`, `dismissed`, `studentsAffected`, and `byStatus` over **all five** statuses. **Counts only** — the narrative `note` is never read into the summary. Deliberately distinct from `warnings.pendingFollowUps` (which counts pending follow-ups on the current verified alerts only).
+- Both blocks are CURRENT STATE: neither the date range nor the academic-year/semester filters move them (proven — an active 2030 range drops counselling to 0 while the goal/follow-up counts hold). `ANALYTICS_DATE_NOTE` now states this explicitly.
+- Both blocks ship on the institution summary **and** on every per-department comparison row, so the department table can compare them; the existing `?departmentId=` narrowing and the per-department `dataAvailability` flags carry them. Availability follows the Step 5 rule unchanged: **0 rows → `available:false` + an honest `unavailableReason`, never a silent 0**.
+- Controller: goal rows are loaded for the caller's student scope with `select('student status category createdAt')` — the goal `note` is deliberately **not** selected, so no narrative can reach the payload — and join the same `Promise.all` as the existing sources.
+- Two metric definitions appended (9 → **11**): `growth-plans` and `follow-ups`, each stating the honesty rule in plain language ("NO completion percentage…", "narrative note is never read…", CURRENT STATE). No new endpoint and no mutation route (POST → 404).
+
+**What was built (frontend).**
+- `frontend/src/api/client.ts`: `GrowthPlansBlock` + `FollowUpsBlock` types; `growthPlans`/`followUps` added to `AnalyticsOverview` and the two flags to `AnalyticsAvailabilityFlags`.
+- The ONE shared `InstitutionAnalytics.tsx` (ADMIN / PRINCIPAL / HOD) — no new dashboard: two new KPI tiles ("Growth goals", "Follow-up records") and four new department-table columns (Achievements, Certificates, Goals, Follow-ups). Unavailable cells render "—" with the server's reason as the tooltip; the follow-up KPI hint separates "records on file" from "pending on current alerts"; the growth KPI never renders a percentage.
+
+**Verification (all on the real production entrypoint, isolated scratch stores, sequential runs).**
+- **New suite** `backend/src/tests/analytics-comparison.test.ts` (`npm run test:analytics-comparison`, port **5136**, scratch store `analytics-comparison-verify`): **26/26 PASS** — exact institution and per-department growth/follow-up counts (incl. the Cancelled bucket and the full 4-/5-status `byStatus`), a deep scan proving **no percentage/ratio/score key exists**, department reconciliation, `?departmentId=` narrowing, current-state date-range invariance (counselling drops to 0 while goals/follow-ups hold), a zero-data department reading `available:false` with an honest reason plus `dataAvailability` false, FACULTY/HOD scope bucketing, the 11 definitions with their honest wording, the date note naming growth-goal status, a full-payload privacy deep scan (goal / follow-up / counselling note markers all absent), zero notifications, and 404 on POST.
+- **Regression:** the existing `analytics.test.ts` (assertion updated 9 → 11 definitions) — **155/155 PASS**.
+- **Types/build:** backend `npx tsc --noEmit` 0; frontend `npx tsc --noEmit` 0; `npm run build` 0.
+- **Real-browser deep harness** — `node .runtime-verify/analytics/run.mjs` (fixture extended with growth goals): **81 passed / 0 failed** — incl. ten KPI tiles, the two Step 14 KPIs showing stored-record figures with no percentage rendered, the new column headers, the CSE row reconciling goals 4 / active follow-ups 1, and the empty MECH row reading "—" / "Not recorded".
+
+**Known limitations / honest notes.**
+- The two new blocks are CURRENT STATE by design: they answer "what is on file now", so a historical date range intentionally does not change them (the date note says so). The dated metrics in the same payload are unaffected and still honour the range.
+- `followUps` counts **records on file**; `warnings.pendingFollowUps` counts **pending follow-ups on the current verified alerts**. They answer different questions and are documented as such; neither substitutes for the other.
+- No per-student drill-down was added for goals/follow-ups (they are counts; no drill key exists) — the existing dated drills are unchanged.
+- Goal status is an enum, so the defensive "unknown → OPEN" fold never fires in practice; it exists so a stray value can never inflate `active`.
+- The older `AdminDepartmentComparisonData` monthly mentoring-coverage comparison (Principal overview / Admin mentoring card) is a DIFFERENT surface and was deliberately left untouched.
+
+**Git.** No commit and no push were made. (Step 15 is documented below.)
+
+## Step 15 — Counselling Action Tracker (2026-10-19)
+
+**Goal.** Make the ACTIONS that come out of a counselling discussion trackable over time — scoped, overdue-aware, reminded — WITHOUT a second action store, a second reminder engine or a second tracker, and WITHOUT ever letting the confidential narrative of a mentoring record escape into the tracker, search, notifications, dashboards, AI or exports.
+
+**Design — one store, one engine, two enforced owners.**
+- Reused `MentorActionItem` (Step 9) with `source: 'COUNSELLING_ACTION'`, adding only a `counsellingRecord` LINK. The one overdue engine (`deriveActionState`), the one reminder scheduler (`syncFollowUpNotifications`) and the one tracker list serve both sources.
+- Ownership is ENFORCED, not merely documented: `/api/counselling/actions` is the ONLY writer of `COUNSELLING_ACTION` and refuses to touch a follow-up (409); `/api/follow-ups` refuses to mint one (smuggled `source` → 400) or to edit/delete one (409).
+- The reminder noun follows the source: a counselling action raises a "**Counselling action** overdue / due …" notice, while the `FOLLOW_UP` wording is byte-for-byte unchanged (Step 9's suite still passes). Reminders stay in-app only and de-duplicated per item+recipient.
+
+**What was built (backend).**
+- `backend/src/models/MentorActionItem.model.ts`: optional `counsellingRecord` link (null for follow-ups), indexed.
+- New `backend/src/modules/counselling/counselling-action.controller.ts` exposing `GET/POST/PATCH/DELETE /api/counselling/actions`, mounted in `counselling.routes.ts` **before** the `/:studentId` catch-all.
+  - Create REQUIRES `counsellingRecordId`; the **student is derived from that record on the server** (a body `studentId` → 400), `source`/`status` are server-owned (→ 400), and the caller is re-authorised against the record's student (403 otherwise).
+  - Update/Delete lock `source`, `counsellingRecord(Id)` and `studentId/student` (→ 400) and re-authorise against the item's STORED student. Completion is an explicit, authorised transition that server-stamps `completedAt`/`completedBy` from the token; re-opening removes the stamps entirely (no null tombstone). No completion ever happens implicitly.
+  - Reads resolve the caller's scope exactly like follow-ups (STUDENT own, FACULTY mentees, HOD own department, ADMIN/PRINCIPAL institution-wide) and expose the linked record as **id + session date + categories + kind ONLY** — the fields arrived via an explicit safe projection (`RECORD_SAFE_SELECT`), so the confidential narrative cannot leak by construction. `linkedRecordMissing` is honest when the link target no longer exists.
+- `backend/src/modules/follow-ups/follow-up.service.ts`: source-aware reminder wording (the noun switches on `item.source`).
+- `backend/src/modules/follow-ups/follow-up.controller.ts`: `loadAccessibleItem` now refuses any non-`FOLLOW_UP` row with 409.
+
+**What was built (frontend) — ONE tracker for both stored sources.**
+- `frontend/src/api/client.ts`: `CounsellingAction*` types + the `api.counsellingActions` namespace.
+- `frontend/src/components/followUps/FollowUpCenter.tsx`: the shared tracker now lists BOTH sources — a source filter (All / Follow-ups / Counselling actions), a `sourceLabel` chip and the non-narrative record chip on every row, a source-aware create form (its "Counselling action" mode REQUIRES choosing the record the action is raised from, and names it honestly), a source-aware privacy note shown verbatim from the API, and **write routing** so each row's status/edit/delete call goes to the API that owns its source.
+- `frontend/src/styles/index.css`: `.ew-followup-buttons` now wraps — a real 320px overflow the enriched fixture exposed (real goal/action rows), fixed rather than hidden.
+
+**Verification (real entrypoint, isolated scratch store, port 5137).**
+- New suite `backend/src/tests/counselling-actions.test.ts` (`npm run test:counselling-actions`): **41/41 PASS** — scope RBAC (anonymous 401; STUDENT read-own / write 403; PRINCIPAL read-only; HOD/mentee 403 on another department's record), create semantics (missing / malformed / foreign record; body `source`/`status`/`studentId` all 400), the FULL source boundary in both directions, explicit completion + stamp removal, immutable identity on PATCH, the reminder engine (ONE reminder to the active mentor worded "Counselling action …", no duplication on re-sync, cleared on completion and on delete), scope reads per role, filters/pagination honesty, "reads create no notifications", audit rows carrying the record link, and honest `linkedRecordMissing`.
+- **Confidentiality is machine-proven:** a structural scan shows NONE of the 10 narrative keys exists in any payload, and a deep marker scan finds the record's narrative marker absent from the actions payload, the shared `/api/follow-ups` payload, the reminder text and the audit details.
+- **Regressions:** Step 9 `follow-ups` **43/43**, Step 10 `growth-plans` **36/36**.
+- **Types/build:** backend `tsc --noEmit` 0; frontend `tsc --noEmit` 0; `npm run build` 0.
+- **Real-browser:** the full-surface UI audit (`.runtime-verify/ui-audit/run.mjs` — the real production build driven in headless Chrome, every role × every tab × 1440/1024/390/320px) — **397 passed / 0 failed**, including the shared Follow-up Centre rendering BOTH a seeded counselling action (with its record-link chip) and a plain follow-up at every width, and the live `backend/data` verified byte-for-byte untouched.
+
+**Known limitations / honest notes.**
+- A counselling action is a TRACKED TASK, not a copy of the record. Its own `title`/`description`/`note` are mentor-authored operational text (visible in the scoped tracker and its in-app reminder, exactly like a Step 9 follow-up); the confidential record narrative is never copied, joined or exposed.
+- The reminder reuses the internal `FOLLOW_UP_DUE_SOON` / `FOLLOW_UP_OVERDUE` notification TYPES and the `relatedEntity: 'FOLLOW_UP'` sweep key so the one scheduler and its dedupe keep working unchanged; only the user-visible wording reflects the source. Renaming those internal types would have risked Step 9's tested reminder contract for no user-visible gain.
+- The AI copilot's per-student context already included `MentorActionItem` (Step 9) and `CounsellingRecord` (Step 8) for the AUTHORISED student, so counselling actions appear there as tasks; no narrative is newly exposed beyond the pre-existing, scoped behaviour and Step 15 adds no AI surface.
+- Deleting the linked counselling record does not delete its actions: the tracker keeps them and reports `linkedRecordMissing` rather than silently dropping or fabricating a record.
+
+**Git.** No commit and no push were made. (Step 16 is documented below.)
+
+## Step 16 — Notification Centre (2026-10-19)
+
+**Goal.** Give every role a real in-app **Notification Centre** — one honest inbox the caller can read, filter and mark read — without a second notification store, a second producer, a second delivery channel, or any duplicate notice for the same event and recipient, and with **no attendance alerts** of any kind.
+
+**Design — extend the existing model and producers; enforce the recipient boundary.**
+- The existing `Notification` collection stays the single store. The only added field is `dedupeKey` — a stable identity for the announced event, per recipient: `<userId>|<type>|<relatedEntity>|<relatedEntityId>` (helper `notificationDedupeKey()` in `Notification.model.ts`). One-off human notices leave it undefined (they legitimately repeat per send).
+- **Both automatic producers stamp it**, so the "no duplicate per event+recipient" rule is enforced at the write layer rather than by convention: the meeting sweep (`notification.service.ts`) and the follow-up/counselling-action reminder sweep (`follow-up.service.ts`). Their existing upsert logic is unchanged — the key only makes the identity explicit and machine-checkable.
+- Recipient authorization is structural: every read/mark query is filtered by the id from the **verified token**, so a caller can never read or clear another person's feed. A `user`/`userId` query parameter is ignored.
+- **No Attendance Alerts**: no attendance type, producer, threshold, title or message exists anywhere in the notification path (proven by a store-wide scan).
+
+**What was built (backend).**
+- `backend/src/models/Notification.model.ts`: `dedupeKey` field + index; exported `notificationDedupeKey()`.
+- `backend/src/modules/notifications/notification.controller.ts`: `getUserNotifications` extended (still returns the original `notifications` + `unreadCount` the bell dropdown depends on) with server-validated `unread` / `type` / `page` / `limit`, and three new blocks: `summary` (`total`/`unread`/`read` + per-type counts over the caller's **full** set), `filters.types` (the distinct types with server-computed human labels — an unknown type is humanised, never hidden), and `pagination` (`page`/`limit`/`total`/`pages`/`hasMore`, with an out-of-range page clamped to the last page). `unreadCount` is the full unread count, never just the page's.
+- `backend/src/modules/notifications/notification.service.ts` + `backend/src/modules/follow-ups/follow-up.service.ts`: stamp `dedupeKey` on create/update.
+- No new route and no mutation surface: the centre reads the existing `GET /api/notifications`; mark-one / mark-all use the existing self-scoped `PATCH /api/notifications/:id/read` (`:id = all`).
+
+**What was built (frontend) — one shared centre.**
+- New `frontend/src/components/notifications/NotificationCentre.tsx`: a shared, role-aware inbox (unread-only + type filters, server-summary KPIs, paginated list, mark-one / "mark all read", honest empty state, and an explicit "in-app only — no email/SMS/push" statement). It renders only server-computed numbers and reuses the audited `ew-*` / `notif-*` design-system classes.
+- `frontend/src/api/client.ts`: `NotificationCentreItem` / `NotificationCentreResponse` types + the `api.notificationCentre` namespace (list with filters, mark-read, mark-all-read).
+- Wired into every role that has a notifications surface: ADMIN (the ad-hoc "Recent System Notifications" table is **replaced** by the shared centre — same data, now filterable/paginated with read management, so there is one inbox, not two), HOD, and FACULTY (the centre is added above their existing compose/sent content). `frontend/src/styles/index.css` gained the small set of centre-specific classes (all responsive; `ew-pagination` already wraps).
+
+**Verification (real entrypoint, isolated scratch store, port 5138, sequential runs).**
+- New suite `backend/src/tests/notification-centre.test.ts` (`npm run test:notification-centre`): **19/19 PASS** — anonymous 401; each caller sees only their own rows; `?user=<other>` ignored; a cross-user mark-read is a self-scoped no-op; "mark all" clears only the caller's unread; the summary counts the full set (total/unread/read + per-type); server-labelled type list; every row carries a `typeLabel` + parseable ISO `created_at`; `unread=1` and `type=` filter correctly while the summary still describes the whole set; pagination (3,3,2) with honest `hasMore`; an out-of-range page clamps to the last page; an unknown type is an honest empty page; the follow-up sweep stamps a stable key and leaves exactly **1** reminder after four sweeps; the meeting sweep produces exactly **2** notices (one per recipient), both keyed; **no two notifications anywhere share a key**; no notification mentions attendance/absence/shortage; the honest zeroed empty state; and a counselling-action reminder reaching the mentor with **no narrative marker and no narrative key** in the payload.
+- **Regressions:** Step 9 `follow-ups` **43/43**, Step 10 `growth-plans` **36/36**, `faculty-notifications` **21/21**, Step 15 `counselling-actions` **41/41**, `runtime` **38/38**. The Step 9 "in-app only, no channel fields" whitelist test was updated to include `dedupeKey` (an in-app identity, not a delivery channel) — its intent (no email/SMS/phone/external-channel field) is unchanged.
+- **Types/build:** backend `tsc --noEmit` 0; frontend `tsc --noEmit` 0; `npm run build` 0 (the centre is its own chunk).
+- **Real-browser verification:** the full sidebar sweep (`.runtime-verify/ui-audit/run.mjs`, headless Chrome against the production build + an isolated freshly-seeded store) — **397 passed / 0 failed** — walks every tab of every role at 1440/768/390/320 px. The centre renders **non-empty** on the ADMIN / HOD / FACULTY notifications tabs at every width with no page overflow, no unreachable content and no crash, the admin's old ad-hoc "Recent System Notifications" table is gone (one inbox, not two), and the run closes with the live `backend/data` **byte-for-byte untouched**.
+
+**Known limitations / honest notes.**
+- The centre is a consumer: the automatic sweeps remain the only producers of reminders. The `dedupeKey` makes their existing de-duplication machine-checkable; no new scheduler or background job was introduced.
+- Counselling-action reminders still reuse the internal `FOLLOW_UP_*` notification TYPES (Step 15 decision), so the centre's type label reads "Follow-up due soon / overdue" for them — the message body names the counselling action. Renaming the internal types would risk the tested Step 9 contract for no data gain.
+- The centre's summary/`filters.types` deliberately describe the caller's **whole** set even when an unread/type filter is applied, so the filter chips' counts stay stable and explain what exists.
+
+**Git.** No commit and no push were made. (Step 17 is documented below.)
+
+## Step 17 — Smart Reports & Export Centre (2026-10-19)
+
+**Goal.** Give every role a real, **role-aware** export surface — the "Smart Reports & Export Centre" — that produces genuine, downloadable report files built from the *same* calculations the dashboards show, without inventing a single figure, without leaking counselling narrative, and without relying on the browser to decide what a caller may export.
+
+**Design — one server-side generator, catalogue computed from the token.**
+- Two endpoints on the existing `/api/reports` router: `GET /api/reports/exports` (the **catalogue**) and `GET /api/reports/exports/:reportId?format=xlsx|csv` (the **file bytes**). Nothing else was added to the router; the pre-existing `/departments`, `/export/csv` and `/export/mentor-mentees` routes are untouched.
+- The catalogue is filtered by the **authenticated role** and carries a server-computed scope banner and column list. The client is never asked for its scope and never names a report it may not run — the download re-checks the same role rule server-side, so a crafted request is refused (403/404), not served.
+- Row scope is enforced with the **same** `buildScopedStudentFilter()` the list endpoints use: ADMIN/PRINCIPAL institution-wide, HOD own department, FACULTY own active mentees, STUDENT own record. No scope ever comes from the query string.
+- **Same numbers as the screens.** Each report reuses the exact service the corresponding dashboard reads — so an exported figure cannot disagree with the screen it came from:
+  - `placement-readiness` → `summariseStoredItems()` (Step 12).
+  - `certificates-achievements` → `buildUnifiedProgressRecords()` + `isVerifiedAchievement()` (Step 13).
+  - `department-comparison` → `loadAnalytics()` + `buildAnalytics()` (Step 5/14) — the **same** loader the analytics controller uses.
+  - `follow-up-actions` → `deriveActionState()` (Step 9/15).
+- **No fabricated data.** A missing value is an empty cell; an empty scope yields a **valid file with its headers and zero data rows** — never a placeholder row and never a made-up zero. Entry counts in the department report are the recorded counts with the source block's own `available` semantics preserved by the analytics service.
+- **No counselling narrative.** The action register exposes only operational fields plus the linked record's **identity** (session date, categories, kind). The narrative fields (`concernReason`, `discussionObservation`, `challengeObserved`, `skillNeedingImprovement`, `actionPlan`, `correctiveAction`, `expectedImprovement`, `studentFeedback`, `mentorRemarks`) are never selected and never written.
+- **Verification-gated points.** A verified achievement exports its points; a pending or rejected one exports **0** — matching the award rule exactly.
+- Every export is `logAudit`-ed as `EXPORT_REPORT_<FORMAT>` with `entity: 'REPORT_EXPORT'`, the report id, format, row count and the caller's scope role.
+
+**What was built (backend).**
+- New `backend/src/modules/reports/export-centre.service.ts` — the report catalogue, the four builders, and the renderers. XLSX uses **ExcelJS** with the institution header block (name / accreditation / report title + scope / generated-at + row count, merged across the table), a navy/frozen header row, auto-sized columns and an auto-filter. CSV is written RFC-4180 style (every field quoted, embedded quotes doubled, `\r\n` line endings) with the header row and data rows only — CSV files deliberately carry no branding rows so any standard parser reads them.
+- New `backend/src/modules/reports/export-centre.controller.ts` — `getExportCatalogue` (401 without a token) and `downloadReportExport` (400 on a bad format, 404 on an unknown report, 403 on a report the role may not run), setting `Content-Type`, `Content-Disposition`, `Content-Length` and a non-PII `X-Export-Row-Count`.
+- `backend/src/modules/reports/report.routes.ts` — the two routes, authorised for ADMIN / PRINCIPAL / HOD / FACULTY / STUDENT (the catalogue's *content* is what narrows per role).
+- `backend/src/modules/analytics/analytics.controller.ts` — `loadAnalytics()` and its `LoadOutcome` type are now **exported** so the export reuses the exact analytics read path. No behaviour changed (Step 5/14 regression: 155/155).
+
+**What was built (frontend) — one shared centre.**
+- New `frontend/src/components/reports/ExportCentre.tsx`: a shared, role-aware export surface. It fetches the server catalogue and renders, per report, its title/description/source chip/row unit/column preview and its `xlsx`/`csv` download buttons, plus the server's scope banner and the two honesty notes (no narrative, honest empty data). It never computes a figure — it only saves the bytes the server returns, and it takes the filename from the server's own `Content-Disposition`.
+- `frontend/src/api/client.ts`: `ReportExportItem` / `ReportExportCatalogue` types + the `api.exportCentre` namespace (`catalogue()`, `download(id, format)` with an honest `ApiError` on a failed download).
+- Wired into every role that reports: ADMIN **Institutional Reports**, HOD **Department Reports**, PRINCIPAL **Institutional Reports** (read-only), and a new FACULTY **Reports & Exports** tab (`Sidebar.tsx` gained the item). The existing per-student PDF dossier / Record Book downloads are untouched — the centre adds downloads, it does not replace or re-render them.
+
+**Verification (real entrypoint, isolated scratch store, port 5139, sequential runs).**
+- New suite `backend/src/tests/report-exports.test.ts` (`npm run test:report-exports`): **19/19 PASS**. It **parses every generated file back** — a 200 or a non-empty body is not accepted as evidence:
+  - anonymous 401; ADMIN sees 4 reports with scope `Institution-wide` and non-empty columns for each; HOD/FACULTY/STUDENT scope banners are `Own department` / `Assigned mentees` / `Your own record` and their catalogues narrow to 4 / 3 / 2 reports;
+  - a role downloading a report it is not offered → **403** (FACULTY→`department-comparison`, STUDENT→`follow-up-actions`); an unknown id → **404**; `format=pdf` → **400**;
+  - the XLSX download is a real workbook (ZIP `PK\x03\x04` magic bytes, `…spreadsheetml.sheet` MIME, `.xlsx` filename), parses back with **ExcelJS**, the branding cell names the institution, the header row (row 6) equals the catalogue columns **exactly** (15 headings), and there is exactly one data row per in-scope student with `X-Export-Row-Count=4`;
+  - **the exported readiness counts equal the dashboard**: every student's completed / in-progress / not-recorded totals *and* all 7 category labels match `GET /api/placement-readiness/students` row-for-row;
+  - the CSV is `text/csv`, its header equals the catalogue columns, and a title containing a comma **and** quotes (`Smart India Hackathon Finalist, team "Nova"`) **round-trips exactly** through an RFC-4180 parser;
+  - a **verified** achievement exports its points (15) and a **pending** one exports **0** with status `Pending`; a certificate on record exports as a `Certificate` row;
+  - an HOD export contains only their own department's students (the ECE student is absent); a mentor's only their assigned mentees (the unassigned student is absent); a student's only their own register number; and **tampering parameters** (`departmentId`, `studentId`, `role` for another scope) change **nothing**;
+  - the follow-up register shows both sources, the linked **session date** and **categories** for the counselling action, and contains **0** narrative markers and **0** narrative field names;
+  - a department with no students yields a CSV of **header only** and a branded XLSX with headers and **0** data rows;
+  - every export is written to the audit trail (`REPORT_EXPORT` rows, `EXPORT_REPORT_*`).
+- **Regressions:** Step 5/14 `analytics` **155/155**, the pre-existing `export` suite **green**, Step 9 `follow-ups` **43/43**, Step 10 `growth-plans` **36/36**, Step 15 `counselling-actions` **41/41**, Step 16 `notification-centre` **19/19**, Step 12 `placement-readiness` **43/43**, Step 13 `certificate-intelligence` **30/30**, `principal` **53/53**, `runtime` **38/38**.
+- **Types/build:** backend `tsc --noEmit` 0; frontend `tsc --noEmit` 0; `npm run build` 0 (`ExportCentre` is its own chunk).
+
+**Known limitations / honest notes.**
+- The downloads are plain authenticated responses; there is no signed-URL/expiring-token layer, consistent with the rest of the app.
+- CSV files carry no branding header (they are data files); branding lives in the XLSX. The report title, scope and row count are still in the filename.
+- `department-comparison` is unfiltered (current state for the caller's scope) — it takes no analytics filter parameters, so the file is reproducible from the catalogue alone.
+- Per-student PDF dossiers and Record Book downloads remain the existing dedicated endpoints; the centre lists and links the report set rather than re-rendering those PDFs, preserving their existing branding and watermark behaviour.
+
+**Git.** No commit and no push were made.

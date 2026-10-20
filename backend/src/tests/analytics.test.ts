@@ -622,7 +622,7 @@ async function main() {
   // ---------------------------------------------------------------------------
   {
     const d = adminOverview;
-    check('9 metric definitions ship with the payload', Array.isArray(d?.definitions) && d.definitions.length === 9, `got ${d?.definitions?.length}`);
+    check('11 metric definitions ship with the payload', Array.isArray(d?.definitions) && d.definitions.length === 11, `got ${d?.definitions?.length}`);
     check('every definition carries a label and a plain-language definition',
       (d?.definitions || []).every((m: any) => typeof m?.label === 'string' && m.label.length > 0 && typeof m?.definition === 'string' && m.definition.length > 20));
     check('every definition states its unit and its drill keys', (d?.definitions || []).every((m: any) => ['count', 'percent', 'average', 'list'].includes(m?.unit) && Array.isArray(m?.drills)));

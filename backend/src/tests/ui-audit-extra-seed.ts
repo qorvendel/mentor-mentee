@@ -39,6 +39,8 @@ import {
   Department,
   Achievement,
   Notification,
+  CounsellingRecord,
+  MentorActionItem,
 } from '../models/index.js';
 
 if (!process.env.DATA_DIR || !process.env.UPLOADS_DIR) {
@@ -209,6 +211,65 @@ async function main() {
       'Please discuss it in the next session.',
     'GENERAL'
   );
+
+  // ---- Step 15: a counselling record + a counselling action raised FROM it,
+  //      plus a plain follow-up, so the ONE tracker renders BOTH stored sources
+  //      side by side (and exercises the source filter + record-link chip) at
+  //      every audited width. Both are SCHEDULED (far future) so no reminder is
+  //      armed and the seeded notification counts are unchanged. --------------
+  let record: any = await CounsellingRecord.findOne({ student: longStudent._id });
+  if (!record) {
+    record = await CounsellingRecord.create({
+      student: longStudent._id,
+      studentId: longStudent._id,
+      mentor: mentorAFaculty._id,
+      mentorId: mentorAFaculty._id,
+      date: dayOffset(-6),
+      sessionDate: dayOffset(-6),
+      categories: ['Academic Development'],
+      category: 'Academic Development',
+      discussionWith: ['student'],
+      recordKind: 'INDIVIDUAL',
+      concernReason: 'Repeated gaps in the morning theory sessions.',
+      challengeObserved: 'Repeated gaps in the morning theory sessions.',
+      correctiveAction: 'A remedial study plan with weekly checkpoints.',
+    } as any);
+  }
+  const existingAction: any = await MentorActionItem.findOne({
+    student: longStudent._id,
+    source: 'COUNSELLING_ACTION',
+  });
+  if (!existingAction) {
+    await MentorActionItem.create({
+      source: 'COUNSELLING_ACTION',
+      student: longStudent._id,
+      counsellingRecord: record._id,
+      title: 'Arrange remedial theory sessions and confirm with the subject teacher',
+      description: 'Agreed in the mentoring discussion; review progress next week.',
+      dueDate: dayOffset(30),
+      status: 'OPEN',
+      note: '',
+      createdBy: mentorA._id,
+      createdByName: mentorA.fullName || 'Mentor',
+    } as any);
+  }
+  const existingFollowUp: any = await MentorActionItem.findOne({
+    student: longStudent._id,
+    source: 'FOLLOW_UP',
+  });
+  if (!existingFollowUp) {
+    await MentorActionItem.create({
+      source: 'FOLLOW_UP',
+      student: longStudent._id,
+      title: 'Review the internal assessment marks with the mentee',
+      description: 'Check the arrear-clearing plan agreed in the last session.',
+      dueDate: dayOffset(35),
+      status: 'OPEN',
+      note: '',
+      createdBy: mentorA._id,
+      createdByName: mentorA.fullName || 'Mentor',
+    } as any);
+  }
 
   const ids = {
     longStudent: String(longStudent._id),

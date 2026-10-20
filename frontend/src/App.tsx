@@ -4,7 +4,7 @@ import { useAuth } from './context/AuthContext';
 import { LoginPage } from './pages/auth/LoginPage';
 import { ChangePasswordPage } from './pages/auth/ChangePasswordPage';
 import { Navbar } from './components/common/Navbar';
-import { Sidebar, getNavLabel } from './components/common/Sidebar';
+import { Sidebar, getNavLabel, hasNavItem } from './components/common/Sidebar';
 import { PwaInstallBanner } from './components/common/PwaInstallBanner';
 import { DashboardSkeleton } from './components/common/SkeletonLoader';
 import { NotFoundPage } from './pages/error/NotFoundPage';
@@ -77,6 +77,25 @@ export const App: React.FC = () => {
   useEffect(() => {
     if (user?.role === 'PRINCIPAL' && !currentTab.startsWith('mentoring-')) {
       setCurrentTab('mentoring-dashboard');
+    }
+  }, [user?.role, currentTab]);
+
+  // The ADMIN portal no longer exposes a mentoring menu (nor Early Warning /
+  // AI Mentor Copilot), so an admin must never be left sitting on one of those
+  // surfaces — e.g. a tab carried over from a previous session in the same
+  // browser. Any hidden tab the admin's own navigation does not offer falls
+  // back to the Admin Dashboard. This is UI-route consistency only: the
+  // backend authorisation for those endpoints is unchanged. (Institution
+  // Analytics keeps its `mentoring-analytics` key and is left untouched.)
+  useEffect(() => {
+    if (user?.role !== 'ADMIN') return;
+    const hiddenMentoringTab =
+      currentTab.startsWith('mentoring-') && !hasNavItem('ADMIN', currentTab);
+    const hiddenAdminTab =
+      (currentTab === 'early-warning' || currentTab === 'ai-copilot') &&
+      !hasNavItem('ADMIN', currentTab);
+    if (hiddenMentoringTab || hiddenAdminTab) {
+      setCurrentTab('overview');
     }
   }, [user?.role, currentTab]);
 
@@ -201,6 +220,9 @@ export const App: React.FC = () => {
 
   const MainDashboardLayout = (
     <div className="app-container" style={{ display: 'flex', flexDirection: 'column', minHeight: '100vh' }}>
+      {/* First focusable element: keyboard users can jump straight past the
+          header + sidebar navigation to the page content. */}
+      <a className="skip-link" href="#main-content">Skip to main content</a>
       <Navbar
         onToggleSidebar={() => setIsSidebarOpen(!isSidebarOpen)}
         isSidebarOpen={isSidebarOpen}
@@ -213,7 +235,7 @@ export const App: React.FC = () => {
           isOpen={isSidebarOpen}
           onClose={() => setIsSidebarOpen(false)}
         />
-        <main className="main-content">
+        <main className="main-content" id="main-content" tabIndex={-1}>
           <div className="page-body">
             <Suspense fallback={<DashboardSkeleton />}>
               {renderDashboardByRole()}
