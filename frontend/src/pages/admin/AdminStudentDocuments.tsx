@@ -255,7 +255,7 @@ export const AdminStudentDocuments: React.FC<AdminStudentDocumentsProps> = ({ st
       <div className="card" style={{ borderLeft: '4px solid var(--color-gold-500)', marginBottom: '1.25rem' }}>
         <div style={{ display: 'flex', gap: '1rem', flexWrap: 'wrap', alignItems: 'flex-start', justifyContent: 'space-between' }}>
           <div>
-            <div style={{ fontSize: '1.05rem', fontWeight: 700, color: 'var(--color-navy-800)' }}>{student.full_name}</div>
+            <div style={{ fontSize: '1.05rem', fontWeight: 700, color: 'var(--heading)' }}>{student.full_name}</div>
             <div style={{ fontSize: '0.85rem', color: 'var(--color-slate-500)', marginTop: '0.25rem' }}>
               <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.3rem', marginRight: '1rem' }}>
                 <Hash size={13} /> {student.register_number || '—'}
@@ -315,7 +315,7 @@ export const AdminStudentDocuments: React.FC<AdminStudentDocumentsProps> = ({ st
                 <iframe
                   src={previewUrl}
                   title={viewing.title || viewing.fileName || 'Document preview'}
-                  style={{ width: '100%', height: '56vh', border: 'none', borderRadius: '8px', background: '#fff' }}
+                  style={{ width: '100%', height: '56vh', border: 'none', borderRadius: '8px', background: 'var(--surface)' }}
                 />
               ) : (
                 <img
@@ -465,7 +465,7 @@ function Info({ label, value, icon }: { label: string; value: string; icon?: Rea
       <div style={{ fontSize: '0.72rem', fontWeight: 700, color: 'var(--color-slate-500)', letterSpacing: '0.4px', marginBottom: '0.2rem' }}>
         {label}
       </div>
-      <div style={{ fontSize: '0.9rem', color: 'var(--color-navy-800)', display: 'flex', alignItems: 'center', gap: '0.3rem' }}>
+      <div style={{ fontSize: '0.9rem', color: 'var(--heading)', display: 'flex', alignItems: 'center', gap: '0.3rem' }}>
         {icon}
         <span>{value}</span>
       </div>

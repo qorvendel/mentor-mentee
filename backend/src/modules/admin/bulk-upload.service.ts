@@ -11,6 +11,7 @@ import {
 import { logAudit } from '../../middleware/audit.middleware.js';
 import { toIdString } from '../../utils/access.util.js';
 import { isValidId } from '../../services/localId.js';
+import { ALL_BLOOD_GROUPS, parseBloodGroup } from '../../utils/bloodGroup.util.js';
 
 export type RowStatus = 'VALID' | 'INVALID' | 'DUPLICATE' | 'ALREADY_EXISTS';
 
@@ -43,8 +44,10 @@ export interface BulkImportResultRow {
   rowNumber: number;
   identifier: string;
   name: string;
+  department?: string;
   status: 'Imported' | 'Skipped' | 'Failed';
   reason: string;
+  rawData?: Record<string, any>;
 }
 
 export interface ImportResponse {
@@ -157,7 +160,7 @@ export const FACULTY_UNSUPPORTED_FIELDS = [
 const REFERENCE_YEARS = ['1', '2', '3', '4'];
 const REFERENCE_SECTIONS = ['A', 'B', 'C', 'D'];
 const REFERENCE_RESIDENTIAL = ['Day Scholar', 'Hosteller'];
-const REFERENCE_BLOOD_GROUPS = ['A+ve', 'A-ve', 'B+ve', 'B-ve', 'O+ve', 'O-ve', 'AB+ve', 'AB-ve'];
+export const REFERENCE_BLOOD_GROUPS = [...ALL_BLOOD_GROUPS];
 const REFERENCE_ADMISSION_MODES = ['Counselling', 'Management', 'Lateral Entry'];
 const REFERENCE_DESIGNATIONS = [
   'Assistant Professor',
@@ -328,7 +331,7 @@ export async function generateStudentTemplate(): Promise<Buffer> {
     year: '2',
     section: 'A',
     residentialStatus: 'Hosteller',
-    bloodGroup: 'A+ve',
+    bloodGroup: 'A+',
     mobile: '9000000000',
     dateOfBirth: '2006-01-01',
     emailAddress: 'sample.student@example.com',
@@ -539,6 +542,37 @@ function normalizeKey(str: string): string {
   return str.toLowerCase().replace(/[^a-z0-9]/g, '');
 }
 
+/**
+ * Case-insensitive key for matching an uploaded Excel value against a stored
+ * reference record (department code/name, batch name, id). Trims and collapses
+ * internal whitespace before case-folding. This key is used ONLY for matching;
+ * persisted values always come from the canonical record so their official
+ * capitalisation is preserved.
+ */
+function normalizeReferenceKey(value: unknown): string {
+  return String(value ?? '')
+    .trim()
+    .replace(/\s+/g, ' ')
+    .toLowerCase();
+}
+
+/**
+ * Sections are stored as the official single-letter reference (A-D). An
+ * uploaded " a " / "b" resolves to the canonical "A" / "B". Values outside the
+ * reference list are kept as entered so the existing permissive behaviour and
+ * required-field rules are unchanged.
+ */
+function normalizeSection(raw: string): string {
+  const value = String(raw ?? '')
+    .trim()
+    .replace(/\s+/g, ' ');
+  if (!value) return 'A';
+  const canonical = REFERENCE_SECTIONS.find(
+    (section) => normalizeReferenceKey(section) === normalizeReferenceKey(value)
+  );
+  return canonical || value;
+}
+
 /* -------------------------------------------------------------------------
  * 1b. Cell value parsers (shared by both validators)
  * ------------------------------------------------------------------------- */
@@ -574,19 +608,6 @@ function parseResidentialStatus(raw: string): 'DAY_SCHOLAR' | 'HOSTELLER' | null
   if (v === 'dayscholar' || v === 'day' || v === 'ds') return 'DAY_SCHOLAR';
   if (v === 'hosteller' || v === 'hostel' || v === 'hosteler' || v === 'h') return 'HOSTELLER';
   return null;
-}
-
-/** "A+ve" / "A+" / "ab-negative" → model value, or null. */
-function parseBloodGroup(raw: string): string | null {
-  const v = (raw || '')
-    .trim()
-    .toUpperCase()
-    .replace(/\s+/g, '')
-    .replace(/POS(ITIVE)?/g, '+')
-    .replace(/NEG(ATIVE)?/g, '-')
-    .replace(/VE$/, ''); // "A+ve" / "AB-ve" → "A+" / "AB-"
-  if (!v) return null;
-  return ['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-'].includes(v) ? v : null;
 }
 
 /** "Counselling" / "Management" / "Lateral Entry" → model enum, or null. */
@@ -685,17 +706,23 @@ export async function validateStudentExcel(buffer: Buffer): Promise<ValidationRe
     User.find({}).select('username email'),
   ]);
 
+  // Reference maps are keyed by a case-folded, whitespace-normalised value so
+  // "CSE", "cse", " Cse " and "Computer Science and Engineering" (in any
+  // casing) all resolve to the SAME canonical department/batch record.
   const deptMap = new Map<string, any>();
   for (const d of allDepts) {
-    deptMap.set(String(d.code || '').toUpperCase(), d);
-    deptMap.set(String(d.name || '').toLowerCase(), d);
-    deptMap.set(toIdString(d._id) || '', d);
+    for (const key of [d.code, d.name, toIdString(d._id)]) {
+      const normalized = normalizeReferenceKey(key);
+      if (normalized && !deptMap.has(normalized)) deptMap.set(normalized, d);
+    }
   }
 
   const batchMap = new Map<string, any>();
   for (const b of allBatches) {
-    batchMap.set(String(b.name || '').toLowerCase(), b);
-    batchMap.set(toIdString(b._id) || '', b);
+    for (const key of [b.name, toIdString(b._id)]) {
+      const normalized = normalizeReferenceKey(key);
+      if (normalized && !batchMap.has(normalized)) batchMap.set(normalized, b);
+    }
   }
 
   const existingRegSet = new Set<string>(
@@ -797,14 +824,14 @@ export async function validateStudentExcel(buffer: Buffer): Promise<ValidationRe
     if (!deptVal) issues.push('Department is required');
     if (!batchVal) issues.push('Academic Batch is required');
 
-    // Department match
-    const resolvedDept = deptMap.get(deptVal.toUpperCase()) || deptMap.get(deptVal.toLowerCase());
+    // Department match (case-insensitive, whitespace-normalised)
+    const resolvedDept = deptMap.get(normalizeReferenceKey(deptVal));
     if (deptVal && !resolvedDept) {
       issues.push(`Unknown department: "${deptVal}"`);
     }
 
-    // Batch match
-    const resolvedBatch = batchMap.get(batchVal.toLowerCase());
+    // Batch match (case-insensitive, whitespace-normalised)
+    const resolvedBatch = batchMap.get(normalizeReferenceKey(batchVal));
     if (batchVal && !resolvedBatch) {
       issues.push(`Unknown batch: "${batchVal}"`);
     }
@@ -944,7 +971,7 @@ export async function validateStudentExcel(buffer: Buffer): Promise<ValidationRe
               email: effectiveEmail.toLowerCase().trim(),
               mobileNumber: mobileNumber || '',
               year: effectiveYear,
-              section: secVal.trim() || 'A',
+              section: normalizeSection(secVal),
               dob: dobIso || '',
               residentialType: residentialType || 'DAY_SCHOLAR',
               bloodGroup: bloodGroup || '',
@@ -1025,9 +1052,10 @@ export async function validateFacultyExcel(buffer: Buffer): Promise<ValidationRe
 
   const deptMap = new Map<string, any>();
   for (const d of allDepts) {
-    deptMap.set(String(d.code || '').toUpperCase(), d);
-    deptMap.set(String(d.name || '').toLowerCase(), d);
-    deptMap.set(toIdString(d._id) || '', d);
+    for (const key of [d.code, d.name, toIdString(d._id)]) {
+      const normalized = normalizeReferenceKey(key);
+      if (normalized && !deptMap.has(normalized)) deptMap.set(normalized, d);
+    }
   }
 
   const existingEmpSet = new Set<string>(
@@ -1099,7 +1127,7 @@ export async function validateFacultyExcel(buffer: Buffer): Promise<ValidationRe
       issues.push(`Mobile must be a 10-digit number (got "${phoneVal}")`);
     }
 
-    const resolvedDept = deptMap.get(deptVal.toUpperCase()) || deptMap.get(deptVal.toLowerCase());
+    const resolvedDept = deptMap.get(normalizeReferenceKey(deptVal));
     if (deptVal && !resolvedDept) {
       issues.push(`Unknown department: "${deptVal}"`);
     }
@@ -1146,12 +1174,15 @@ export async function validateFacultyExcel(buffer: Buffer): Promise<ValidationRe
       status,
       reason,
       rawData: {
-        employeeId: empVal,
+        facultyName: nameVal,
         fullName: nameVal,
-        email: emailVal,
+        employeeId: empVal,
         department: deptVal,
         designation: desigVal,
+        mobile: phoneVal,
         phoneNumber: phoneVal,
+        emailAddress: emailVal,
+        email: emailVal,
         cabinLocation: cabinVal,
         username: userVal,
       },
@@ -1209,8 +1240,10 @@ export async function executeStudentImport(
         rowNumber: row.rowNumber,
         identifier: row.identifier,
         name: row.name,
+        department: row.department,
         status: row.status === 'ALREADY_EXISTS' || row.status === 'DUPLICATE' ? 'Skipped' : 'Failed',
         reason: row.reason,
+        rawData: row.rawData,
       });
       if (row.status === 'ALREADY_EXISTS' || row.status === 'DUPLICATE') {
         skippedCount++;
@@ -1245,8 +1278,10 @@ export async function executeStudentImport(
           rowNumber: row.rowNumber,
           identifier: registerNumber,
           name: fullName,
+          department: row.department,
           status: 'Skipped',
           reason: `Student ${registerNumber} already exists in database`,
+          rawData: row.rawData,
         });
         skippedCount++;
         continue;
@@ -1303,8 +1338,10 @@ export async function executeStudentImport(
         rowNumber: row.rowNumber,
         identifier: registerNumber,
         name: fullName,
+        department: row.department,
         status: 'Imported',
         reason: 'Successfully created student account and academic record book',
+        rawData: row.rawData,
       });
     } catch (err: any) {
       console.error(`Import failed for row ${row.rowNumber} (${registerNumber}):`, err);
@@ -1313,8 +1350,10 @@ export async function executeStudentImport(
         rowNumber: row.rowNumber,
         identifier: registerNumber,
         name: fullName,
+        department: row.department,
         status: 'Failed',
         reason: err?.message || 'Database write error',
+        rawData: row.rawData,
       });
     }
   }
@@ -1364,8 +1403,10 @@ export async function executeFacultyImport(
         rowNumber: row.rowNumber,
         identifier: row.identifier,
         name: row.name,
+        department: row.department,
         status: row.status === 'ALREADY_EXISTS' || row.status === 'DUPLICATE' ? 'Skipped' : 'Failed',
         reason: row.reason,
+        rawData: row.rawData,
       });
       if (row.status === 'ALREADY_EXISTS' || row.status === 'DUPLICATE') {
         skippedCount++;
@@ -1393,8 +1434,10 @@ export async function executeFacultyImport(
           rowNumber: row.rowNumber,
           identifier: employeeId,
           name: fullName,
+          department: row.department,
           status: 'Skipped',
           reason: `Faculty ${employeeId} already exists in database`,
+          rawData: row.rawData,
         });
         skippedCount++;
         continue;
@@ -1428,8 +1471,10 @@ export async function executeFacultyImport(
         rowNumber: row.rowNumber,
         identifier: employeeId,
         name: fullName,
+        department: row.department,
         status: 'Imported',
         reason: 'Successfully created faculty profile and login account',
+        rawData: row.rawData,
       });
     } catch (err: any) {
       console.error(`Import failed for row ${row.rowNumber} (${employeeId}):`, err);
@@ -1438,8 +1483,10 @@ export async function executeFacultyImport(
         rowNumber: row.rowNumber,
         identifier: employeeId,
         name: fullName,
+        department: row.department,
         status: 'Failed',
         reason: err?.message || 'Database write error',
+        rawData: row.rawData,
       });
     }
   }
@@ -1474,50 +1521,91 @@ export async function executeFacultyImport(
  * ------------------------------------------------------------------------- */
 
 export async function generateErrorReport(
-  rows: BulkImportResultRow[] | BulkPreviewRow[],
+  rows: (BulkImportResultRow | BulkPreviewRow)[],
   type: 'STUDENTS' | 'FACULTY'
 ): Promise<Buffer> {
   const workbook = new ExcelJS.Workbook();
   workbook.creator = 'KSRCE Digital Mentor System';
   workbook.created = new Date();
 
-  const sheet = workbook.addWorksheet('Import Issues & Skipped Rows', {
+  const sheet = workbook.addWorksheet('Invalid Records', {
     views: [{ showGridLines: true }],
   });
 
-  const identifierLabel = type === 'STUDENTS' ? 'Register Number' : 'Employee ID';
+  // Strict filter: ONLY records that failed validation (INVALID or Failed).
+  // Skipped (DUPLICATE, ALREADY_EXISTS, Skipped) and Imported (VALID, Imported) MUST NOT appear.
+  const invalidRows = rows.filter((r) => {
+    const s = String(r.status || '').toUpperCase();
+    return s === 'INVALID' || s === 'FAILED';
+  });
 
+  if (invalidRows.length === 0) {
+    throw new Error('No invalid records found in this upload.');
+  }
+
+  const templateColumns = type === 'STUDENTS' ? STUDENT_TEMPLATE_COLUMNS : FACULTY_TEMPLATE_COLUMNS;
+
+  // Build report columns:
+  // 1. Source Row Number
+  // 2. Original uploaded columns using exact template headers
+  // 3. Status ('Invalid')
+  // 4. Validation Error (reason)
   sheet.columns = [
     { header: 'Row Number', key: 'rowNumber', width: 14 },
-    { header: identifierLabel, key: 'identifier', width: 22 },
-    { header: 'Full Name', key: 'name', width: 26 },
-    { header: 'Status', key: 'status', width: 16 },
-    { header: 'Reason / Issue Description', key: 'reason', width: 45 },
+    ...templateColumns.map((col) => ({
+      header: col.header,
+      key: col.key,
+      width: Math.max(col.width, 16),
+    })),
+    { header: 'Status', key: 'status', width: 14 },
+    { header: 'Validation Error', key: 'reason', width: 50 },
   ];
 
   const headerRow = sheet.getRow(1);
-  headerRow.font = { bold: true, color: { argb: 'FFFFFFFF' } };
+  headerRow.font = { bold: true, color: { argb: 'FFFFFFFF' }, size: 11 };
   headerRow.fill = {
     type: 'pattern',
     pattern: 'solid',
     fgColor: { argb: 'FF991B1B' }, // Dark Red
   };
-  headerRow.height = 24;
+  headerRow.height = 26;
+  headerRow.alignment = { vertical: 'middle', horizontal: 'center', wrapText: true };
 
-  // Filter only failed/skipped/invalid/duplicate
-  const filtered = rows.filter((r) => {
-    const s = r.status.toUpperCase();
-    return s !== 'IMPORTED' && s !== 'VALID';
-  });
+  // Alignment helpers
+  const rowNumCol = sheet.getColumn('rowNumber');
+  if (rowNumCol) rowNumCol.alignment = { vertical: 'middle', horizontal: 'center' };
+  const statusCol = sheet.getColumn('status');
+  if (statusCol) statusCol.alignment = { vertical: 'middle', horizontal: 'center' };
+  const reasonCol = sheet.getColumn('reason');
+  if (reasonCol) reasonCol.alignment = { vertical: 'middle', horizontal: 'left', wrapText: true };
 
-  for (const r of filtered) {
-    sheet.addRow({
+  for (const r of invalidRows) {
+    const raw = (r as any).rawData || {};
+    const rowValues: Record<string, any> = {
       rowNumber: r.rowNumber,
-      identifier: r.identifier,
-      name: r.name,
-      status: r.status,
-      reason: r.reason,
-    });
+      status: 'Invalid',
+      reason: r.reason || 'Validation failed',
+    };
+
+    for (const col of templateColumns) {
+      let val = raw[col.key];
+      if (val === undefined || val === null || val === '') {
+        // Fallbacks for known aliases
+        if (col.key === 'studentName') val = raw.name || r.name || '';
+        else if (col.key === 'facultyName') val = raw.fullName || raw.name || r.name || '';
+        else if (col.key === 'registerNo') val = raw.regNo || r.identifier || '';
+        else if (col.key === 'employeeId') val = raw.empId || r.identifier || '';
+        else if (col.key === 'department') val = raw.dept || (r as any).department || '';
+        else if (col.key === 'mobile') val = raw.phoneNumber || raw.phone || '';
+        else if (col.key === 'emailAddress') val = raw.email || '';
+        else val = '';
+      }
+      rowValues[col.key] = val;
+    }
+
+    const addedRow = sheet.addRow(rowValues);
+    addedRow.height = 24;
+    addedRow.alignment = { vertical: 'middle' };
   }
 
   const buffer = await workbook.xlsx.writeBuffer();

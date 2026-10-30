@@ -24,23 +24,36 @@ export interface ClassInfo {
   studentCount: number;
   academicYear: string;
   subjects: SubjectOption[];
+  /**
+   * Set by the server when the study year could not be resolved from admission
+   * batch + current academic year (year 0 bucket). Renders under a
+   * "Not recorded" heading and never inside a numbered year group.
+   */
+  yearUnknown?: boolean;
 }
 
 interface ClassManagementClassCardProps {
   cls: ClassInfo;
   onViewClass: (cls: ClassInfo) => void;
   onManageMarks: (cls: ClassInfo) => void;
+  /** True when this card is in the "Not recorded" year bucket. */
+  yearUnknown?: boolean;
 }
 
 /**
  * Presentational card for a single class section shown on the HOD
  * Class Management page. "View Class" opens the roster/analytics view while
  * "Manage Marks" opens the same class in the marks-entry workflow.
+ *
+ * When the study year is unresolved (`yearUnknown`), the "Manage Marks" action
+ * is withheld — marks entry maps a year to a semester, so offering it for an
+ * unclassified cohort would be misleading.
  */
 export const ClassManagementClassCard: React.FC<ClassManagementClassCardProps> = ({
   cls,
   onViewClass,
   onManageMarks,
+  yearUnknown = false,
 }) => {
   return (
     <div
@@ -103,14 +116,16 @@ export const ClassManagementClassCard: React.FC<ClassManagementClassCardProps> =
           >
             <Eye size={14} /> View Class
           </button>
-          <button
-            type="button"
-            className="btn btn-gold btn-sm"
-            onClick={() => onManageMarks(cls)}
-            style={{ flex: 1, minWidth: '120px' }}
-          >
-            <Upload size={14} /> Manage Marks
-          </button>
+          {yearUnknown ? null : (
+            <button
+              type="button"
+              className="btn btn-gold btn-sm"
+              onClick={() => onManageMarks(cls)}
+              style={{ flex: 1, minWidth: '120px' }}
+            >
+              <Upload size={14} /> Manage Marks
+            </button>
+          )}
         </div>
       </div>
     </div>

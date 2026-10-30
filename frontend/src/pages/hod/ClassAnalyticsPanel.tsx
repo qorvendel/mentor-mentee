@@ -35,7 +35,7 @@ const StatCard: React.FC<{ label: string; value: string; sub?: string }> = ({
     >
       {label}
     </div>
-    <div style={{ fontSize: '1.5rem', fontWeight: 700, color: 'var(--color-navy-800, #0f172a)' }}>
+    <div style={{ fontSize: '1.5rem', fontWeight: 700, color: 'var(--heading)' }}>
       {value}
     </div>
     {sub ? (

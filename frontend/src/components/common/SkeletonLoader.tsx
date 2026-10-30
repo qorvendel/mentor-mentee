@@ -8,7 +8,7 @@ export const DashboardSkeleton: React.FC = () => {
   return (
     <div style={{ padding: '0.5rem 0', animation: 'fadeIn 0.2s ease-out' }}>
       {/* Welcome Banner */}
-      <Skeleton height="140px" borderRadius="16px" style={{ marginBottom: '1.5rem', backgroundColor: '#E2E8F0' }} />
+      <Skeleton height="140px" borderRadius="16px" style={{ marginBottom: '1.5rem', backgroundColor: 'var(--surface-sunken)' }} />
 
       {/* KPI Stats Grid */}
       <div
@@ -27,11 +27,11 @@ export const DashboardSkeleton: React.FC = () => {
 
       {/* Tables / Activity Section */}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: '1.5rem' }}>
-        <div style={{ backgroundColor: '#ffffff', borderRadius: '14px', padding: '1.5rem', border: '1px solid #E2E8F0' }}>
+        <div style={{ backgroundColor: 'var(--surface)', borderRadius: '14px', padding: '1.5rem', border: '1px solid var(--border-color)' }}>
           <Skeleton height="24px" width="45%" style={{ marginBottom: '1rem' }} />
           <Skeleton variant="table" rows={4} />
         </div>
-        <div style={{ backgroundColor: '#ffffff', borderRadius: '14px', padding: '1.5rem', border: '1px solid #E2E8F0' }}>
+        <div style={{ backgroundColor: 'var(--surface)', borderRadius: '14px', padding: '1.5rem', border: '1px solid var(--border-color)' }}>
           <Skeleton height="24px" width="45%" style={{ marginBottom: '1rem' }} />
           <Skeleton variant="table" rows={4} />
         </div>
@@ -56,7 +56,7 @@ export const StudentsSkeleton: React.FC = () => {
       </div>
 
       {/* Table Container */}
-      <div style={{ backgroundColor: '#ffffff', borderRadius: '14px', border: '1px solid #E2E8F0', padding: '1rem', overflow: 'hidden' }}>
+      <div style={{ backgroundColor: 'var(--surface)', borderRadius: '14px', border: '1px solid var(--border-color)', padding: '1rem', overflow: 'hidden' }}>
         <Skeleton variant="table" rows={8} />
       </div>
     </div>
@@ -85,10 +85,10 @@ export const FacultySkeleton: React.FC = () => {
           <div
             key={i}
             style={{
-              backgroundColor: '#ffffff',
+              backgroundColor: 'var(--surface)',
               borderRadius: '14px',
               padding: '1.5rem',
-              border: '1px solid #E2E8F0',
+              border: '1px solid var(--border-color)',
             }}
           >
             <div style={{ display: 'flex', gap: '1rem', alignItems: 'center', marginBottom: '1rem' }}>
@@ -117,10 +117,10 @@ export const StudentProfileSkeleton: React.FC = () => {
       {/* Profile Header Dossier Card */}
       <div
         style={{
-          backgroundColor: '#ffffff',
+          backgroundColor: 'var(--surface)',
           borderRadius: '16px',
           padding: '1.75rem',
-          border: '1px solid #E2E8F0',
+          border: '1px solid var(--border-color)',
           marginBottom: '1.5rem',
           display: 'flex',
           gap: '1.5rem',
@@ -148,13 +148,13 @@ export const StudentProfileSkeleton: React.FC = () => {
 
       {/* Detail Content Grid */}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '1.25rem' }}>
-        <div style={{ backgroundColor: '#ffffff', borderRadius: '14px', padding: '1.5rem', border: '1px solid #E2E8F0' }}>
+        <div style={{ backgroundColor: 'var(--surface)', borderRadius: '14px', padding: '1.5rem', border: '1px solid var(--border-color)' }}>
           <Skeleton height="20px" width="50%" style={{ marginBottom: '1rem' }} />
           <Skeleton height="14px" width="90%" style={{ marginBottom: '8px' }} />
           <Skeleton height="14px" width="75%" style={{ marginBottom: '8px' }} />
           <Skeleton height="14px" width="85%" />
         </div>
-        <div style={{ backgroundColor: '#ffffff', borderRadius: '14px', padding: '1.5rem', border: '1px solid #E2E8F0' }}>
+        <div style={{ backgroundColor: 'var(--surface)', borderRadius: '14px', padding: '1.5rem', border: '1px solid var(--border-color)' }}>
           <Skeleton height="20px" width="50%" style={{ marginBottom: '1rem' }} />
           <Skeleton height="14px" width="80%" style={{ marginBottom: '8px' }} />
           <Skeleton height="14px" width="70%" style={{ marginBottom: '8px' }} />
@@ -181,10 +181,10 @@ export const CounsellingSkeleton: React.FC = () => {
           <div
             key={i}
             style={{
-              backgroundColor: '#ffffff',
+              backgroundColor: 'var(--surface)',
               borderRadius: '14px',
               padding: '1.25rem',
-              border: '1px solid #E2E8F0',
+              border: '1px solid var(--border-color)',
             }}
           >
             <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '0.75rem' }}>
@@ -211,7 +211,7 @@ export const AcademicSkeleton: React.FC = () => {
         <Skeleton height="36px" width="140px" borderRadius="8px" />
       </div>
 
-      <div style={{ backgroundColor: '#ffffff', borderRadius: '14px', border: '1px solid #E2E8F0', padding: '1rem' }}>
+      <div style={{ backgroundColor: 'var(--surface)', borderRadius: '14px', border: '1px solid var(--border-color)', padding: '1rem' }}>
         <Skeleton variant="table" rows={8} />
       </div>
     </div>
@@ -240,10 +240,10 @@ export const DocumentsSkeleton: React.FC = () => {
           <div
             key={i}
             style={{
-              backgroundColor: '#ffffff',
+              backgroundColor: 'var(--surface)',
               borderRadius: '14px',
               padding: '1.25rem',
-              border: '1px solid #E2E8F0',
+              border: '1px solid var(--border-color)',
             }}
           >
             <Skeleton height="120px" borderRadius="8px" style={{ marginBottom: '0.75rem' }} />
@@ -272,7 +272,7 @@ export const ReportsSkeleton: React.FC = () => {
         <Skeleton height="220px" borderRadius="14px" />
       </div>
 
-      <div style={{ backgroundColor: '#ffffff', borderRadius: '14px', border: '1px solid #E2E8F0', padding: '1rem' }}>
+      <div style={{ backgroundColor: 'var(--surface)', borderRadius: '14px', border: '1px solid var(--border-color)', padding: '1rem' }}>
         <Skeleton variant="table" rows={5} />
       </div>
     </div>

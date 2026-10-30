@@ -102,14 +102,23 @@ A centralized, enterprise-grade Digital Mentor–Mentee Management and Academic 
    npm install
    ```
 
-4. **Running Locally**:
-   - In root directory:
-     ```bash
+4. **Running Locally (live development with HMR)**:
+   - From the repository root:
+     ```powershell
      npm run dev
      ```
-   - Or run separately:
-     - Backend: `cd backend && npm run dev` (Port 5050)
-     - Frontend: `cd frontend && npm run dev` (Port 3000)
+   - Or run them in two terminals:
+     - Backend: `npm run dev:backend` (API on http://localhost:5050)
+     - Frontend: `npm run dev:frontend` (Vite dev server on http://localhost:3000)
+   - Open **http://localhost:3000** in the browser. Saved
+     React/TypeScript/CSS changes update in place through Vite HMR — do **not**
+     run `npm run build` for each change.
+   - `npm run build` is only for producing the production bundle in
+     `frontend/dist`. It does not update a running browser, and opening
+     `dist/index.html`, `vite preview` (port 4173), the backend port 5050, or a
+     deployed Render URL will not show live edits.
+   - Full instructions, the service-worker cache cleanup, and API-routing
+     checks are in [`docs/DEVELOPMENT_WORKFLOW.md`](docs/DEVELOPMENT_WORKFLOW.md).
 
 ---
 

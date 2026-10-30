@@ -160,7 +160,7 @@ export const ChangePasswordPage: React.FC = () => {
                 alignItems: 'center',
                 gap: '0.4rem',
                 fontSize: '0.78rem',
-                color: '#64748B',
+                color: 'var(--text-tertiary)',
                 marginTop: '-0.35rem',
                 marginBottom: '1rem',
               }}

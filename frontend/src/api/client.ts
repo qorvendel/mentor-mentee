@@ -147,8 +147,18 @@ export interface AdminDepartmentRow {
   hodNames: string[];
   hodCount: number;
   students: number;
+  totalStudents?: number;
   faculty: number;
   mentors: number;
+  /** Distinct mentors holding at least one ACTIVE assignment in this department. */
+  assignedMentors?: number;
+  /** Share of the college's distinct assigned mentors (0-100, one decimal). */
+  mentorPercentage?: number;
+  /** College-wide distinct assigned mentors — the percentage denominator. */
+  collegeAssignedMentors?: number;
+  /** Students per assigned mentor, e.g. "20:1"; null when there are none. */
+  studentMentorRatio?: string | null;
+  mentorStudentRatio?: string | null;
   mentoredThisMonth: number;
   mentoringCoverage: number;
   pendingStudents: number;
@@ -160,6 +170,8 @@ export interface AdminDepartmentRow {
 export interface AdminDepartmentOverviewData {
   month: string;
   totalDepartments: number;
+  /** College-wide distinct assigned mentors — shared denominator for every share. */
+  totalAssignedMentors?: number;
   departments: AdminDepartmentRow[];
   definitions: AdminMetricDefinitions;
 }
@@ -170,6 +182,13 @@ export interface AdminDepartmentComparisonRow {
   departmentName: string;
   departmentCode: string;
   students: number;
+  totalStudents?: number;
+  faculty?: number;
+  mentors?: number;
+  assignedMentors?: number;
+  mentorPercentage?: number;
+  studentMentorRatio?: string | null;
+  mentorStudentRatio?: string | null;
   mentored: number;
   pending: number;
   coveragePercent: number;
@@ -179,6 +198,7 @@ export interface AdminDepartmentComparisonRow {
 export interface AdminDepartmentComparisonData {
   month: string;
   highestCoveragePercent: number;
+  totalAssignedMentors?: number;
   departments: AdminDepartmentComparisonRow[];
   definitions: AdminMetricDefinitions;
 }
@@ -190,6 +210,11 @@ export interface AdminDepartmentDetailData {
     totalStudents: number;
     totalFaculty: number;
     totalMentors: number;
+    assignedMentors?: number;
+    mentorPercentage?: number;
+    collegeAssignedMentors?: number;
+    studentMentorRatio?: string | null;
+    mentorStudentRatio?: string | null;
     mentoredThisMonth: number;
     pendingStudents: number;
     overallMentoringCoverage: number;
@@ -319,6 +344,15 @@ export interface HodDashboardData {
     totalStudents: number;
     totalFaculty: number;
     totalMentors: number;
+    /** Distinct faculty holding at least one ACTIVE assignment in this department. */
+    assignedMentors?: number;
+    /** Share of the college's distinct assigned mentors (0-100, one decimal). */
+    mentorPercentage?: number;
+    /** College-wide distinct assigned mentors — the percentage denominator. */
+    collegeAssignedMentors?: number;
+    /** Students per assigned mentor, e.g. "20:1"; null when there are none. */
+    studentMentorRatio?: string | null;
+    mentorStudentRatio?: string | null;
     /** Distinct students holding at least one active mentor assignment. */
     assignedMentees: number;
     mentoredThisMonth: number;
@@ -327,6 +361,11 @@ export interface HodDashboardData {
     totalMentoringSessions: number;
     lastMentoringActivity: string | null;
   };
+  assignedMentors?: number;
+  mentorPercentage?: number;
+  collegeAssignedMentors?: number;
+  studentMentorRatio?: string | null;
+  mentorStudentRatio?: string | null;
   coverage: { total: number; mentored: number; pending: number; percentage: number };
   /** Monthly PIE series: Mentored vs Pending for the reporting month. */
   pie: { month: string; mentored: number; pending: number; total: number };
@@ -733,6 +772,22 @@ export function removeAuthToken() {
   localStorage.removeItem('ksrce_token');
 }
 
+/**
+ * Broadcast when the server rejects a previously valid session (HTTP 401).
+ *
+ * Removing the token alone left `AuthContext` still holding a user object, so
+ * an expired session kept rendering authenticated screens while every request
+ * failed. AuthProvider listens for this event and performs a full logout.
+ */
+export const AUTH_UNAUTHORIZED_EVENT = 'ksrce:auth-unauthorized';
+
+function handleUnauthorized() {
+  removeAuthToken();
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new Event(AUTH_UNAUTHORIZED_EVENT));
+  }
+}
+
 /** Pull a filename out of a Content-Disposition header. */
 function extractFilename(disposition: string | null): string | null {
   if (!disposition || !disposition.includes('filename=')) return null;
@@ -770,6 +825,9 @@ export interface EvidenceLocationInput {
   longitude: number | null;
   accuracy: number | null;
   capturedAt: string | null;
+  /** Human-readable name resolved server-side or typed/edited by the mentor. */
+  placeName?: string | null;
+  placeNameStatus?: string;
 }
 
 /**
@@ -790,12 +848,45 @@ function appendEvidenceToForm(form: FormData, photos: EvidencePhotoInput[]): voi
   form.append('evidenceCaptureTimes', JSON.stringify(captureTimes));
 }
 
+// Simple in-memory cache for safe GET requests (per user/session scope)
+const getCache = new Map<string, { data: any; expires: number }>();
+let currentUserKey = '';
+
+export function setApiUserKey(key: string) {
+  if (key !== currentUserKey) {
+    getCache.clear();
+    currentUserKey = key || '';
+  }
+}
+
+export function invalidateApiCache(pattern?: string) {
+  if (!pattern) {
+    getCache.clear();
+    return;
+  }
+  for (const k of getCache.keys()) {
+    if (k.includes(pattern)) getCache.delete(k);
+  }
+}
+
 async function request<T = any>(
   endpoint: string,
-  options: RequestInit = {}
+  options: RequestInit = {},
+  timeoutMs = 30000
 ): Promise<ApiResponse<T>> {
   const token = getAuthToken();
   const isFormData = options.body instanceof FormData;
+  const method = (options.method || 'GET').toUpperCase();
+  const userKey = currentUserKey ? `|${currentUserKey}` : '';
+  const cacheKey = `${method}:${endpoint}${userKey}`;
+
+  // Cache only safe GET requests with no custom cache-busting in headers
+  if (method === 'GET') {
+    const cached = getCache.get(cacheKey);
+    if (cached && cached.expires > Date.now()) {
+      return cached.data as ApiResponse<T>;
+    }
+  }
 
   const headers: Record<string, string> = {
     ...(isFormData ? {} : { 'Content-Type': 'application/json' }),
@@ -806,27 +897,50 @@ async function request<T = any>(
     headers['Authorization'] = `Bearer ${token}`;
   }
 
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
+  const signal = options.signal || controller.signal;
+
   let response: Response;
   try {
     response = await fetch(`${API_BASE}${endpoint}`, {
       ...options,
       headers,
+      signal,
     });
   } catch (netErr: any) {
+    clearTimeout(timeoutId);
+    if (netErr?.name === 'AbortError') {
+      throw new ApiError(0, 'Request timed out. Please try again.', endpoint);
+    }
     // Only log technical network details in development console
     if (import.meta.env.DEV) {
       console.warn('[KSRCE API Client] Network connection error:', netErr);
     }
     throw new ApiError(0, netErr?.message || 'Failed to connect to backend server', endpoint);
   }
+  clearTimeout(timeoutId);
 
   const data = await response.json().catch(() => ({}));
 
   if (!response.ok) {
-    if (response.status === 401) {
-      removeAuthToken();
+    if (response.status === 401 && token) {
+      handleUnauthorized();
+      setApiUserKey('');
+      getCache.clear();
+    }
+    // Invalidate cache on mutations that might affect this resource
+    if (method !== 'GET') {
+      invalidateApiCache();
     }
     throw new ApiError(response.status, data?.message, endpoint, data?.errors, data?.data);
+  }
+
+  // Cache successful GET responses for 30 seconds (short TTL to avoid stale privileged data)
+  if (method === 'GET') {
+    getCache.set(cacheKey, { data, expires: Date.now() + 30000 });
+  } else {
+    invalidateApiCache();
   }
 
   return data as ApiResponse<T>;
@@ -926,7 +1040,7 @@ async function bulkDownloadDocuments(
   });
 
   if (!res.ok) {
-    if (res.status === 401) removeAuthToken();
+    if (res.status === 401 && token) handleUnauthorized();
     const body = await res.json().catch(() => null);
     throw new ApiError(res.status, body?.message || 'Bulk download failed.', endpoint);
   }
@@ -2819,8 +2933,10 @@ export interface BulkImportResultRow {
   rowNumber: number;
   identifier: string;
   name: string;
+  department?: string;
   status: 'Imported' | 'Skipped' | 'Failed';
   reason: string;
+  rawData?: Record<string, any>;
 }
 
 export interface BulkImportResponse {
@@ -3000,6 +3116,16 @@ export const api = {
         method: 'POST',
         body: JSON.stringify(passwords),
       }),
+    updateProfile: (profileData: any) =>
+      request<any>('/auth/profile', {
+        method: 'PUT',
+        body: JSON.stringify(profileData),
+      }),
+    updatePreferences: (preferences: any) =>
+      request<any>('/auth/preferences', {
+        method: 'PUT',
+        body: JSON.stringify(preferences),
+      }),
   },
 
   /**
@@ -3134,7 +3260,7 @@ export const api = {
     },
     reviewEditRequest: (id: string, data: { status: 'APPROVED' | 'REJECTED'; reviewNotes?: string; action?: 'APPROVE' | 'REJECT'; adminComments?: string }) =>
       request(`/admin/identity-edit-requests/${id}/review`, {
-        method: 'PATCH',
+        method: 'PUT',
         body: JSON.stringify({
           action: data.action || (data.status === 'APPROVED' ? 'APPROVE' : 'REJECT'),
           adminComments: data.adminComments || data.reviewNotes || '',
@@ -3363,6 +3489,36 @@ export const api = {
     update: (id: string, data: any) =>
       request(`/counselling/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
 
+    /**
+     * Resolve a browser latitude/longitude to a human-readable place name.
+     *
+     * The provider call happens on the server so no key/User-Agent is exposed in
+     * the browser. A failure is returned as an honest status with a null
+     * `placeName`; the UI then offers manual entry instead of inventing a name.
+     */
+    reverseGeocode: (latitude: number, longitude: number) =>
+      request<{
+        status: string;
+        placeName: string | null;
+        details?: {
+          locality?: string;
+          city?: string;
+          district?: string;
+          state?: string;
+          country?: string;
+        } | null;
+      }>('/counselling/geocode', {
+        method: 'POST',
+        body: JSON.stringify({ latitude, longitude }),
+      }),
+
+    /** Correct or clear the saved place name of one evidence photo. */
+    updateEvidencePlaceName: (evidenceId: string, placeName: string | null) =>
+      request(`/counselling/evidence/${encodeURIComponent(evidenceId)}/location`, {
+        method: 'PATCH',
+        body: JSON.stringify({ placeName }),
+      }),
+
 /**
  * Save a mentoring record WITH evidence photos.
  *
@@ -3440,7 +3596,7 @@ export const api = {
         headers: token ? { Authorization: `Bearer ${token}` } : {},
       });
       if (!res.ok) {
-        if (res.status === 401) removeAuthToken();
+        if (res.status === 401 && token) handleUnauthorized();
         const body = await res.json().catch(() => null);
         throw new ApiError(
           res.status,
@@ -3458,7 +3614,7 @@ export const api = {
         headers: token ? { Authorization: `Bearer ${token}` } : {},
       });
       if (!res.ok) {
-        if (res.status === 401) removeAuthToken();
+        if (res.status === 401 && token) handleUnauthorized();
         const body = await res.json().catch(() => null);
         throw new ApiError(
           res.status,
@@ -3574,7 +3730,7 @@ export const api = {
         headers: token ? { Authorization: `Bearer ${token}` } : {},
       });
       if (!res.ok) {
-        if (res.status === 401) removeAuthToken();
+        if (res.status === 401 && token) handleUnauthorized();
         const body = await res.json().catch(() => null);
         throw new ApiError(res.status, body?.message || 'You are not authorised to view this document.', `/documents/${documentId}/file`);
       }
@@ -3592,7 +3748,7 @@ export const api = {
         headers: token ? { Authorization: `Bearer ${token}` } : {},
       });
       if (!res.ok) {
-        if (res.status === 401) removeAuthToken();
+        if (res.status === 401 && token) handleUnauthorized();
         const body = await res.json().catch(() => null);
         throw new ApiError(res.status, body?.message || 'Download failed.', `/documents/${documentId}/download`);
       }
@@ -4582,7 +4738,10 @@ return { success: true, filename: fileName };
         body: JSON.stringify({ rows }),
       });
     },
-    downloadErrorReport: async (results: BulkImportResultRow[], type: 'STUDENTS' | 'FACULTY') => {
+    downloadErrorReport: async (
+      records: (BulkImportResultRow | BulkPreviewRow)[],
+      type: 'STUDENTS' | 'FACULTY'
+    ) => {
       const token = getAuthToken();
       const res = await fetch(`${API_BASE}/admin/bulk-upload/error-report`, {
         method: 'POST',
@@ -4590,14 +4749,23 @@ return { success: true, filename: fileName };
           'Content-Type': 'application/json',
           ...(token ? { Authorization: `Bearer ${token}` } : {}),
         },
-        body: JSON.stringify({ results, type }),
+        body: JSON.stringify({ results: records, rows: records, type }),
       });
-      if (!res.ok) throw new Error('Failed to download error report.');
+      if (!res.ok) {
+        let msg = 'Failed to download invalid records report.';
+        try {
+          const errData = await res.json();
+          if (errData?.message) msg = errData.message;
+        } catch {
+          // ignore
+        }
+        throw new Error(msg);
+      }
       const blob = await res.blob();
       const url = window.URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = `${type.toLowerCase()}_bulk_import_report.xlsx`;
+      a.download = `KSRCE_Bulk_Upload_${type}_Invalid_Records_Report.xlsx`;
       document.body.appendChild(a);
       a.click();
       window.URL.revokeObjectURL(url);

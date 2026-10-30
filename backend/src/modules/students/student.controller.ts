@@ -34,6 +34,7 @@ import { syncStudentDetailsPdf } from '../documents/student-details-pdf.service.
 import { isValidId, toLocalId, type LocalId } from '../../services/localId.js';
 import { buildEvidenceViews, normaliseEvidenceRefs } from '../counselling/evidence.service.js';
 import { calculateProfileCompletion } from '../../utils/profile-completion.util.js';
+import { parseBloodGroup } from '../../utils/bloodGroup.util.js';
 
 /**
  * SINGLE SOURCE OF TRUTH for a student's institutional email.
@@ -970,7 +971,10 @@ export async function submitStudentProfile(req: AuthRequest, res: Response) {
       student.email = emailResult.value as string;
     }
     student.dob = dob || student.dob;
-    student.bloodGroup = bloodGroup || student.bloodGroup;
+    if (bloodGroup !== undefined) {
+      const parsed = parseBloodGroup(bloodGroup);
+      student.bloodGroup = parsed || (typeof bloodGroup === 'string' ? bloodGroup.trim() : student.bloodGroup);
+    }
     student.residentialType = residentialType || student.residentialType;
     student.address = address || student.address;
     if (yearResult.value !== undefined) {
@@ -1279,7 +1283,10 @@ export async function updateStudent(req: AuthRequest, res: Response) {
 
     // ---- ALL VALID: apply ---------------------------------------------------
     if (dob) student.dob = dob;
-    if (bloodGroup) student.bloodGroup = bloodGroup;
+    if (bloodGroup !== undefined) {
+      const parsed = parseBloodGroup(bloodGroup);
+      student.bloodGroup = parsed || (typeof bloodGroup === 'string' ? bloodGroup.trim() : student.bloodGroup);
+    }
     if (residentialType) student.residentialType = residentialType;
     if (mobileNumber !== undefined) {
       student.mobileNumber = mobileResult.value as string;

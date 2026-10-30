@@ -675,7 +675,7 @@ export const BulkAssignMentees: React.FC<BulkAssignMenteesProps> = ({
               </div>
               <div style={{ display: 'flex', gap: '0.75rem', flexWrap: 'wrap', alignItems: 'center' }}>
                 {assignableCount === 0 && (
-                  <span style={{ fontSize: 'var(--text-sm)', color: 'var(--danger-600)', fontWeight: 600 }}>
+                  <span style={{ fontSize: 'var(--text-sm)', color: 'var(--tone-danger-fg)', fontWeight: 600 }}>
                     No assignable rows — fix the file and re-upload.
                   </span>
                 )}
@@ -698,9 +698,9 @@ export const BulkAssignMentees: React.FC<BulkAssignMenteesProps> = ({
           <div>
             <div className={`bu-result-banner ${execResult.summary.failed > 0 || execResult.summary.skipped > 0 ? 'partial' : ''}`} role="status">
               {execResult.summary.failed > 0 || execResult.summary.skipped > 0 ? (
-                <AlertTriangle size={26} aria-hidden="true" style={{ color: 'var(--warning-600)' }} />
+                <AlertTriangle size={26} aria-hidden="true" style={{ color: 'var(--tone-warning-fg)' }} />
               ) : (
-                <CheckCircle2 size={26} aria-hidden="true" style={{ color: 'var(--success-600)' }} />
+                <CheckCircle2 size={26} aria-hidden="true" style={{ color: 'var(--tone-success-fg)' }} />
               )}
               <div>
                 <h2 className="bu-result-title">

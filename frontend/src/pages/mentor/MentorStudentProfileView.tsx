@@ -354,17 +354,26 @@ export const MentorStudentProfileView: React.FC<MentorStudentProfileViewProps> =
   };
 
   // Request Update Handler
-  const handleRequestUpdateSubmit = (e: React.FormEvent) => {
+  const handleRequestUpdateSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!student) return;
     setSubmittingRequest(true);
-    setTimeout(() => {
-      setSubmittingRequest(false);
-      setShowRequestUpdateModal(false);
+    try {
+      const studentName = student.name || 'Student';
+      const regNo = student.register_number || student.roll_number || student.id || studentId;
+      const title = `Profile Update Request: ${studentName} (${regNo})`;
+      const message = `Mentor requested update for section "${requestUpdateForm.field}".\nDetails: ${requestUpdateForm.details || 'Not specified'}\nReason: ${requestUpdateForm.reason || 'Not specified'}`;
+      await api.notifications.sendFaculty({ title, message });
       toast.success(
         `Profile update request for "${requestUpdateForm.field}" submitted to Academic Administrator.`
       );
+      setShowRequestUpdateModal(false);
       setRequestUpdateForm({ field: 'Personal Information', details: '', reason: '' });
-    }, 400);
+    } catch (err: any) {
+      toast.error('Failed to submit profile update request: ' + (err?.message || 'Network error'));
+    } finally {
+      setSubmittingRequest(false);
+    }
   };
 
   // Saturday Meeting Submission
@@ -711,7 +720,7 @@ export const MentorStudentProfileView: React.FC<MentorStudentProfileViewProps> =
       <div
         className="card mentor-header-card"
         style={{
-          backgroundColor: '#ffffff',
+          backgroundColor: 'var(--surface)',
           borderRadius: 'var(--radius-lg)',
           padding: 'var(--space-5) var(--space-6)',
           marginBottom: 'var(--space-5)',
@@ -752,7 +761,7 @@ export const MentorStudentProfileView: React.FC<MentorStudentProfileViewProps> =
               style={{
                 fontSize: 'var(--text-2xl)',
                 fontWeight: 700,
-                color: 'var(--primary-800)',
+                color: 'var(--heading)',
                 margin: '0 0 var(--space-1) 0',
                 letterSpacing: '-0.01em',
                 overflowWrap: 'anywhere',
@@ -793,7 +802,7 @@ export const MentorStudentProfileView: React.FC<MentorStudentProfileViewProps> =
               </div>
               <div style={{ display: 'flex', gap: '0.3rem' }}>
                 <dt style={{ color: 'var(--slate-500)' }}>Mentor</dt>
-                <dd style={{ margin: 0, fontWeight: 700, color: 'var(--primary-800)' }}>
+                <dd style={{ margin: 0, fontWeight: 700, color: 'var(--heading)' }}>
                   {student.currentMentor?.mentor_name || 'Not Assigned'}
                 </dd>
               </div>
@@ -826,7 +835,7 @@ export const MentorStudentProfileView: React.FC<MentorStudentProfileViewProps> =
               <div style={{ fontSize: 'var(--text-xs)', fontWeight: 700, color: 'var(--slate-500)', textTransform: 'uppercase', letterSpacing: '0.4px' }}>
                 CGPA
               </div>
-              <div style={{ fontSize: 'var(--text-xl)', fontWeight: 800, color: 'var(--primary-800)' }}>
+              <div style={{ fontSize: 'var(--text-xl)', fontWeight: 800, color: 'var(--heading)' }}>
                 {cgpaValue}
               </div>
             </div>
@@ -934,7 +943,7 @@ export const MentorStudentProfileView: React.FC<MentorStudentProfileViewProps> =
             type="button"
             onClick={() => setShowAiBot(true)}
             className="btn btn-outline"
-            style={{ borderColor: 'var(--primary-600)', color: 'var(--primary-600)' }}
+            style={{ borderColor: 'var(--primary-600)', color: 'var(--heading)' }}
             title="Open the Mentor AI Advisory Assistant"
           >
             <Bot size={16} aria-hidden="true" /> AI Assistant
@@ -1200,13 +1209,13 @@ export const MentorStudentProfileView: React.FC<MentorStudentProfileViewProps> =
               </h3>
               {student.currentMentor ? (
                 <div style={{ backgroundColor: 'var(--slate-50)', borderRadius: 'var(--radius-md)', padding: 'var(--space-4)', border: '1px solid var(--slate-200)', marginBottom: 'var(--space-4)' }}>
-                  <div style={{ fontSize: 'var(--text-lg)', fontWeight: 700, color: 'var(--primary-800)' }}>
+                  <div style={{ fontSize: 'var(--text-lg)', fontWeight: 700, color: 'var(--heading)' }}>
                     {student.currentMentor.mentor_name}
                   </div>
                   <div style={{ fontSize: 'var(--text-sm)', color: 'var(--slate-500)', marginTop: 'var(--space-1)' }}>
                     {student.currentMentor.designation} • {student.currentMentor.cabin_location || 'Faculty Cabin'}
                   </div>
-                  <div style={{ fontSize: 'var(--text-sm)', color: 'var(--success-600)', fontWeight: 600, marginTop: 'var(--space-2)', display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
+                  <div style={{ fontSize: 'var(--text-sm)', color: 'var(--tone-success-fg)', fontWeight: 600, marginTop: 'var(--space-2)', display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
                     <CheckCircle2 size={14} aria-hidden="true" />
                     Active Assignment Since: {student.currentMentor.assigned_from || 'Academic Term'}
                   </div>
@@ -1225,7 +1234,7 @@ export const MentorStudentProfileView: React.FC<MentorStudentProfileViewProps> =
                   <div className="notice-title">
                     Upcoming Saturday Mentoring Session
                   </div>
-                  <div style={{ fontSize: 'var(--text-sm)', color: '#78350F', marginTop: 'var(--space-1)' }}>
+                  <div style={{ fontSize: 'var(--text-sm)', color: 'var(--tone-warning-fg)', marginTop: 'var(--space-1)' }}>
                     {saturdaySchedule?.time || '10:30 AM'} • {saturdaySchedule?.location || 'Faculty Cabin'}
                   </div>
                 </div>
@@ -1392,8 +1401,8 @@ export const MentorStudentProfileView: React.FC<MentorStudentProfileViewProps> =
             {/* Lateral Entry Details Section (Conditional) */}
             {((student.admission_type || student.admissionType) === 'LATERAL_ENTRY' ||
               Boolean(student.lateral_entry?.previous_college_name || student.lateralEntry?.previousCollegeName)) && (
-              <div style={{ gridColumn: 'span 2', backgroundColor: '#EFF6FF', border: '1px solid var(--color-navy-200)', borderRadius: '8px', padding: '1rem', marginTop: '0.5rem' }}>
-                <h4 style={{ fontSize: '0.9rem', fontWeight: 800, color: '#1E40AF', margin: '0 0 0.75rem 0' }}>
+              <div style={{ gridColumn: 'span 2', backgroundColor: 'var(--surface-tint)', border: '1px solid var(--color-navy-200)', borderRadius: '8px', padding: '1rem', marginTop: '0.5rem' }}>
+                <h4 style={{ fontSize: '0.9rem', fontWeight: 800, color: 'var(--tone-info-fg)', margin: '0 0 0.75rem 0' }}>
                   Lateral Entry Academic Details
                 </h4>
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '0.75rem', fontSize: '0.85rem' }}>
@@ -1453,7 +1462,7 @@ export const MentorStudentProfileView: React.FC<MentorStudentProfileViewProps> =
             className="card"
             style={{
               padding: '1.25rem',
-              backgroundColor: '#ffffff',
+              backgroundColor: 'var(--surface)',
               border: '1px solid var(--color-slate-200)',
               borderLeft: '5px solid var(--color-navy-500)',
               borderRadius: '10px',
@@ -1474,7 +1483,7 @@ export const MentorStudentProfileView: React.FC<MentorStudentProfileViewProps> =
                   style={{
                     fontSize: '1.05rem',
                     fontWeight: 800,
-                    color: 'var(--color-navy-800)',
+                    color: 'var(--heading)',
                     margin: 0,
                     display: 'flex',
                     alignItems: 'center',
@@ -1505,10 +1514,10 @@ export const MentorStudentProfileView: React.FC<MentorStudentProfileViewProps> =
               <div
                 style={{
                   padding: '9px 12px',
-                  background: 'var(--color-danger-50)',
-                  border: '1px solid #FECACA',
+                  background: 'var(--tone-danger-bg)',
+                  border: '1px solid var(--tone-danger-border)',
                   borderRadius: '6px',
-                  color: '#B91C1C',
+                  color: 'var(--tone-danger-fg)',
                   fontSize: '0.8rem',
                   marginBottom: '0.75rem',
                 }}
@@ -1665,8 +1674,8 @@ export const MentorStudentProfileView: React.FC<MentorStudentProfileViewProps> =
 
             {/* List Active Arrears */}
             {activeArrearsCount > 0 && (
-              <div style={{ marginTop: '1rem', backgroundColor: '#ffffff', borderRadius: '10px', padding: '1rem', border: '1px solid #FCA5A5' }}>
-                <div style={{ fontSize: '0.8rem', fontWeight: 700, color: '#991B1B', marginBottom: '0.5rem' }}>
+              <div style={{ marginTop: '1rem', backgroundColor: 'var(--surface)', borderRadius: '10px', padding: '1rem', border: '1px solid var(--tone-danger-border)' }}>
+                <div style={{ fontSize: '0.8rem', fontWeight: 700, color: 'var(--tone-danger-fg)', marginBottom: '0.5rem' }}>
                   Uncleared Arrear Subjects:
                 </div>
                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem' }}>
@@ -1711,7 +1720,7 @@ export const MentorStudentProfileView: React.FC<MentorStudentProfileViewProps> =
                       const hasStanding = (sem.active_arrears_count ?? sem.arrears_count ?? 0) > 0;
                       return (
                         <tr key={semNum} style={{ borderBottom: '1px solid var(--color-slate-200)' }}>
-                          <td style={{ padding: '0.75rem 1rem', fontWeight: 700, color: 'var(--color-navy-800)' }}>
+                          <td style={{ padding: '0.75rem 1rem', fontWeight: 700, color: 'var(--heading)' }}>
                             Semester 0{semNum}
                           </td>
                           <td style={{ padding: '0.75rem 1rem', fontWeight: 700 }}>
@@ -1756,7 +1765,7 @@ export const MentorStudentProfileView: React.FC<MentorStudentProfileViewProps> =
 
           {/* Historical Arrear Clearance Records (Separated from Active!) */}
           <div className="card">
-            <h3 style={{ fontSize: '1.1rem', fontWeight: 800, color: 'var(--color-navy-800)', marginBottom: '0.5rem' }}>
+            <h3 style={{ fontSize: '1.1rem', fontWeight: 800, color: 'var(--heading)', marginBottom: '0.5rem' }}>
               Historical Arrear Clearance Ledger
             </h3>
             <p style={{ fontSize: '0.8rem', color: 'var(--color-slate-500)', marginBottom: '1rem' }}>
@@ -1779,7 +1788,7 @@ export const MentorStudentProfileView: React.FC<MentorStudentProfileViewProps> =
                   <tbody>
                     {student.arrear_history.map((hist: any, idx: number) => (
                       <tr key={idx} style={{ borderBottom: '1px solid var(--color-slate-200)' }}>
-                        <td style={{ padding: '0.6rem 0.85rem', fontWeight: 700, color: 'var(--color-navy-800)' }}>
+                        <td style={{ padding: '0.6rem 0.85rem', fontWeight: 700, color: 'var(--heading)' }}>
                           <code>{hist.subjectCode || hist.subject_code}</code>
                         </td>
                         <td style={{ padding: '0.6rem 0.85rem' }}>Semester 0{hist.originalSemester}</td>
@@ -1833,7 +1842,7 @@ export const MentorStudentProfileView: React.FC<MentorStudentProfileViewProps> =
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: '1.5rem' }}>
             {/* Father's Info */}
             <div style={{ padding: '1.25rem', backgroundColor: 'var(--color-slate-50)', borderRadius: '12px', border: '1px solid var(--color-slate-200)' }}>
-              <div style={{ fontSize: '0.78rem', fontWeight: 800, color: 'var(--color-navy-800)', textTransform: 'uppercase', marginBottom: '0.75rem' }}>
+              <div style={{ fontSize: '0.78rem', fontWeight: 800, color: 'var(--heading)', textTransform: 'uppercase', marginBottom: '0.75rem' }}>
                 Father's Details
               </div>
               <div style={{ display: 'flex', flexDirection: 'column', gap: '0.6rem', fontSize: '0.88rem' }}>
@@ -1860,7 +1869,7 @@ export const MentorStudentProfileView: React.FC<MentorStudentProfileViewProps> =
 
             {/* Mother's Info */}
             <div style={{ padding: '1.25rem', backgroundColor: 'var(--color-slate-50)', borderRadius: '12px', border: '1px solid var(--color-slate-200)' }}>
-              <div style={{ fontSize: '0.78rem', fontWeight: 800, color: 'var(--color-navy-800)', textTransform: 'uppercase', marginBottom: '0.75rem' }}>
+              <div style={{ fontSize: '0.78rem', fontWeight: 800, color: 'var(--heading)', textTransform: 'uppercase', marginBottom: '0.75rem' }}>
                 Mother's Details
               </div>
               <div style={{ display: 'flex', flexDirection: 'column', gap: '0.6rem', fontSize: '0.88rem' }}>
@@ -1887,7 +1896,7 @@ export const MentorStudentProfileView: React.FC<MentorStudentProfileViewProps> =
 
             {/* Permanent Address & Emergency Contact */}
             <div style={{ gridColumn: 'span 2', padding: '1.25rem', backgroundColor: 'var(--color-slate-50)', borderRadius: '12px', border: '1px solid var(--color-slate-200)' }}>
-              <div style={{ fontSize: '0.78rem', fontWeight: 800, color: 'var(--color-navy-800)', textTransform: 'uppercase', marginBottom: '0.5rem' }}>
+              <div style={{ fontSize: '0.78rem', fontWeight: 800, color: 'var(--heading)', textTransform: 'uppercase', marginBottom: '0.5rem' }}>
                 Permanent Family Address
               </div>
               <div style={{ fontSize: '0.9rem', color: 'var(--color-slate-700)', lineHeight: 1.5 }}>
@@ -1932,7 +1941,7 @@ export const MentorStudentProfileView: React.FC<MentorStudentProfileViewProps> =
                     />
 
                     <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '0.25rem' }}>
-                      <span style={{ fontSize: '0.85rem', fontWeight: 800, color: 'var(--color-navy-800)' }}>{year}</span>
+                      <span style={{ fontSize: '0.85rem', fontWeight: 800, color: 'var(--heading)' }}>{year}</span>
                       <span className={`badge ${isActive ? 'badge-success' : 'badge-secondary'}`}>
                         {isActive ? 'Current Mentor' : 'Previous Mentor'}
                       </span>
@@ -1990,9 +1999,9 @@ export const MentorStudentProfileView: React.FC<MentorStudentProfileViewProps> =
                     display: 'inline-flex',
                     alignItems: 'center',
                     gap: '0.45rem',
-                    color: '#6D28D9',
+                    color: 'var(--tone-info-fg)',
                     borderColor: '#DDD6FE',
-                    backgroundColor: '#F5F3FF',
+                    backgroundColor: 'var(--surface-tint)',
                   }}
                   title="Open Separate Mentor AI Advisor Bot"
                 >
@@ -2007,9 +2016,9 @@ export const MentorStudentProfileView: React.FC<MentorStudentProfileViewProps> =
                     display: 'inline-flex',
                     alignItems: 'center',
                     gap: '0.45rem',
-                    color: '#92400E',
+                    color: 'var(--tone-warning-fg)',
                     borderColor: '#FCD34D',
-                    backgroundColor: 'var(--color-warning-50)',
+                    backgroundColor: 'var(--tone-warning-bg)',
                   }}
                   title="Record photos taken once at a Saturday common meeting and share them with every participant"
                 >
@@ -2036,7 +2045,7 @@ export const MentorStudentProfileView: React.FC<MentorStudentProfileViewProps> =
                   className="card"
                   style={{
                     padding: '1.5rem',
-                    backgroundColor: '#ffffff',
+                    backgroundColor: 'var(--surface)',
                     borderLeft: '4px solid #7C3AED',
                   }}
                 >
@@ -2067,7 +2076,7 @@ export const MentorStudentProfileView: React.FC<MentorStudentProfileViewProps> =
                         Mentoring Date: {c.counselling_date || c.counsellingDate || c.session_date ? new Date(c.counselling_date || c.counsellingDate || c.session_date).toLocaleDateString() : 'Recent'}
                       </span>
                       {c.status && (
-                        <span className="badge badge-secondary" style={{ backgroundColor: '#EFF6FF', color: 'var(--color-navy-500)', border: '1px solid var(--color-navy-200)' }}>
+                        <span className="badge badge-secondary" style={{ backgroundColor: 'var(--surface-tint)', color: 'var(--color-navy-500)', border: '1px solid var(--color-navy-200)' }}>
                           Status: {c.status}
                         </span>
                       )}
@@ -2098,8 +2107,8 @@ export const MentorStudentProfileView: React.FC<MentorStudentProfileViewProps> =
                         <span
                           className="badge"
                           style={{
-                            backgroundColor: 'var(--color-warning-100)',
-                            color: '#92400E',
+                            backgroundColor: 'var(--tone-warning-bg)',
+                            color: 'var(--tone-warning-fg)',
                             border: '1px solid #FCD34D',
                             display: 'inline-flex',
                             alignItems: 'center',
@@ -2190,7 +2199,7 @@ export const MentorStudentProfileView: React.FC<MentorStudentProfileViewProps> =
                         <div style={{ fontSize: '0.72rem', fontWeight: 700, color: 'var(--color-slate-500)', textTransform: 'uppercase' }}>
                           Follow-up Date
                         </div>
-                        <div style={{ color: '#2563EB', marginTop: '2px', fontWeight: 600 }}>
+                        <div style={{ color: 'var(--tone-info-fg)', marginTop: '2px', fontWeight: 600 }}>
                           {new Date(c.follow_up_date || c.followUpDate).toLocaleDateString()}
                         </div>
                       </div>
@@ -2216,14 +2225,19 @@ export const MentorStudentProfileView: React.FC<MentorStudentProfileViewProps> =
                         <Camera size={12} />
                         Evidence Photos ({c.evidence.length})
                       </div>
-                      <EvidenceGallery evidence={c.evidence} />
+                      <EvidenceGallery
+                        evidence={c.evidence}
+                        canEditPlaceName={
+                          user?.role === 'FACULTY' || user?.role === 'HOD' || user?.role === 'ADMIN'
+                        }
+                      />
                     </div>
                   )}
                 </div>
               ))}
             </div>
           ) : (
-            <div className="card" style={{ padding: '2.5rem', textAlign: 'center', backgroundColor: '#ffffff' }}>
+            <div className="card" style={{ padding: '2.5rem', textAlign: 'center', backgroundColor: 'var(--surface)' }}>
               <BookOpen size={36} color="#94A3B8" style={{ margin: '0 auto 0.75rem auto' }} />
               <h3 className="section-subheading">
                 No Mentoring Records for this Mentee Yet
@@ -2241,9 +2255,9 @@ export const MentorStudentProfileView: React.FC<MentorStudentProfileViewProps> =
                     display: 'inline-flex',
                     alignItems: 'center',
                     gap: '0.45rem',
-                    color: '#6D28D9',
+                    color: 'var(--tone-info-fg)',
                     borderColor: '#DDD6FE',
-                    backgroundColor: '#F5F3FF',
+                    backgroundColor: 'var(--surface-tint)',
                   }}
                 >
                   <Bot size={16} /> Open AI Advisor Bot
@@ -2381,17 +2395,17 @@ export const MentorStudentProfileView: React.FC<MentorStudentProfileViewProps> =
             className="card"
             style={{
               padding: '1.5rem',
-              backgroundColor: 'var(--color-warning-100)',
-              border: '1px solid #FDE68A',
+              backgroundColor: 'var(--tone-warning-bg)',
+              border: '1px solid var(--tone-warning-border)',
               borderLeft: '5px solid var(--color-warning-600)',
             }}
           >
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '1rem' }}>
               <div>
-                <h3 style={{ fontSize: '1.15rem', fontWeight: 800, color: '#92400E', margin: 0 }}>
+                <h3 style={{ fontSize: '1.15rem', fontWeight: 800, color: 'var(--tone-warning-fg)', margin: 0 }}>
                   Upcoming Saturday Mentoring Session
                 </h3>
-                <p style={{ fontSize: '0.82rem', color: '#78350F', margin: '4px 0 0 0' }}>
+                <p style={{ fontSize: '0.82rem', color: 'var(--tone-warning-fg)', margin: '4px 0 0 0' }}>
                   Scheduled Time: {saturdaySchedule?.time || '10:30 AM'} • Location: {saturdaySchedule?.location || 'Faculty Cabin / Mentoring Room'}
                 </p>
               </div>
@@ -2425,7 +2439,7 @@ export const MentorStudentProfileView: React.FC<MentorStudentProfileViewProps> =
                     }}
                   >
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.5rem', flexWrap: 'wrap', gap: '0.5rem' }}>
-                      <div style={{ fontWeight: 800, color: 'var(--color-navy-800)', fontSize: '0.95rem' }}>
+                      <div style={{ fontWeight: 800, color: 'var(--heading)', fontSize: '0.95rem' }}>
                         📅 {m.meeting_date ? new Date(m.meeting_date).toLocaleDateString() : 'Saturday'} ({m.meeting_time || '10:30 AM'})
                       </div>
                       <span className={`badge ${m.attendance_status === 'PRESENT' ? 'badge-success' : 'badge-danger'}`}>
@@ -2527,7 +2541,7 @@ export const MentorStudentProfileView: React.FC<MentorStudentProfileViewProps> =
                 level: 'Proficient (Level 4/5)',
                 pct: 80,
                 status: 'On Track',
-                color: '#2563EB',
+                color: 'var(--tone-info-fg)',
                 recommendation: 'Practice algorithms and build semester mini-project.',
               },
               {
@@ -2543,7 +2557,7 @@ export const MentorStudentProfileView: React.FC<MentorStudentProfileViewProps> =
                 level: 'Developing (Level 3/5)',
                 pct: 60,
                 status: 'Needs Practice',
-                color: '#7C3AED',
+                color: 'var(--tone-info-fg)',
                 recommendation: 'Prepare 5-minute technical seminar slides.',
               },
               {
@@ -2559,7 +2573,7 @@ export const MentorStudentProfileView: React.FC<MentorStudentProfileViewProps> =
                 level: 'Excellent (Level 5/5)',
                 pct: 95,
                 status: 'Exemplary',
-                color: '#16A34A',
+                color: 'var(--tone-success-fg)',
                 recommendation: 'Above 85% attendance maintained consistently.',
               },
               {
@@ -2575,7 +2589,7 @@ export const MentorStudentProfileView: React.FC<MentorStudentProfileViewProps> =
                 level: 'Developing (Level 3/5)',
                 pct: 60,
                 status: 'Ongoing',
-                color: 'var(--color-navy-800)',
+                color: 'var(--heading)',
                 recommendation: 'Complete mandatory NPTEL / certification course.',
               },
             ].map((skill, idx) => (
@@ -2584,12 +2598,12 @@ export const MentorStudentProfileView: React.FC<MentorStudentProfileViewProps> =
                 className="card"
                 style={{
                   padding: '1.25rem',
-                  backgroundColor: '#ffffff',
+                  backgroundColor: 'var(--surface)',
                   borderTop: `4px solid ${skill.color}`,
                 }}
               >
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.5rem' }}>
-                  <h4 style={{ fontSize: '0.95rem', fontWeight: 800, color: 'var(--color-navy-800)', margin: 0 }}>
+                  <h4 style={{ fontSize: '0.95rem', fontWeight: 800, color: 'var(--heading)', margin: 0 }}>
                     {skill.title}
                   </h4>
                   <span
@@ -2610,7 +2624,7 @@ export const MentorStudentProfileView: React.FC<MentorStudentProfileViewProps> =
                 </div>
 
                 <div style={{ fontSize: '0.78rem', color: 'var(--color-slate-600)', lineHeight: 1.4 }}>
-                  <strong style={{ color: 'var(--color-navy-800)' }}>Mentor Guidance:</strong> {skill.recommendation}
+                  <strong style={{ color: 'var(--heading)' }}>Mentor Guidance:</strong> {skill.recommendation}
                 </div>
               </div>
             ))}
@@ -3332,10 +3346,10 @@ export const MentorStudentProfileView: React.FC<MentorStudentProfileViewProps> =
                 style={{
                   marginBottom: '1rem',
                   padding: '9px 12px',
-                  background: 'var(--color-danger-50)',
-                  border: '1px solid #FECACA',
+                  background: 'var(--tone-danger-bg)',
+                  border: '1px solid var(--tone-danger-border)',
                   borderRadius: '6px',
-                  color: '#991B1B',
+                  color: 'var(--tone-danger-fg)',
                   fontSize: '0.8rem',
                 }}
               >
@@ -3348,10 +3362,10 @@ export const MentorStudentProfileView: React.FC<MentorStudentProfileViewProps> =
                 style={{
                   marginBottom: '1rem',
                   padding: '9px 12px',
-                  background: 'var(--color-danger-50)',
-                  border: '1px solid #FECACA',
+                  background: 'var(--tone-danger-bg)',
+                  border: '1px solid var(--tone-danger-border)',
                   borderRadius: '6px',
-                  color: '#B91C1C',
+                  color: 'var(--tone-danger-fg)',
                   fontSize: '0.8rem',
                 }}
               >

@@ -114,6 +114,35 @@ export function pct(part: number, whole: number): number {
   return Math.round((part / whole) * 100);
 }
 
+/**
+ * Percentage rounded to one decimal place (e.g. 12 of 60 -> 20, 1 of 3 -> 33.3).
+ * Mentors are shared across the college, so the per-department share is kept
+ * to one decimal instead of an integer to avoid a visibly wrong 33% + 33% + 33%.
+ */
+export function sharePercent(part: number, whole: number): number {
+  if (!whole) return 0;
+  return Math.round((part / whole) * 1000) / 10;
+}
+
+/** Distinct mentor ids among ACTIVE assignment rows. Never double-counts. */
+export function uniqueMentorIds(assignments: any[]): Set<string> {
+  return new Set(assignments.map((a: any) => idOf(a.mentor)).filter(Boolean));
+}
+
+/**
+ * Mentor-student ratio as `students per assigned mentor` (e.g. "20:1").
+ * Returns null when the department has no assigned mentor, so callers render
+ * `N/A` rather than dividing by zero.
+ */
+export function formatMentorStudentRatio(
+  totalStudents: number,
+  assignedMentors: number
+): string | null {
+  if (!assignedMentors) return null;
+  const ratio = totalStudents / assignedMentors;
+  return `${Math.round(ratio * 100) / 100}:1`;
+}
+
 /** Distinct students in `sessions` that fall inside `ref`'s calendar month. */
 export function mentoredStudentIdsThisMonth(sessions: NormalisedSession[], ref: Date): Set<string> {
   const out = new Set<string>();

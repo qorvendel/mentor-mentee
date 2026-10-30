@@ -59,11 +59,11 @@ export const CounsellingCategorySelect: React.FC<CounsellingCategorySelectProps>
           display: 'block',
           fontWeight: 700,
           fontSize: '0.85rem',
-          color: '#0F172A',
+          color: 'var(--text-primary)',
           marginBottom: '0.45rem',
         }}
       >
-        Mentoring Category {required && <span style={{ color: '#DC2626' }}>*</span>}
+        Mentoring Category {required && <span style={{ color: 'var(--tone-danger-fg)' }}>*</span>}
       </label>
 
       {/* Selected Categories Chips */}
@@ -83,9 +83,9 @@ export const CounsellingCategorySelect: React.FC<CounsellingCategorySelectProps>
                 display: 'inline-flex',
                 alignItems: 'center',
                 gap: '0.35rem',
-                backgroundColor: '#EFF6FF',
-                color: '#1D4ED8',
-                border: '1px solid #BFDBFE',
+                backgroundColor: 'var(--surface-tint)',
+                color: 'var(--tone-info-fg)',
+                border: '1px solid var(--tone-info-border)',
                 borderRadius: '8px',
                 padding: '0.3rem 0.65rem',
                 fontSize: '0.82rem',
@@ -105,7 +105,7 @@ export const CounsellingCategorySelect: React.FC<CounsellingCategorySelectProps>
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'center',
-                  color: '#1D4ED8',
+                  color: 'var(--tone-info-fg)',
                   borderRadius: '50%',
                   width: '18px',
                   height: '18px',
@@ -119,7 +119,7 @@ export const CounsellingCategorySelect: React.FC<CounsellingCategorySelectProps>
           ))}
         </div>
       ) : (
-        <div style={{ fontSize: '0.78rem', color: '#DC2626', marginBottom: '0.4rem', fontWeight: 600 }}>
+        <div style={{ fontSize: '0.78rem', color: 'var(--tone-danger-fg)', marginBottom: '0.4rem', fontWeight: 600 }}>
           At least one mentoring category must be selected.
         </div>
       )}
@@ -136,8 +136,8 @@ export const CounsellingCategorySelect: React.FC<CounsellingCategorySelectProps>
           display: 'flex',
           justifyContent: 'space-between',
           alignItems: 'center',
-          backgroundColor: '#F8FAFC',
-          border: '1px solid #CBD5E1',
+          backgroundColor: 'var(--surface-subtle)',
+          border: '1px solid var(--border-color-hover)',
           borderRadius: '8px',
           padding: '0.5rem 0.85rem',
           cursor: 'pointer',
@@ -166,8 +166,8 @@ export const CounsellingCategorySelect: React.FC<CounsellingCategorySelectProps>
           style={{
             position: 'relative',
             marginTop: '0.35rem',
-            backgroundColor: '#ffffff',
-            border: '1px solid #CBD5E1',
+            backgroundColor: 'var(--surface)',
+            border: '1px solid var(--border-color-hover)',
             borderRadius: '10px',
             boxShadow: '0 8px 20px rgba(0, 0, 0, 0.1)',
             padding: '0.5rem',
@@ -179,9 +179,9 @@ export const CounsellingCategorySelect: React.FC<CounsellingCategorySelectProps>
               fontSize: '0.74rem',
               fontWeight: 700,
               textTransform: 'uppercase',
-              color: '#64748B',
+              color: 'var(--text-tertiary)',
               padding: '0.35rem 0.5rem 0.45rem',
-              borderBottom: '1px solid #F1F5F9',
+              borderBottom: '1px solid var(--color-slate-100)',
               marginBottom: '0.35rem',
             }}
           >

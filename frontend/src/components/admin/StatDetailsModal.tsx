@@ -251,14 +251,14 @@ export const StatDetailsModal: React.FC<StatDetailsModalProps> = ({ cardKey, onC
               height: '34px',
               borderRadius: '8px',
               backgroundColor: 'var(--color-navy-50)',
-              color: 'var(--color-navy-800)',
+              color: 'var(--heading)',
               flexShrink: 0,
             }}
           >
             {meta.icon}
           </span>
           <div style={{ flex: 1, minWidth: '12rem' }}>
-            <div data-testid="stat-detail-summary" style={{ fontWeight: 700, color: 'var(--color-navy-800)' }}>{subtitle}</div>
+            <div data-testid="stat-detail-summary" style={{ fontWeight: 700, color: 'var(--heading)' }}>{subtitle}</div>
             <div style={{ fontSize: '0.82rem', color: 'var(--color-slate-500)' }}>{meta.description}</div>
           </div>
         </div>

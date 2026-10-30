@@ -5,6 +5,7 @@ import { MentorNotFound } from '../error/MentorNotFound';
 import { NetworkErrorState } from '../error/NetworkErrorState';
 import { ServiceUnavailableState } from '../error/ServiceUnavailableState';
 import { ServerErrorState } from '../error/ServerErrorState';
+import { AccessDeniedState } from '../error/AccessDeniedState';
 import { FacultySkeleton } from '../../components/common/SkeletonLoader';
 import { ArrowLeft, Users, Mail, Phone, Building2, Calendar } from 'lucide-react';
 
@@ -80,6 +81,15 @@ export const MentorViewWrapper: React.FC = () => {
         />
       );
     }
+    if (error.type === 'FORBIDDEN' || error.type === 'UNAUTHORIZED' || error.statusCode === 403 || error.statusCode === 401) {
+      return (
+        <AccessDeniedState
+          onGoBack={() => navigate(-1)}
+          onGoDashboard={() => navigate('/')}
+          fullPage={true}
+        />
+      );
+    }
     return (
       <ServerErrorState
         onRetry={fetchMentor}
@@ -101,18 +111,18 @@ export const MentorViewWrapper: React.FC = () => {
 
       <div
         style={{
-          backgroundColor: '#ffffff',
+          backgroundColor: 'var(--surface)',
           borderRadius: '16px',
           padding: '1.75rem',
-          border: '1px solid #E2E8F0',
+          border: '1px solid var(--border-color)',
           boxShadow: '0 4px 6px -1px rgba(0, 0, 0, 0.05)',
           marginBottom: '1.5rem',
         }}
       >
-        <h2 style={{ fontSize: '1.5rem', fontWeight: 800, color: '#0B2545', margin: '0 0 0.5rem 0' }}>
+        <h2 style={{ fontSize: '1.5rem', fontWeight: 800, color: 'var(--text-primary)', margin: '0 0 0.5rem 0' }}>
           {mentor.name || mentor.fullName || 'Faculty Mentor'}
         </h2>
-        <div style={{ display: 'flex', gap: '1.5rem', flexWrap: 'wrap', color: '#64748B', fontSize: '0.9rem' }}>
+        <div style={{ display: 'flex', gap: '1.5rem', flexWrap: 'wrap', color: 'var(--text-tertiary)', fontSize: '0.9rem' }}>
           {mentor.department && (
             <span style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
               <Building2 size={16} /> {mentor.department.name || mentor.department}

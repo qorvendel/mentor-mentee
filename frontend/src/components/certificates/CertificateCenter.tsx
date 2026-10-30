@@ -347,7 +347,7 @@ export const CertificateCenter: React.FC = () => {
   const hasFilters = Boolean(statusFilter || categoryFilter || search);
 
   return (
-    <div className="dashboard">
+    <div className="dashboard cc-page">
       <PageHeader
         title="Certificates"
         subtitle={

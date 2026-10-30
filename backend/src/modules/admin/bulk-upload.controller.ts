@@ -208,24 +208,41 @@ export async function downloadErrorReportHandler(req: AuthRequest, res: Response
     return sendError(res, 'You are not authorized to download error reports.', 403);
   }
 
-  const { results, type = 'STUDENTS' } = req.body || {};
-  if (!results || !Array.isArray(results) || results.length === 0) {
+  const { results, rows, type = 'STUDENTS' } = req.body || {};
+  const inputRows =
+    Array.isArray(rows) && rows.length > 0
+      ? rows
+      : Array.isArray(results) && results.length > 0
+      ? results
+      : [];
+
+  if (inputRows.length === 0) {
     return sendError(res, 'No issue records provided for the error report.', 400);
   }
 
+  // Strictly filter for records that failed validation
+  const invalidRows = inputRows.filter((r: any) => {
+    const s = String(r.status || '').toUpperCase();
+    return s === 'INVALID' || s === 'FAILED';
+  });
+
+  if (invalidRows.length === 0) {
+    return sendError(res, 'No invalid records found in this upload.', 400);
+  }
+
   try {
-    const buffer = await generateErrorReport(results, type === 'FACULTY' ? 'FACULTY' : 'STUDENTS');
+    const buffer = await generateErrorReport(invalidRows, type === 'FACULTY' ? 'FACULTY' : 'STUDENTS');
     res.setHeader(
       'Content-Type',
       'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
     );
     res.setHeader(
       'Content-Disposition',
-      `attachment; filename="KSRCE_Bulk_Upload_${type}_Error_Report.xlsx"`
+      `attachment; filename="KSRCE_Bulk_Upload_${type}_Invalid_Records_Report.xlsx"`
     );
     return res.send(buffer);
   } catch (err: any) {
     console.error('downloadErrorReportHandler error:', err);
-    return sendError(res, 'Failed to generate error report.', 500);
+    return sendError(res, err?.message || 'Failed to generate error report.', 500);
   }
 }

@@ -21,14 +21,17 @@ import { NOTIFICATION_TYPES, ROLES } from '../../config/constants.js';
 import { isValidId, toLocalId } from '../../services/localId.js';
 import {
   clampWeeks,
+  formatMentorStudentRatio,
   idOf,
   isSameMonth,
   mentorReportRows,
   mentorWiseRows,
   parseMonthRef,
   pct,
+  sharePercent,
   summarise as summariseMetrics,
   toDay,
+  uniqueMentorIds,
   weeklyBuckets as buildWeeklyBuckets,
   type NormalisedSession,
 } from '../../utils/mentoring-analytics.util.js';
@@ -43,6 +46,7 @@ import {
 } from './marks-bulk-upload.service.js';
 import { loadDepartmentSubjects } from '../subjects/subject.controller.js';
 import { subjectRegulations, subjectSemesters } from '../../models/Subject.model.js';
+import { currentAcademicYear, getStudyYear, studentMatchesBatchYear } from '../../utils/academicYear.util.js';
 
 /**
  * ============================================================================
@@ -169,7 +173,7 @@ async function loadScope(req: AuthRequest, res: Response): Promise<HodScope | nu
 // only bind an already department-scoped `HodScope` to that shared maths.
 
 function summarise(scope: HodScope, now: Date) {
-  return summariseMetrics(
+  const result = summariseMetrics(
     {
       totalStudents: scope.students.length,
       totalFaculty: scope.faculty.length,
@@ -178,6 +182,16 @@ function summarise(scope: HodScope, now: Date) {
     },
     now
   );
+  // Add department-wise assigned mentor count and ratio for HOD scope
+  const assignedMentors = uniqueMentorIds(scope.assignments).size;
+  const totalStudents = scope.students.length || 0;
+  const studentMentorRatio = formatMentorStudentRatio(totalStudents, assignedMentors);
+  return {
+    ...result,
+    assignedMentors,
+    studentMentorRatio,
+    mentorStudentRatio: studentMentorRatio,
+  };
 }
 
 /** Per-mentor rollup for the whole department. */
@@ -216,6 +230,17 @@ export async function getHodDashboard(req: AuthRequest, res: Response): Promise<
     const ref = parseMonthRef((req.query as any)?.month, new Date());
     const summary = summarise(scope, ref);
 
+    // The mentor share denominator is college-wide by definition (the task and
+    // the Principal/Admin dashboards use the same rule). Reading the ACTIVE
+    // assignment ids only to COUNT them does not expose another department's
+    // data; every row returned below is still scoped to this HOD's department.
+    const collegeAssignments = await MentorAssignment.find({ status: 'ACTIVE' }).lean();
+    const collegeAssignedMentors = uniqueMentorIds(collegeAssignments).size;
+    const mentorPercentage = sharePercent(
+      (summary as any).assignedMentors ?? 0,
+      collegeAssignedMentors
+    );
+
     return sendSuccess(res, {
       department: {
         id: scope.departmentId,
@@ -223,7 +248,16 @@ export async function getHodDashboard(req: AuthRequest, res: Response): Promise<
         code: scope.department.code,
         hodName: req.user?.fullName || scope.department.hodName || '',
       },
-      summary,
+      summary: {
+        ...summary,
+        mentorPercentage,
+        collegeAssignedMentors,
+      },
+      assignedMentors: (summary as any).assignedMentors ?? 0,
+      mentorPercentage,
+      collegeAssignedMentors,
+      studentMentorRatio: (summary as any).studentMentorRatio ?? null,
+      mentorStudentRatio: (summary as any).studentMentorRatio ?? null,
       coverage: {
         total: summary.totalStudents,
         mentored: summary.mentoredThisMonth,
@@ -619,6 +653,12 @@ export async function getDepartmentOverview(req: AuthRequest, res: Response): Pr
 
     const assignedStudentIds = new Set(scope.assignments.map((a: any) => idOf(a.student)));
     const summary = summarise(scope, new Date());
+    const collegeAssignments = await MentorAssignment.find({ status: 'ACTIVE' }).lean();
+    const collegeAssignedMentors = uniqueMentorIds(collegeAssignments).size;
+    const mentorPercentage = sharePercent(
+      (summary as any).assignedMentors ?? 0,
+      collegeAssignedMentors
+    );
 
     const batchIds = new Set(
       scope.students.map((s: any) => idOf(s.batch)).filter(Boolean) as string[]
@@ -639,6 +679,11 @@ export async function getDepartmentOverview(req: AuthRequest, res: Response): Pr
       facultyCount: summary.totalFaculty,
       studentCount: summary.totalStudents,
       mentorCount: summary.totalMentors,
+      assignedMentors: (summary as any).assignedMentors ?? 0,
+      mentorPercentage,
+      collegeAssignedMentors,
+      studentMentorRatio: (summary as any).studentMentorRatio ?? null,
+      mentorStudentRatio: (summary as any).studentMentorRatio ?? null,
       batchCount: batchIds.size,
       batches: (allBatches as any[]).map((b) => ({
         id: String(b._id),
@@ -1295,12 +1340,10 @@ export async function getSubjectsForClass(req: AuthRequest, res: Response): Prom
       return sendError(res, 'academicYear, year, and section are required.', 400);
     }
 
-    // Get students in this department matching the academic context
-    const studentIds = scope.students
-      .filter((s: any) => {
-        const batchName = s.batch?.name || '';
-        return s.year === year && s.section === section && batchName.includes(academicYear);
-      })
+    // Get students in this department matching the academic context. The study
+    // year is batch-derived (see `studentsInClass`) so this agrees with the
+    // class list and the roster.
+    const studentIds = studentsInClass(scope.students, { year, section, academicYear })
       .map((s: any) => String(s._id));
 
     if (studentIds.length === 0) {
@@ -1409,6 +1452,94 @@ function deriveAcademicYear(batchName: string): string {
 }
 
 /**
+ * Resolve a student's study year for class grouping.
+ *
+ * The study year is derived from the student's admission batch and the
+ * institution's CURRENT academic year (July–June convention), not from the
+ * stored `Student.year` field — that field goes stale as cohorts advance.
+ * The stored year is reported separately so the caller can decide a fallback,
+ * and `known` is false when neither the batch nor the calculation can yield a
+ * valid year (so the student is surfaced as "Not recorded" rather than guessed).
+ */
+function resolveStudentYear(
+  s: any,
+  academicYearOverride?: string | null
+): { year: number | null; stored: number | null; known: boolean } {
+  const batch = s.batch || null;
+  const storedYear = typeof s.year === 'number' && s.year >= 1 && s.year <= 4 ? s.year : null;
+  const result = getStudyYear(
+    {
+      batch: batch ? { name: batch.name, startYear: batch.startYear, endYear: batch.endYear } : null,
+      admissionYear: s.school?.lateralEntry?.admissionYear || null,
+      storedYear: s.year,
+      isLateralEntry: s.school?.admissionType === 'LATERAL_ENTRY',
+      lateralEntryAdmissionYear: s.school?.lateralEntry?.admissionYear || null,
+    },
+    // `academicYear` (the cohort session, e.g. "2024-2028") is NOT the academic
+    // calendar year — the study year is always derived from the SELECTED study
+    // calendar. When a caller explicitly supplies one it wins; otherwise the
+    // institution's current academic year (July–June) is used.
+    {
+      academicYear: academicYearOverride || undefined,
+      currentAcademicYear: currentAcademicYear(),
+    }
+  );
+  return {
+    year: result.year,
+    stored: storedYear,
+    known: result.year !== null,
+  };
+}
+
+/**
+ * The canonical "does this student belong to this class?" test, shared by EVERY
+ * class-context endpoint (class list, roster, subjects, marks read/write,
+ * template, report and export).
+ *
+ * This is the single source of truth that stops the pages from disagreeing:
+ * before it existed, the class list and roster grouped students by the
+ * batch-derived study year while the marks endpoints still matched the stored
+ * `Student.year` field — so a student with a stale stored year could appear in
+ * a class in "View Class" yet be silently missing from that same class in
+ * "Marks Entry".
+ *
+ * Matching rules (all against the real stored rows — nothing is guessed):
+ *   - study year: batch-derived, via `resolveStudentYear` (never the stored field)
+ *   - section:    case-insensitive compare
+ *   - cohort:     the batch label must contain the requested session, when given
+ *   - `year === 0` selects the "Not recorded" bucket (students with no
+ *     resolvable study year) and is handled by the caller, not here.
+ */
+function studentMatchesSection(s: any, section: string): boolean {
+  if (!section) return true;
+  return String(s.section || '').trim().toUpperCase() === section;
+}
+
+function studentMatchesCohort(s: any, academicYear?: string): boolean {
+  if (!academicYear) return true;
+  return String(s.batch?.name || '').includes(academicYear);
+}
+
+/**
+ * Select the students of one study year (+ optional cohort/section) using the
+ * SAME shared batch-derived rule (`studentMatchesBatchYear`) as every other
+ * class-context surface. The "Not recorded" bucket (unresolved students) is
+ * handled by the caller, not here.
+ */
+function studentsInClass(
+  students: any[],
+  opts: { year: number; section?: string; academicYear?: string }
+): any[] {
+  return students.filter((s: any) =>
+    studentMatchesBatchYear(s, {
+      year: opts.year,
+      section: opts.section,
+      academicYear: opts.academicYear,
+    })
+  );
+}
+
+/**
  * GET /class-management/classes
  * List classes (year + section) for the caller's department.
  *
@@ -1418,6 +1549,12 @@ function deriveAcademicYear(batchName: string): string {
  *   - `academicYear` only -> every year/section for that cohort
  * Each class reports its student count, the cohort session it belongs to and
  * the subjects that already have recorded marks (department-scoped).
+ *
+ * Study years are calculated from the admission batch + the current academic
+ * year (see `resolveStudentYear`). Students whose year cannot be resolved are
+ * returned in a separate `unresolvedStudents` count so the UI can show a
+ * "Not recorded" state instead of a fabricated year; they are excluded from the
+ * numbered year groups.
  */
 export async function getClassesForYear(req: AuthRequest, res: Response): Promise<any> {
   try {
@@ -1427,16 +1564,21 @@ export async function getClassesForYear(req: AuthRequest, res: Response): Promis
     const academicYear = String(req.query.academicYear || '').trim();
     const rawYear = req.query.year;
     const hasYear = rawYear !== undefined && rawYear !== null && String(rawYear).trim() !== '';
-    const year = hasYear ? Number(rawYear) : undefined;
+    const yearFilter = hasYear ? Number(rawYear) : undefined;
 
-    if (hasYear && (!Number.isFinite(year) || (year as number) <= 0)) {
+    if (hasYear && (!Number.isFinite(yearFilter) || (yearFilter as number) <= 0)) {
       return sendError(res, 'year must be a positive number.', 400);
     }
 
-    // Department-scoped students matching the optional filters.
-    const students = scope.students.filter((s: any) => {
+    // Resolve each department-scoped student's study year dynamically.
+    const calculatedStudents = scope.students.map((s: any) => {
+      const resolved = resolveStudentYear(s);
+      return { ...s, _effectiveYear: resolved.year, _hasYear: resolved.known };
+    });
+
+    const students = calculatedStudents.filter((s: any) => {
       const batchName = s.batch?.name || '';
-      const yearOk = year === undefined || s.year === year;
+      const yearOk = yearFilter === undefined ? true : s._hasYear && s._effectiveYear === yearFilter;
       const batchOk = !academicYear || batchName.includes(academicYear);
       return yearOk && batchOk;
     });
@@ -1446,10 +1588,17 @@ export async function getClassesForYear(req: AuthRequest, res: Response): Promis
     }
 
     // Group by (study year, section). A section appears exactly once per year.
+    // Students whose year could not be resolved are NOT placed into a guessed
+    // group; they are counted separately below.
     const groupMap = new Map<string, any[]>();
+    let unresolvedCount = 0;
     students.forEach((s: any) => {
+      if (!s._hasYear) {
+        unresolvedCount += 1;
+        return;
+      }
       const sec = (s.section || 'A').toString().toUpperCase();
-      const key = `${s.year}|${sec}`;
+      const key = `${s._effectiveYear}|${sec}`;
       if (!groupMap.has(key)) groupMap.set(key, []);
       groupMap.get(key)!.push(s);
     });
@@ -1508,6 +1657,31 @@ export async function getClassesForYear(req: AuthRequest, res: Response): Promis
 
     classList.sort((a, b) => a.year - b.year || a.section.localeCompare(b.section));
 
+    // Students whose study year could not be resolved (missing/malformed batch,
+    // or a cohort beyond the course duration) are surfaced in one explicit
+    // "Not recorded" bucket keyed by year 0 — never placed in a guessed year.
+    // The frontend renders them under a clearly-labelled section, and the
+    // numbered sections above are unaffected.
+    if (unresolvedCount > 0) {
+      const unresolvedStudents = students.filter((s: any) => !s._hasYear);
+      const unresolvedBySection = new Map<string, any[]>();
+      unresolvedStudents.forEach((s: any) => {
+        const sec = (s.section || 'A').toString().toUpperCase();
+        if (!unresolvedBySection.has(sec)) unresolvedBySection.set(sec, []);
+        unresolvedBySection.get(sec)!.push(s);
+      });
+      for (const [sectionKey, groupStudents] of unresolvedBySection.entries()) {
+        classList.push({
+          year: 0,
+          section: sectionKey,
+          studentCount: groupStudents.length,
+          academicYear: academicYear,
+          subjects: [],
+          yearUnknown: true,
+        } as any);
+      }
+    }
+
     return sendSuccess(res, classList);
   } catch (err: any) {
     console.error('getClassesForYear error:', err);
@@ -1527,25 +1701,37 @@ export async function getClassStudents(req: AuthRequest, res: Response): Promise
     if (!scope) return;
 
     const academicYear = String(req.query.academicYear || '').trim();
+    // `year === 0` is the reserved "Not recorded" bucket (students whose study
+    // year could not be resolved from their admission batch). It is a valid
+    // request here so the "View Class" action keeps working for that bucket,
+    // while a genuinely missing/invalid year still fails.
     const year = Number(req.query.year);
     const section = String(req.query.section || '').trim().toUpperCase();
 
-    if (!year || !section) {
+    if (!Number.isFinite(year) || year < 0 || !section) {
       return sendError(res, 'year and section are required.', 400);
     }
 
     const students = scope.students
+      .map((s: any) => {
+        const resolved = resolveStudentYear(s);
+        return { ...s, _effectiveYear: resolved.year, _hasYear: resolved.known };
+      })
       .filter((s: any) => {
         const batchName = s.batch?.name || '';
         const batchOk = !academicYear || batchName.includes(academicYear);
-        return s.year === year && (s.section || '').toString().toUpperCase() === section && batchOk;
+        const yearOk = year === 0 ? !s._hasYear : s._hasYear && s._effectiveYear === year;
+        return yearOk && (s.section || '').toString().toUpperCase() === section && batchOk;
       })
       .map((s: any) => ({
         id: String(s._id),
         registerNumber: s.registerNumber,
         fullName: s.fullName,
         batch: s.batch?.name || '',
-        year: s.year,
+        year: s._effectiveYear,
+        // True only for the roster of the "Not recorded" bucket, so the UI can
+        // label the year honestly instead of printing a guessed number.
+        yearUnknown: !s._hasYear,
         section: s.section,
       }))
       .sort((a: any, b: any) => String(a.registerNumber).localeCompare(String(b.registerNumber)));
@@ -1577,11 +1763,9 @@ export async function getStudentsByClassSubject(req: AuthRequest, res: Response)
       return sendError(res, 'academicYear, year, section, subjectCode, and semesterNumber are required.', 400);
     }
 
-    // Get students in this department matching the academic context
-    const students = scope.students.filter((s: any) => {
-      const batchName = s.batch?.name || '';
-      return s.year === year && s.section === section && batchName.includes(academicYear);
-    });
+    // Get students in this department matching the academic context (batch-derived
+    // study year — identical rule to the class list and roster).
+    const students = studentsInClass(scope.students, { year, section, academicYear });
 
     if (students.length === 0) {
       return sendSuccess(res, []);
@@ -1608,7 +1792,7 @@ export async function getStudentsByClassSubject(req: AuthRequest, res: Response)
         registerNumber: s.registerNumber,
         fullName: s.fullName,
         batch: s.batch?.name || '',
-        year: s.year,
+        year: resolveStudentYear(s).year,
         section: s.section,
         ia1: mark?.ia1 ?? null,
         ia2: mark?.ia2 ?? null,
@@ -1643,10 +1827,7 @@ export async function getMarksForClassSubject(req: AuthRequest, res: Response): 
       return sendError(res, 'academicYear, year, section, subjectCode, and semesterNumber are required.', 400);
     }
 
-    const students = scope.students.filter((s: any) => {
-      const batchName = s.batch?.name || '';
-      return s.year === year && s.section === section && batchName.includes(academicYear);
-    });
+    const students = studentsInClass(scope.students, { year, section, academicYear });
 
     if (students.length === 0) {
       return sendSuccess(res, { students: [], subject: null, maxMarks: { ia1: 50, ia2: 50, endSem: 100 } });
@@ -1675,7 +1856,7 @@ export async function getMarksForClassSubject(req: AuthRequest, res: Response): 
         registerNumber: s.registerNumber,
         fullName: s.fullName,
         batch: s.batch?.name || '',
-        year: s.year,
+        year: resolveStudentYear(s).year,
         section: s.section,
         ia1: mark?.ia1 ?? null,
         ia2: mark?.ia2 ?? null,
@@ -1719,10 +1900,8 @@ export async function saveMarksForClassSubject(req: AuthRequest, res: Response):
     }
 
     // Verify students belong to this department and match the academic context
-    const students = scope.students.filter((s: any) => {
-      const batchName = s.batch?.name || '';
-      return s.year === year && s.section === section && batchName.includes(academicYear);
-    });
+    // (batch-derived study year — the same rule the class list and roster use).
+    const students = studentsInClass(scope.students, { year, section, academicYear });
 
     if (students.length === 0) {
       return sendError(res, 'No students found for the selected class.', 404);
@@ -1855,10 +2034,7 @@ export async function downloadMarksTemplate(req: AuthRequest, res: Response): Pr
       return sendError(res, 'All query parameters are required.', 400);
     }
 
-    const students = scope.students.filter((s: any) => {
-      const batchName = s.batch?.name || '';
-      return s.year === year && s.section === section && batchName.includes(academicYear);
-    });
+    const students = studentsInClass(scope.students, { year, section, academicYear });
 
     if (students.length === 0) {
       return sendError(res, 'No students found for the selected class.', 404);
@@ -1955,13 +2131,14 @@ export async function getMarksReport(req: AuthRequest, res: Response): Promise<a
       return sendError(res, 'academicYear is required.', 400);
     }
 
-    // Build student filter
+    // Build student filter. The study year is batch-derived (identical rule to
+    // the class list); when no year is requested every resolvable year matches.
     let students = scope.students.filter((s: any) => {
-      const batchName = s.batch?.name || '';
-      const matchYear = !year || s.year === year;
-      const matchSection = !section || s.section === section;
-      const matchBatch = batchName.includes(academicYear);
-      return matchYear && matchSection && matchBatch;
+      if (!studentMatchesSection(s, section || '')) return false;
+      if (!studentMatchesCohort(s, academicYear)) return false;
+      if (!year) return true;
+      const resolved = resolveStudentYear(s);
+      return resolved.known && resolved.year === year;
     });
 
     if (students.length === 0) {
@@ -1993,7 +2170,7 @@ export async function getMarksReport(req: AuthRequest, res: Response): Promise<a
         registerNumber: m.registerNumber,
         studentName: student?.fullName || '',
         batch: student?.batch?.name || '',
-        year: student?.year,
+        year: student ? resolveStudentYear(student).year : null,
         section: student?.section,
         semesterNumber: m.semesterNumber,
         subjectCode: m.subjectCode,
@@ -2084,10 +2261,7 @@ export async function downloadMarksTemplateEnhanced(req: AuthRequest, res: Respo
       return sendError(res, 'Invalid assessment type. Must be IA1, IA2, or END_SEM.', 400);
     }
 
-    const students = scope.students.filter((s: any) => {
-      const batchName = s.batch?.name || '';
-      return s.year === year && s.section === section && batchName.includes(academicYear);
-    });
+    const students = studentsInClass(scope.students, { year, section, academicYear });
 
     if (students.length === 0) {
       return sendError(res, 'No students found for the selected class.', 404);
@@ -2230,13 +2404,14 @@ export async function exportMarksReport(req: AuthRequest, res: Response): Promis
       return sendError(res, 'academicYear is required.', 400);
     }
 
-    // Build student filter
+    // Build student filter. The study year is batch-derived (identical rule to
+    // the class list); when no year is requested every resolvable year matches.
     let students = scope.students.filter((s: any) => {
-      const batchName = s.batch?.name || '';
-      const matchYear = !year || s.year === year;
-      const matchSection = !section || s.section === section;
-      const matchBatch = batchName.includes(academicYear);
-      return matchYear && matchSection && matchBatch;
+      if (!studentMatchesSection(s, section || '')) return false;
+      if (!studentMatchesCohort(s, academicYear)) return false;
+      if (!year) return true;
+      const resolved = resolveStudentYear(s);
+      return resolved.known && resolved.year === year;
     });
 
     if (students.length === 0) {
@@ -2264,7 +2439,7 @@ export async function exportMarksReport(req: AuthRequest, res: Response): Promis
         registerNumber: m.registerNumber,
         studentName: student?.fullName || '',
         department: scope.department?.name || '',
-        year: student?.year,
+        year: student ? resolveStudentYear(student).year : null,
         section: student?.section || '',
         batch: student?.batch?.name || '',
         semesterNumber: m.semesterNumber,

@@ -212,7 +212,7 @@ export const InternalMarksMentorPanel: React.FC<Props> = ({ studentId, registerN
       className="card"
       style={{
         padding: '1.25rem',
-        backgroundColor: '#ffffff',
+        backgroundColor: 'var(--surface)',
         border: '1px solid var(--color-slate-200)',
         borderLeft: '5px solid #1976D2',
         borderRadius: '10px',
@@ -255,14 +255,14 @@ export const InternalMarksMentorPanel: React.FC<Props> = ({ studentId, registerN
           borderRadius: '6px',
           marginBottom: '0.9rem',
           background:
-            status === 'ACTIVE' ? 'var(--color-success-50)' : status === 'EXPIRED' ? 'var(--color-warning-50)' : 'var(--color-slate-100)',
+            status === 'ACTIVE' ? 'var(--tone-success-bg)' : status === 'EXPIRED' ? 'var(--tone-warning-bg)' : 'var(--tone-neutral-bg)',
           border:
             status === 'ACTIVE'
-              ? '1px solid #A7F3D0'
+              ? '1px solid var(--tone-success-border)'
               : status === 'EXPIRED'
-                ? '1px solid #FDE68A'
-                : '1px solid var(--color-slate-200)',
-          color: status === 'ACTIVE' ? '#065F46' : status === 'EXPIRED' ? '#92400E' : 'var(--color-slate-600)',
+                ? '1px solid var(--tone-warning-border)'
+                : '1px solid var(--tone-neutral-border)',
+          color: status === 'ACTIVE' ? 'var(--tone-success-fg)' : status === 'EXPIRED' ? 'var(--tone-warning-fg)' : 'var(--tone-neutral-fg)',
         }}
       >
         {status === 'ACTIVE' ? (
@@ -297,10 +297,10 @@ export const InternalMarksMentorPanel: React.FC<Props> = ({ studentId, registerN
         <div
           style={{
             padding: '9px 12px',
-            background: 'var(--color-danger-50)',
-            border: '1px solid #FECACA',
+            background: 'var(--tone-danger-bg)',
+            border: '1px solid var(--tone-danger-border)',
             borderRadius: '6px',
-            color: '#B91C1C',
+            color: 'var(--tone-danger-fg)',
             fontSize: '0.8rem',
             marginBottom: '0.75rem',
           }}
@@ -415,7 +415,7 @@ export const InternalMarksMentorPanel: React.FC<Props> = ({ studentId, registerN
             gap: '0.5rem',
             fontSize: '0.9rem',
             fontWeight: 700,
-            color: 'var(--color-navy-800)',
+            color: 'var(--heading)',
             marginBottom: '0.5rem',
           }}
         >
@@ -492,7 +492,7 @@ export const InternalMarksMentorPanel: React.FC<Props> = ({ studentId, registerN
           <div>
             <div
               style={{
-                background: '#F8F9FA',
+                background: 'var(--surface-subtle)',
                 border: '1px solid var(--color-slate-200)',
                 borderRadius: '8px',
                 padding: '0.85rem 1rem',

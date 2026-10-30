@@ -1,3 +1,4 @@
+import assert from 'node:assert';
 import { calculateArrearStatistics, parseSubjectCodes } from '../utils/arrears.util.js';
 
 function runTests() {
@@ -5,13 +6,13 @@ function runTests() {
 
   // Test 1: parseSubjectCodes
   const parsed1 = parseSubjectCodes('CS8301');
-  console.assert(parsed1.length === 1 && parsed1[0] === 'CS8301', 'Test 1.1 failed');
+  assert(parsed1.length === 1 && parsed1[0] === 'CS8301', 'Test 1.1 failed');
 
   const parsed2 = parseSubjectCodes('CS8301, CS8302; MA8451');
-  console.assert(parsed2.length === 3 && parsed2.includes('MA8451'), 'Test 1.2 failed');
+  assert(parsed2.length === 3 && parsed2.includes('MA8451'), 'Test 1.2 failed');
 
   const parsedEmpty = parseSubjectCodes('Clear / Regular');
-  console.assert(parsedEmpty.length === 0, 'Test 1.3 failed');
+  assert(parsedEmpty.length === 0, 'Test 1.3 failed');
 
   // Test 2: User scenario
   // Semester 03: Arrears = 1, Subject = 24ITT36
@@ -60,22 +61,22 @@ function runTests() {
   console.log('Status Label:', stats.statusLabel);
 
   // Assertions:
-  console.assert(stats.historicalArrearsCount === 1, `Expected historical 1, got ${stats.historicalArrearsCount}`);
-  console.assert(stats.activeArrearsCount === 0, `Expected active 0, got ${stats.activeArrearsCount}`);
-  console.assert(stats.clearedCount === 1, `Expected cleared 1, got ${stats.clearedCount}`);
-  console.assert(stats.statusLabel === '🟢 No Active Arrears', `Expected 🟢 No Active Arrears, got ${stats.statusLabel}`);
+  assert(stats.historicalArrearsCount === 1, `Expected historical 1, got ${stats.historicalArrearsCount}`);
+  assert(stats.activeArrearsCount === 0, `Expected active 0, got ${stats.activeArrearsCount}`);
+  assert(stats.clearedCount === 1, `Expected cleared 1, got ${stats.clearedCount}`);
+  assert(stats.statusLabel === 'Clear', `Expected Clear, got ${stats.statusLabel}`);
 
   const sem3 = stats.formattedSemesters.find((s) => s.semester_number === 3);
-  console.assert(sem3 !== undefined, 'Sem 3 not found');
-  console.assert(sem3!.arrears_count === 0, `Sem 3 arrears_count must be 0 after clearance, got ${sem3?.arrears_count}`);
-  console.assert(sem3!.arrears_subjects === '—', `Sem 3 arrears_subjects must be "—" after clearance, got ${sem3?.arrears_subjects}`);
-  console.assert(sem3!.historical_arrears_count === 1, `Sem 3 historical_arrears_count must remain 1, got ${sem3?.historical_arrears_count}`);
-  console.assert(sem3!.status === 'Clear', `Sem 3 status must be "Clear", got ${sem3?.status}`);
-  console.assert(sem3!.clearance_remarks.includes('24ITT36 Cleared'), `Sem 3 clearance_remarks must include "24ITT36 Cleared", got ${sem3?.clearance_remarks}`);
+  assert(sem3 !== undefined, 'Sem 3 not found');
+  assert(sem3!.arrears_count === 0, `Sem 3 arrears_count must be 0 after clearance, got ${sem3?.arrears_count}`);
+  assert(sem3!.arrears_subjects === '—', `Sem 3 arrears_subjects must be "—" after clearance, got ${sem3?.arrears_subjects}`);
+  assert(sem3!.historical_arrears_count === 1, `Sem 3 historical_arrears_count must remain 1, got ${sem3?.historical_arrears_count}`);
+  assert(sem3!.status === 'Clear', `Sem 3 status must be "Clear", got ${sem3?.status}`);
+  assert(sem3!.clearance_remarks.includes('24ITT36 Cleared'), `Sem 3 clearance_remarks must include "24ITT36 Cleared", got ${sem3?.clearance_remarks}`);
 
   const sem4 = stats.formattedSemesters.find((s) => s.semester_number === 4);
-  console.assert(sem4 !== undefined, 'Sem 4 not found');
-  console.assert(sem4!.arrears_count === 0, `Sem 4 arrears_count must be 0, got ${sem4?.arrears_count}`);
+  assert(sem4 !== undefined, 'Sem 4 not found');
+  assert(sem4!.arrears_count === 0, `Sem 4 arrears_count must be 0, got ${sem4?.arrears_count}`);
 
   // Test 3: Multiple arrears scenario
   // Sem 3: 2 arrears (24ITT36, 24ITT40)
@@ -94,16 +95,16 @@ function runTests() {
     { subjectCode: '24ITT36', clearedInSemester: 4, originalSemester: 3 },
   ]);
 
-  console.assert(stats2.historicalArrearsCount === 2, `Expected historical 2, got ${stats2.historicalArrearsCount}`);
-  console.assert(stats2.activeArrearsCount === 1, `Expected active 1, got ${stats2.activeArrearsCount}`);
-  console.assert(stats2.clearedCount === 1, `Expected cleared 1, got ${stats2.clearedCount}`);
-  console.assert(stats2.statusLabel === '🔴 1 Active Arrear', `Expected 🔴 1 Active Arrear, got ${stats2.statusLabel}`);
-  console.assert(stats2.activeArrearSubjects.includes('24ITT40'), '24ITT40 must remain active');
+  assert(stats2.historicalArrearsCount === 2, `Expected historical 2, got ${stats2.historicalArrearsCount}`);
+  assert(stats2.activeArrearsCount === 1, `Expected active 1, got ${stats2.activeArrearsCount}`);
+  assert(stats2.clearedCount === 1, `Expected cleared 1, got ${stats2.clearedCount}`);
+  assert(stats2.statusLabel === 'Active Arrear', `Expected Active Arrear, got ${stats2.statusLabel}`);
+  assert(stats2.activeArrearSubjects.includes('24ITT40'), '24ITT40 must remain active');
 
   const sem3Multiple = stats2.formattedSemesters.find((s) => s.semester_number === 3);
-  console.assert(sem3Multiple!.arrears_count === 1, `Sem 3 active arrears must be 1, got ${sem3Multiple?.arrears_count}`);
-  console.assert(sem3Multiple!.arrears_subjects === '24ITT40', `Sem 3 active subjects must be 24ITT40, got ${sem3Multiple?.arrears_subjects}`);
-  console.assert(sem3Multiple!.status === 'Active Arrear', `Sem 3 status must be Active Arrear, got ${sem3Multiple?.status}`);
+  assert(sem3Multiple!.arrears_count === 1, `Sem 3 active arrears must be 1, got ${sem3Multiple?.arrears_count}`);
+  assert(sem3Multiple!.arrears_subjects === '24ITT40', `Sem 3 active subjects must be 24ITT40, got ${sem3Multiple?.arrears_subjects}`);
+  assert(sem3Multiple!.status === 'Active Arrear', `Sem 3 status must be Active Arrear, got ${sem3Multiple?.status}`);
 
   console.log('✓ ALL ARREAR CLEARANCE & HISTORY LOGIC TESTS PASSED!');
 }

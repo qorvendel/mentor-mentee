@@ -118,7 +118,7 @@ export const HodPlacementPanel: React.FC = () => {
         <div className="progress-track" style={{ flex: 1 }}>
           <div className="progress-fill" style={{ width: `${pct}%` }} />
         </div>
-        <span style={{ minWidth: 28, textAlign: 'right', fontWeight: 700, color: 'var(--primary-700, #1e40af)' }}>
+        <span style={{ minWidth: 28, textAlign: 'right', fontWeight: 700, color: 'var(--heading)' }}>
           {count}
         </span>
       </div>
@@ -188,7 +188,7 @@ export const HodPlacementPanel: React.FC = () => {
             <div className="overview-summary-card" style={{ borderLeftColor: 'var(--good-500, #22c55e)' }}>
               <CircleCheckBig size={20} />
               <div>
-                <div className="overview-summary-value" style={{ color: 'var(--good-600, #15803d)' }}>
+                <div className="overview-summary-value" style={{ color: 'var(--tone-success-fg)' }}>
                   {s.placed}
                 </div>
                 <div className="overview-summary-label">Placed · {s.placementPercentage}%</div>
@@ -197,7 +197,7 @@ export const HodPlacementPanel: React.FC = () => {
             <div className="overview-summary-card" style={{ borderLeftColor: 'var(--danger-500, #ef4444)' }}>
               <FileWarning size={20} />
               <div>
-                <div className="overview-summary-value" style={{ color: 'var(--danger-600, #b91c1c)' }}>
+                <div className="overview-summary-value" style={{ color: 'var(--tone-danger-fg)' }}>
                   {s.notPlaced}
                 </div>
                 <div className="overview-summary-label">Not placed</div>
@@ -345,9 +345,9 @@ export const HodPlacementPanel: React.FC = () => {
                       <td style={{ fontWeight: 600 }}>{m.mentorName}</td>
                       <td>{m.finalYearMentees}</td>
                       <td>{m.withRecord}</td>
-                      <td style={{ color: 'var(--good-600, #15803d)', fontWeight: 700 }}>{m.placed}</td>
+                      <td style={{ color: 'var(--tone-success-fg)', fontWeight: 700 }}>{m.placed}</td>
                       <td>{m.inProgress}</td>
-                      <td style={{ color: 'var(--danger-600, #b91c1c)' }}>{m.notPlaced}</td>
+                      <td style={{ color: 'var(--tone-danger-fg)' }}>{m.notPlaced}</td>
                       <td>{m.placementPercentage}%</td>
                     </tr>
                   ))}

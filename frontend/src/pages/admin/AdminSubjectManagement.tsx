@@ -776,7 +776,7 @@ export const AdminSubjectManagement: React.FC = () => {
               maxLength={30}
             />
             {formErrors.code && (
-              <small style={{ color: 'var(--color-danger, #B91C1C)' }}>{formErrors.code}</small>
+              <small style={{ color: 'var(--tone-danger-fg)' }}>{formErrors.code}</small>
             )}
           </div>
 
@@ -793,7 +793,7 @@ export const AdminSubjectManagement: React.FC = () => {
               maxLength={150}
             />
             {formErrors.name && (
-              <small style={{ color: 'var(--color-danger, #B91C1C)' }}>{formErrors.name}</small>
+              <small style={{ color: 'var(--tone-danger-fg)' }}>{formErrors.name}</small>
             )}
           </div>
 
@@ -812,7 +812,7 @@ export const AdminSubjectManagement: React.FC = () => {
               error={Boolean(formErrors.departmentIds)}
             />
             {formErrors.departmentIds && (
-              <small style={{ color: 'var(--color-danger, #B91C1C)' }}>{formErrors.departmentIds}</small>
+              <small style={{ color: 'var(--tone-danger-fg)' }}>{formErrors.departmentIds}</small>
             )}
           </div>
 
@@ -832,7 +832,7 @@ export const AdminSubjectManagement: React.FC = () => {
               maxVisibleChips={8}
             />
             {formErrors.semesters && (
-              <small style={{ color: 'var(--color-danger, #B91C1C)' }}>{formErrors.semesters}</small>
+              <small style={{ color: 'var(--tone-danger-fg)' }}>{formErrors.semesters}</small>
             )}
           </div>
 
@@ -855,7 +855,7 @@ export const AdminSubjectManagement: React.FC = () => {
               addLabel={(raw) => `Add academic year “${raw}”`}
             />
             {formErrors.academicYears && (
-              <small style={{ color: 'var(--color-danger, #B91C1C)' }}>{formErrors.academicYears}</small>
+              <small style={{ color: 'var(--tone-danger-fg)' }}>{formErrors.academicYears}</small>
             )}
           </div>
 
@@ -878,7 +878,7 @@ export const AdminSubjectManagement: React.FC = () => {
               addLabel={(raw) => `Add regulation “${raw}”`}
             />
             {formErrors.regulations && (
-              <small style={{ color: 'var(--color-danger, #B91C1C)' }}>{formErrors.regulations}</small>
+              <small style={{ color: 'var(--tone-danger-fg)' }}>{formErrors.regulations}</small>
             )}
           </div>
 
@@ -915,7 +915,7 @@ export const AdminSubjectManagement: React.FC = () => {
               placeholder="100"
             />
             {formErrors.maxMarks && (
-              <small style={{ color: 'var(--color-danger, #B91C1C)' }}>{formErrors.maxMarks}</small>
+              <small style={{ color: 'var(--tone-danger-fg)' }}>{formErrors.maxMarks}</small>
             )}
           </div>
 
@@ -934,7 +934,7 @@ export const AdminSubjectManagement: React.FC = () => {
               placeholder="40"
             />
             {formErrors.passMarks && (
-              <small style={{ color: 'var(--color-danger, #B91C1C)' }}>{formErrors.passMarks}</small>
+              <small style={{ color: 'var(--tone-danger-fg)' }}>{formErrors.passMarks}</small>
             )}
           </div>
 

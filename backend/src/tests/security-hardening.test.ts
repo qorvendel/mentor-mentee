@@ -181,8 +181,11 @@ async function main() {
   const hodCse = await makeHod(cse, 'cse');
   const hodEce = await makeHod(ece, 'ece');
 
-  // Same year/section/batch across both departments so a missing department
+  // Same cohort/section/batch across both departments so a missing department
   // filter in the template generator provably leaks the ECE roster into CSE.
+  // Batch 2024-2028 is III Year in the current 2026-2027 academic calendar; the
+  // stored `year` below is deliberately stale, because class membership is
+  // derived from the admission batch (see academicYear.util.ts).
   const cseStudent = await makeStudent(cse, 'SEC100001', 'Cse Sec One');
   await makeStudent(cse, 'SEC100002', 'Cse Sec Two');
   const eceStudent = await makeStudent(ece, 'SEC900001', 'Ece Sec One');
@@ -190,7 +193,7 @@ async function main() {
   // ── 1. Marks template is department-scoped ────────────────────────────────
   await check('Marks Excel template never leaks another department roster', async () => {
     const q =
-      '/api/hod/marks/template?academicYear=2024-2028&year=1&section=A' +
+      '/api/hod/marks/template?academicYear=2024-2028&year=3&section=A' +
       '&subjectCode=SEC101&subjectName=Security%20Testing&semesterNumber=1&assessmentType=IA1';
     const r = await httpBuffer(q, hodCse.token);
     assert(r.status === 200, `template download -> ${r.status}`);

@@ -16,6 +16,10 @@ export const PrincipalDepartmentCard: React.FC<{
 }> = ({ row, onOpen }) => {
   const hasHod = row.hodCount > 0;
   const lastActivity = row.lastMentoringActivity ? formatShortDay(row.lastMentoringActivity) : null;
+  const mentorShare = row.mentorPercentage ?? 0;
+  const mentorShareLabel = `${Number.isInteger(mentorShare) ? mentorShare : mentorShare.toFixed(1)}%`;
+  const ratio = row.studentMentorRatio ?? row.mentorStudentRatio ?? null;
+  const assignedMentors = row.assignedMentors ?? row.mentors;
 
   return (
     <article className="pd-dept-card">
@@ -39,10 +43,22 @@ export const PrincipalDepartmentCard: React.FC<{
           <div className="pd-dept-stat-value">{row.faculty}</div>
           <div className="pd-dept-stat-label">Faculty</div>
         </div>
-        <div className="pd-dept-stat">
-          <div className="pd-dept-stat-value">{row.mentors}</div>
-          <div className="pd-dept-stat-label">Mentors</div>
+        <div
+          className="pd-dept-stat"
+          title={
+            row.collegeAssignedMentors != null
+              ? `${assignedMentors} of ${row.collegeAssignedMentors} college assigned mentors`
+              : `${assignedMentors} assigned mentor${assignedMentors === 1 ? '' : 's'}`
+          }
+        >
+          <div className="pd-dept-stat-value">{mentorShareLabel}</div>
+          <div className="pd-dept-stat-label">Mentor share</div>
         </div>
+      </div>
+
+      <div className="pd-dept-ratio">
+        <span>Mentor–student ratio</span>
+        <strong>{ratio || 'N/A'}</strong>
       </div>
 
       <div className="pd-dept-coverage">

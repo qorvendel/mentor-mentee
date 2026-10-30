@@ -1,0 +1,120 @@
+﻿
+### Local file store ready at A:\mini projects\New folder\backend\.test-data\full-system-verify\data
+Local file storage ready (TEMPORARY - development only)
+WARNING: Temporary local file storage. Replace with a persistent database/storage implementation before production deployment.
+Data directory: A:\mini projects\New folder\backend\.test-data\full-system-verify\data
+Environment: development
+WARNING: data lives on this host's filesystem only. A redeploy, a rebuild or a change of host discards it unless DATA_DIR points at a persistent volume.
+Running local file storage verification...
+  students                          0 record(s)
+  faculties                         0 record(s)
+  mentor_assignments                0 record(s)
+  counselling_records               0 record(s)
+  academic_records                  0 record(s)
+  student_documents                 0 record(s)
+  meetings                          0 record(s)
+  monthly_progresses                0 record(s)
+  users                             0 record(s)
+  subjects                          0 record(s)
+Data directory: A:\mini projects\New folder\backend\.test-data\full-system-verify\data (A:\mini projects\New folder\backend\.test-data\full-system-verify\data)
+Γ£ô 19 collections are readable and writable.
+Γ£ô 0 permanent record(s) verified; none expire.
+Γ£ô Unique constraints (registerNumber, email, username, employeeId, code) are enforced on write.
+Ensuring clean institutional configuration in the local file store...
+[Bootstrap] Created institutional department: AUTO - Automobile Engineering
+[Bootstrap] Created institutional department: BME - Biomedical Engineering
+[Bootstrap] Created institutional department: CSE - Computer Science and Engineering
+[Bootstrap] Created institutional department: CIVIL - Civil Engineering
+[Bootstrap] Created institutional department: CSD - Computer Science and Design
+[Bootstrap] Created institutional department: CSE_IOT - Computer Science and Engineering (IOT)
+[Bootstrap] Created institutional department: CSE_CS - Computer Science and Engineering (Cyber Security)
+[Bootstrap] Created institutional department: ECE - Electronics and Communication Engineering
+[Bootstrap] Created institutional department: EEE - Electrical and Electronics Engineering
+[Bootstrap] Created institutional department: MECH - Mechanical Engineering
+[Bootstrap] Created institutional department: IT - Information Technology
+[Bootstrap] Created institutional department: SFE - Safety and Fire Engineering
+[Bootstrap] Created institutional department: MCA - Master of Computer Applications (MCA)
+[Bootstrap] Created institutional department: MBA - Management Studies (MBA)
+[Bootstrap] Created institutional department: AIDS - Artificial Intelligence and Data Science
+[Bootstrap] Created institutional batch: 2022-2026
+[Bootstrap] Created institutional batch: 2023-2027
+[Bootstrap] Created institutional batch: 2024-2028
+[Bootstrap] Created institutional batch: 2025-2029
+[Bootstrap] Initialized primary Administrator account (admin).
+[Bootstrap] Initialized default Principal account (principal). First login requires a password change.
+[Bootstrap] Initializing institutional feeder schools directory...
+[Bootstrap] Seeded 78 feeder schools across Tamil Nadu.
+Γ£ô Institutional bootstrap completed: System configuration and indexes verified.
+[meeting-reminders] automatic synchronisation armed (every 3600000 ms)
+[follow-up-reminders] automatic reconciliation armed (every 3600000 ms)
+Grammar lexicon ready: 3,70,103 words, 50,000 ranked, loaded in 242ms.
+============================================================
+KSRCE Digital Mentor-Mentee Management Server
+K.S.R. College of Engineering (Tiruchengode)
+Running on: http://localhost:5140
+Health endpoint: http://localhost:5140/api/health
+Secure document storage (authenticated): A:\mini projects\New folder\backend\.test-data\full-system-verify\uploads\documents
+============================================================
+node.exe : Temporary local file storage. Replace with a persistent database/storage implementation before production 
+deployment.
+At line:1 char:1
++ & "C:\Program Files\nodejs/node.exe" "C:\Users\vishn\AppData\Roaming\ ...
++ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (Temporary local...ion deployment.:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+TEMPORARY LOCAL FILE STORAGE. Records live as JSON in backend/data and uploads as files in backend/storage/uploads. 
+Both are lost on a redeploy or a change of host unless DATA_DIR / UPLOADS_DIR point at a persistent volume.
+### Real server listening on http://127.0.0.1:5140
+
+ΓöÇΓöÇ Steps 1ΓÇô3: auth, token integrity, role boundaries ΓöÇΓöÇ
+  [PASS] Health answers and all five roles authenticate
+         evidence: health 200; ADMIN/HOD/FACULTY/STUDENT sessions all resolve
+  [PASS] A tampered or absent token is refused (401)
+         evidence: no token ΓåÆ 401; tampered token ΓåÆ 401
+  [PASS] Role boundaries hold across admin, analytics and report routers
+         evidence: 403 for studentΓåÆaudit/analytics/readiness, facultyΓåÆaudit/departments; 200 for HODΓåÆdepartments
+  [PASS] Navigation cleanup changed MENUS only: hidden routes neither grant nor widen access
+         evidence: admin mentoring dashboard 403 for STUDENT/FACULTY/HOD + 200 for ADMIN; early-warning settings 403 for STUDENT/FACULTY + 200 for ADMIN; anonymous copilot 401
+ΓöÇΓöÇ Steps 4ΓÇô11: core surfaces still answer ΓöÇΓöÇ
+  [PASS] The mentor dashboard, leaderboard and audit trail answer for authorised roles
+         evidence: mentor dashboard 200; leaderboard 200; audit trail 200
+  [PASS] Step 9 follow-ups and Step 10 growth plans answer and carry the item lists
+         evidence: follow-ups 1 item(s); growth plans 1 goal(s)
+ΓöÇΓöÇ Step 5/14: analytics agrees with the dedicated list endpoints ΓöÇΓöÇ
+  [PASS] Analytics overview exposes the Step 14 growth-plan and follow-up blocks
+         evidence: growthPlans.total=1 (4 canonical statuses); followUps.total=0
+  [PASS] The analytics totals EQUAL what the dedicated lists return
+         evidence: analytics growthPlans.total === list length (1); byStatus sums to the same total
+ΓöÇΓöÇ Steps 12ΓÇô16: readiness, certificates, actions, notifications ΓöÇΓöÇ
+  [PASS] Step 12 readiness: overview lists the scope, a student reads only their own
+         evidence: overview 3 student(s); own record 200; another student's 403
+  [PASS] Step 13 certificates are read-only for the caller and scoped
+         evidence: own 200; another student 403; a POST to the read-only router ΓåÆ 404
+  [PASS] Step 15 counselling actions stay inside the mentor scope, and sources cannot cross
+         evidence: 1 action(s), all within scope; a follow-up PATCH of a counselling action ΓåÆ 409
+  [PASS] Step 16 notification centre answers with its summary and pagination
+         evidence: notifications 1; unread 1; summary.total 1
+ΓöÇΓöÇ Step 17: the export centre produces real, cross-consistent files ΓöÇΓöÇ
+  [PASS] Each role's catalogue is the size its authority allows
+         evidence: ADMIN 4 ┬╖ HOD 4 ┬╖ FACULTY 3 ┬╖ STUDENT 2, each with a server-computed scope
+  [PASS] Every report in the ADMIN catalogue downloads as a parseable file
+         evidence: header + rows for all four ΓåÆ placement-readiness:3, certificates-achievements:0, follow-up-actions:1, department-comparison:15
+  [PASS] The readiness export row count EQUALS the readiness dashboard count
+         evidence: export 3 student rows === readiness list 3
+  [PASS] The export endpoint is read-only (no mutation verb)
+         evidence: POST 404; DELETE 404 ΓÇö the centre only ever reads
+ΓöÇΓöÇ Privacy + no-attendance sweep across the whole system ΓöÇΓöÇ
+  [PASS] The counselling narrative leaks into NO list, dashboard or export payload
+         evidence: narrative marker absent from 12 list/dashboard/export payloads
+  [PASS] The store holds no attendance-alert artefact of any kind
+         evidence: 14 store file(s) scanned; 0 of 6 attendance-alert markers present
+
+=== SUMMARY ===
+  passed: 18
+  failed: 0
+  store:  A:\mini projects\New folder\backend\.test-data\full-system-verify\data
+===============================================================
+
+ALL FULL-SYSTEM TESTS PASSED! (100% GREEN)
+

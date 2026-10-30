@@ -506,8 +506,8 @@ export const StudentDocumentsManager: React.FC<StudentDocumentsManagerProps> = (
             fontSize: '0.82rem',
             fontWeight: activeFilter === 'ALL' ? 700 : 500,
             border: 'none',
-            backgroundColor: activeFilter === 'ALL' ? '#0B2545' : '#F1F5F9',
-            color: activeFilter === 'ALL' ? '#ffffff' : '#475569',
+            backgroundColor: activeFilter === 'ALL' ? '#0B2545' : 'var(--surface-sunken)',
+            color: activeFilter === 'ALL' ? '#ffffff' : 'var(--text-secondary)',
             cursor: 'pointer',
             transition: 'all 0.2s',
           }}
@@ -524,8 +524,8 @@ export const StudentDocumentsManager: React.FC<StudentDocumentsManagerProps> = (
             fontSize: '0.82rem',
             fontWeight: activeFilter === 'FORM' ? 700 : 500,
             border: 'none',
-            backgroundColor: activeFilter === 'FORM' ? '#C59B27' : '#F1F5F9',
-            color: activeFilter === 'FORM' ? '#ffffff' : '#475569',
+            backgroundColor: activeFilter === 'FORM' ? 'var(--accent)' : 'var(--surface-sunken)',
+            color: activeFilter === 'FORM' ? 'var(--color-navy-900)' : 'var(--text-secondary)',
             cursor: 'pointer',
             transition: 'all 0.2s',
           }}
@@ -542,8 +542,8 @@ export const StudentDocumentsManager: React.FC<StudentDocumentsManagerProps> = (
             fontSize: '0.82rem',
             fontWeight: activeFilter === 'CERTIFICATES' ? 700 : 500,
             border: 'none',
-            backgroundColor: activeFilter === 'CERTIFICATES' ? '#0B2545' : '#F1F5F9',
-            color: activeFilter === 'CERTIFICATES' ? '#ffffff' : '#475569',
+            backgroundColor: activeFilter === 'CERTIFICATES' ? '#0B2545' : 'var(--surface-sunken)',
+            color: activeFilter === 'CERTIFICATES' ? '#ffffff' : 'var(--text-secondary)',
             cursor: 'pointer',
             transition: 'all 0.2s',
           }}
@@ -561,8 +561,8 @@ export const StudentDocumentsManager: React.FC<StudentDocumentsManagerProps> = (
               fontSize: '0.82rem',
               fontWeight: activeFilter === 'OTHER' ? 700 : 500,
               border: 'none',
-              backgroundColor: activeFilter === 'OTHER' ? '#0B2545' : '#F1F5F9',
-              color: activeFilter === 'OTHER' ? '#ffffff' : '#475569',
+              backgroundColor: activeFilter === 'OTHER' ? '#0B2545' : 'var(--surface-sunken)',
+              color: activeFilter === 'OTHER' ? '#ffffff' : 'var(--text-secondary)',
               cursor: 'pointer',
               transition: 'all 0.2s',
             }}
@@ -574,7 +574,7 @@ export const StudentDocumentsManager: React.FC<StudentDocumentsManagerProps> = (
 
       {/* Loading & Error States */}
       {loading && (
-        <div style={{ textAlign: 'center', padding: '3rem', color: '#64748B' }}>
+        <div style={{ textAlign: 'center', padding: '3rem', color: 'var(--text-tertiary)' }}>
           Loading student documents...
         </div>
       )}
@@ -662,7 +662,7 @@ export const StudentDocumentsManager: React.FC<StudentDocumentsManagerProps> = (
                   justifyContent: 'space-between',
                   padding: '1.25rem',
                   borderRadius: '12px',
-                  backgroundColor: '#ffffff',
+                  backgroundColor: 'var(--surface)',
                   boxShadow: '0 2px 6px rgba(0,0,0,0.05)',
                   border: isPrimaryForm
                     ? '2px solid #C59B27'
@@ -694,8 +694,8 @@ export const StudentDocumentsManager: React.FC<StudentDocumentsManagerProps> = (
                         style={{
                           fontSize: '0.75rem',
                           fontWeight: 800,
-                          backgroundColor: isPrimaryForm ? '#FEF3C7' : '#F1F5F9',
-                          color: isPrimaryForm ? '#92400E' : '#475569',
+                          backgroundColor: isPrimaryForm ? 'var(--tone-gold-bg)' : 'var(--tone-neutral-bg)',
+                          color: isPrimaryForm ? 'var(--tone-gold-fg)' : 'var(--tone-neutral-fg)',
                           padding: '2px 8px',
                           borderRadius: '6px',
                         }}
@@ -727,8 +727,8 @@ export const StudentDocumentsManager: React.FC<StudentDocumentsManagerProps> = (
                             fontWeight: 700,
                             padding: '3px 8px',
                             borderRadius: '6px',
-                            backgroundColor: '#F5F3FF',
-                            color: '#6D28D9',
+                            backgroundColor: 'var(--surface-tint)',
+                            color: 'var(--tone-info-fg)',
                           }}
                           title="Uploaded from My Progress (Achievements). Manage this certificate from the My Progress tab."
                         >
@@ -774,7 +774,7 @@ export const StudentDocumentsManager: React.FC<StudentDocumentsManagerProps> = (
                         style={{
                           fontSize: '0.95rem',
                           fontWeight: 700,
-                          color: '#0B2545',
+                          color: 'var(--text-primary)',
                           margin: 0,
                           lineHeight: 1.35,
                           wordBreak: 'break-word',
@@ -784,7 +784,7 @@ export const StudentDocumentsManager: React.FC<StudentDocumentsManagerProps> = (
                       </h4>
 
                       {doc.title && doc.title !== doc.fileName && (
-                        <div style={{ fontSize: '0.78rem', color: '#64748B', marginTop: '2px', wordBreak: 'break-word' }}>
+                        <div style={{ fontSize: '0.78rem', color: 'var(--text-tertiary)', marginTop: '2px', wordBreak: 'break-word' }}>
                           {doc.title}
                         </div>
                       )}
@@ -795,14 +795,14 @@ export const StudentDocumentsManager: React.FC<StudentDocumentsManagerProps> = (
                   <div
                     style={{
                       fontSize: '0.8rem',
-                      color: '#475569',
+                      color: 'var(--text-secondary)',
                       marginTop: '0.75rem',
                       paddingTop: '0.5rem',
-                      borderTop: '1px dashed #F1F5F9',
+                      borderTop: '1px dashed var(--color-slate-100)',
                       lineHeight: 1.5,
                     }}
                   >
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '5px', color: '#64748B' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '5px', color: 'var(--text-tertiary)' }}>
                       <Calendar size={13} aria-hidden="true" />
                       <span>
                         Uploaded: <strong>{formattedDate}</strong>
@@ -813,7 +813,7 @@ export const StudentDocumentsManager: React.FC<StudentDocumentsManagerProps> = (
                     </div>
 
                     {!isPrimaryForm && doc.category && doc.category !== 'Other' && (
-                      <div style={{ marginTop: '4px', fontSize: '0.75rem', color: '#C59B27', fontWeight: 600 }}>
+                      <div style={{ marginTop: '4px', fontSize: '0.75rem', color: 'var(--accent-text)', fontWeight: 600 }}>
                         Category: {doc.category}
                       </div>
                     )}
@@ -836,10 +836,10 @@ export const StudentDocumentsManager: React.FC<StudentDocumentsManagerProps> = (
                         style={{
                           marginTop: '8px',
                           padding: '6px 8px',
-                          backgroundColor: '#FEF2F2',
-                          border: '1px solid #FCA5A5',
+                          backgroundColor: 'var(--tone-danger-bg)',
+                          border: '1px solid var(--tone-danger-border)',
                           borderRadius: '6px',
-                          color: '#991B1B',
+                          color: 'var(--tone-danger-fg)',
                           fontSize: '0.75rem',
                         }}
                       >
@@ -855,10 +855,10 @@ export const StudentDocumentsManager: React.FC<StudentDocumentsManagerProps> = (
                         style={{
                           marginTop: '8px',
                           padding: '6px 8px',
-                          backgroundColor: '#FFFBEB',
-                          border: '1px solid #FDE68A',
+                          backgroundColor: 'var(--tone-warning-bg)',
+                          border: '1px solid var(--tone-warning-border)',
                           borderRadius: '6px',
-                          color: '#92400E',
+                          color: 'var(--tone-warning-fg)',
                           fontSize: '0.75rem',
                         }}
                       >
@@ -878,7 +878,7 @@ export const StudentDocumentsManager: React.FC<StudentDocumentsManagerProps> = (
                     alignItems: 'center',
                     marginTop: '1rem',
                     paddingTop: '0.75rem',
-                    borderTop: '1px solid #F1F5F9',
+                    borderTop: '1px solid var(--color-slate-100)',
                     gap: '0.5rem',
                     flexWrap: 'wrap',
                   }}
@@ -1039,7 +1039,7 @@ export const StudentDocumentsManager: React.FC<StudentDocumentsManagerProps> = (
 
           <div className="form-group">
             <label className="form-label">
-              Certificate Title / Name <span style={{ color: '#DC2626' }}>*</span>
+              Certificate Title / Name <span style={{ color: 'var(--tone-danger-fg)' }}>*</span>
             </label>
             <input
               type="text"
@@ -1054,7 +1054,7 @@ export const StudentDocumentsManager: React.FC<StudentDocumentsManagerProps> = (
           <div className="grid-cols-2">
             <div className="form-group">
               <label className="form-label">
-                Document Type <span style={{ color: '#DC2626' }}>*</span>
+                Document Type <span style={{ color: 'var(--tone-danger-fg)' }}>*</span>
               </label>
               <select
                 className="form-control"
@@ -1131,7 +1131,7 @@ export const StudentDocumentsManager: React.FC<StudentDocumentsManagerProps> = (
 
           <div className="form-group">
             <label className="form-label">
-              Select Certificate File (PDF, JPG, JPEG, PNG • Max 10MB) <span style={{ color: '#DC2626' }}>*</span>
+              Select Certificate File (PDF, JPG, JPEG, PNG • Max 10MB) <span style={{ color: 'var(--tone-danger-fg)' }}>*</span>
             </label>
             <input
               type="file"
@@ -1141,7 +1141,7 @@ export const StudentDocumentsManager: React.FC<StudentDocumentsManagerProps> = (
               onChange={handleFileChange}
             />
             {selectedFile && (
-              <div style={{ fontSize: '0.75rem', color: '#059669', marginTop: '4px', fontWeight: 600 }}>
+              <div style={{ fontSize: '0.75rem', color: 'var(--tone-success-fg)', marginTop: '4px', fontWeight: 600 }}>
                 Selected: {selectedFile.name} ({Math.round(selectedFile.size / 1024)} KB)
               </div>
             )}
@@ -1154,7 +1154,7 @@ export const StudentDocumentsManager: React.FC<StudentDocumentsManagerProps> = (
                   display: 'flex',
                   justifyContent: 'space-between',
                   fontSize: '0.8rem',
-                  color: '#64748B',
+                  color: 'var(--text-tertiary)',
                   marginBottom: '4px',
                 }}
               >
@@ -1165,7 +1165,7 @@ export const StudentDocumentsManager: React.FC<StudentDocumentsManagerProps> = (
                 style={{
                   width: '100%',
                   height: '8px',
-                  backgroundColor: '#E2E8F0',
+                  backgroundColor: 'var(--surface-sunken)',
                   borderRadius: '4px',
                   overflow: 'hidden',
                 }}
@@ -1213,7 +1213,7 @@ export const StudentDocumentsManager: React.FC<StudentDocumentsManagerProps> = (
           onClose={() => setSelectedDocForVerify(null)}
         >
           <form onSubmit={handleVerifySubmit}>
-            <div style={{ marginBottom: '1rem', fontSize: '0.85rem', color: '#475569', lineHeight: 1.6 }}>
+            <div style={{ marginBottom: '1rem', fontSize: '0.85rem', color: 'var(--text-secondary)', lineHeight: 1.6 }}>
               <div>File: <strong>{selectedDocForVerify.fileName}</strong></div>
               <div>Category: <strong>{selectedDocForVerify.category}</strong></div>
               {selectedDocForVerify.eventName && <div>Event: <strong>{selectedDocForVerify.eventName}</strong></div>}
@@ -1233,7 +1233,7 @@ export const StudentDocumentsManager: React.FC<StudentDocumentsManagerProps> = (
                     checked={verifyAction === 'Verified'}
                     onChange={() => setVerifyAction('Verified')}
                   />
-                  <span style={{ color: '#059669', fontWeight: 600 }}>
+                  <span style={{ color: 'var(--tone-success-fg)', fontWeight: 600 }}>
                     Confirm — make this an official verified record
                   </span>
                 </label>
@@ -1247,7 +1247,7 @@ export const StudentDocumentsManager: React.FC<StudentDocumentsManagerProps> = (
                     checked={verifyAction === 'Approved'}
                     onChange={() => setVerifyAction('Approved')}
                   />
-                  <span style={{ color: '#1D4ED8', fontWeight: 600 }}>
+                  <span style={{ color: 'var(--tone-info-fg)', fontWeight: 600 }}>
                     Approve — let the student edit and submit
                   </span>
                 </label>
@@ -1260,14 +1260,14 @@ export const StudentDocumentsManager: React.FC<StudentDocumentsManagerProps> = (
                   checked={verifyAction === 'Rejected'}
                   onChange={() => setVerifyAction('Rejected')}
                 />
-                <span style={{ color: '#DC2626', fontWeight: 600 }}>Reject with Reason</span>
+                <span style={{ color: 'var(--tone-danger-fg)', fontWeight: 600 }}>Reject with Reason</span>
               </label>
             </div>
 
             {verifyAction === 'Rejected' && (
               <div className="form-group">
                 <label className="form-label">
-                  Rejection Reason <span style={{ color: '#DC2626' }}>*</span>
+                  Rejection Reason <span style={{ color: 'var(--tone-danger-fg)' }}>*</span>
                 </label>
                 <textarea
                   className="form-control"
@@ -1322,14 +1322,14 @@ export const StudentDocumentsManager: React.FC<StudentDocumentsManagerProps> = (
           onClose={() => !savingEdit && setEditingDoc(null)}
         >
           <form onSubmit={handleSaveEdit}>
-            <p style={{ fontSize: '0.82rem', color: '#475569', marginBottom: '1rem', lineHeight: 1.6 }}>
+            <p style={{ fontSize: '0.82rem', color: 'var(--text-secondary)', marginBottom: '1rem', lineHeight: 1.6 }}>
               Correct the details below, then save. Saving keeps this record editable; use
               <strong> Submit</strong> afterwards to send it to your mentor for review. The
               certificate file itself cannot be changed after upload.
             </p>
 
             <div className="form-group">
-              <label className="form-label">Title <span style={{ color: '#DC2626' }}>*</span></label>
+              <label className="form-label">Title <span style={{ color: 'var(--tone-danger-fg)' }}>*</span></label>
               <input
                 type="text"
                 className="form-control"
@@ -1429,8 +1429,8 @@ export const StudentDocumentsManager: React.FC<StudentDocumentsManagerProps> = (
 
             {!previewLoading && previewError && (
               <div style={{ padding: '2.5rem 1rem' }}>
-                <AlertTriangle size={30} style={{ color: '#DC2626', marginBottom: '0.5rem' }} />
-                <p style={{ fontSize: '0.85rem', color: '#DC2626', fontWeight: 600 }}>{previewError}</p>
+                <AlertTriangle size={30} style={{ color: 'var(--tone-danger-fg)', marginBottom: '0.5rem' }} />
+                <p style={{ fontSize: '0.85rem', color: 'var(--tone-danger-fg)', fontWeight: 600 }}>{previewError}</p>
               </div>
             )}
 
@@ -1464,7 +1464,7 @@ export const StudentDocumentsManager: React.FC<StudentDocumentsManagerProps> = (
               style={{
                 fontSize: '0.75rem',
                 fontWeight: 700,
-                color: previewDoc.isPrimary ? '#C59B27' : '#2563EB',
+                color: previewDoc.isPrimary ? 'var(--accent-text)' : 'var(--tone-info-fg)',
               }}
             >
               {previewDoc.isPrimary ? 'Official Student Details Form' : previewDoc.category}
@@ -1505,13 +1505,13 @@ export const StudentDocumentsManager: React.FC<StudentDocumentsManagerProps> = (
           }}
         >
           <div style={{ padding: '0.5rem 0' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '10px', color: '#DC2626', marginBottom: '1rem' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '10px', color: 'var(--tone-danger-fg)', marginBottom: '1rem' }}>
               <AlertTriangle size={24} />
               <h4 style={{ margin: 0, fontSize: '1rem', fontWeight: 700 }}>
                 Permanent Deletion Warning
               </h4>
             </div>
-            <p style={{ fontSize: '0.875rem', color: '#475569', lineHeight: 1.5, margin: '0 0 0.75rem 0' }}>
+            <p style={{ fontSize: '0.875rem', color: 'var(--text-secondary)', lineHeight: 1.5, margin: '0 0 0.75rem 0' }}>
               Are you sure you want to permanently delete <strong>ALL</strong> uploaded documents and certificates for this student?
               This will remove all document records from MongoDB and permanently delete all physical files from disk.
               This action cannot be undone.
@@ -1521,13 +1521,13 @@ export const StudentDocumentsManager: React.FC<StudentDocumentsManagerProps> = (
                 display: 'flex',
                 alignItems: 'flex-start',
                 gap: '8px',
-                background: '#FFFBEB',
-                border: '1px solid #FDE68A',
+                background: 'var(--tone-warning-bg)',
+                border: '1px solid var(--tone-warning-border)',
                 borderRadius: '6px',
                 padding: '10px 12px',
                 marginBottom: '1.25rem',
                 fontSize: '0.8rem',
-                color: '#92400E',
+                color: 'var(--tone-warning-fg)',
                 lineHeight: 1.45,
               }}
             >

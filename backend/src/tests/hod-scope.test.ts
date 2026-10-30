@@ -371,6 +371,69 @@ async function main() {
     return `2 sessions / 2 mentored / 1 pending / 67% / 1 active of 2 mentors; pending=${d.pendingStudents[0].registerNumber}`;
   });
 
+  // ── 6b. Pending-records table (task 10) ───────────────────────────────────
+  await check('Pending table lists ONLY genuinely un-mentored students, with matching count', async () => {
+    const r = await http('GET', '/api/hod/report-30-day', { token: hodCse.token });
+    assert(r.status === 200, `GET /api/hod/report-30-day -> ${r.status}`);
+    const d = r.body.data;
+
+    // The heading count the UI renders is pendingStudents.length, and the server
+    // total must agree with it exactly.
+    assert(
+      d.totals.studentsPending === d.pendingStudents.length,
+      `heading count ${d.totals.studentsPending} != rows ${d.pendingStudents.length}`
+    );
+    assert(d.pendingStudents.length === 1, `expected exactly 1 pending row, got ${d.pendingStudents.length}`);
+    // Each row carries its own register number, name and batch (no cross-row bleed).
+    const row = d.pendingStudents[0];
+    assert(row.id === cseS3.id, 'the wrong student is listed as pending');
+    assert(!!row.registerNumber, 'pending row has no register number');
+    assert(!!row.fullName, 'pending row has no student name');
+    return `count ${d.totals.studentsPending} == rows ${d.pendingStudents.length}; row = ${row.registerNumber} / ${row.fullName}`;
+  });
+
+  await check('A student mentored only OUTSIDE the period is genuinely pending (period filter honoured)', async () => {
+    // cseS3's only counselling record is 70 days old — outside the 30-day window —
+    // so it must NOT count as coverage for this period.
+    const d = (await http('GET', '/api/hod/report-30-day', { token: hodCse.token })).body.data;
+    const pendingIds = d.pendingStudents.map((p: any) => p.id);
+    assert(pendingIds.includes(cseS3.id), 'the out-of-period student was wrongly counted as mentored');
+    // ...and a mentored student must NOT appear.
+    assert(!pendingIds.includes(cseS1.id), 'a mentored student leaked into the pending list');
+    assert(!pendingIds.includes(cseS2.id), 'a mentored student leaked into the pending list');
+    return `out-of-period student pending; both in-period mentored students absent`;
+  });
+
+  await check('Pending rows carry the student\'s register number, batch and mentor together', async () => {
+    const d = (await http('GET', '/api/hod/report-30-day', { token: hodCse.token })).body.data;
+    const row = d.pendingStudents[0];
+    assert(row.registerNumber === 'HODCSE003', `register number ${row.registerNumber} != HODCSE003`);
+    assert(row.batch === '2024-2028' || !!row.batch, `batch not associated (${row.batch})`);
+    // cseS3 has a B-department mentor assignment in the fixture; the name must be
+    // the one bound to THAT student, not a neighbour's.
+    assert(row.mentorId === cseMentorB.id, `mentor id ${row.mentorId} != ${cseMentorB.id}`);
+    return `${row.registerNumber} / ${row.fullName} / batch ${row.batch} / mentor ${row.mentorName}`;
+  });
+
+  await check('Pending list is empty (not fabricated) when a window covers every student', async () => {
+    // cseS1 and cseS2 were mentored within the 30-day window; the report's
+    // per-mentor rows show the covered/not-covered split from the SAME window the
+    // pending table uses, so a fully covered mentor must report 0 pending here.
+    const d = (await http('GET', '/api/hod/report-30-day', { token: hodCse.token })).body.data;
+    const a = d.reportMentors.find((m: any) => m.mentorId === cseMentorA.id);
+    assert(a, 'Mentor A missing from the 30-day report');
+    assert(a.totalMentees === 2, `Mentor A totalMentees ${a.totalMentees}, expected 2`);
+    assert(a.pendingStudents === 0, `Mentor A pendingStudents ${a.pendingStudents}, expected 0`);
+    assert(a.notCovered.length === 0, `Mentor A notCovered ${a.notCovered.length}, expected 0`);
+    // A mentor with an un-covered mentee reports exactly that mentee — proving the
+    // empty case above is a real empty result, not a blanket zero.
+    const b = d.reportMentors.find((m: any) => m.mentorId === cseMentorB.id);
+    assert(b, 'Mentor B missing from the 30-day report');
+    assert(b.pendingStudents === 1, `Mentor B pendingStudents ${b.pendingStudents}, expected 1`);
+    assert(b.notCovered.length === 1 && b.notCovered[0].id === cseS3.id, 'Mentor B not-covered list is wrong');
+    return `Mentor A 2/2 covered -> 0 pending; Mentor B 0/1 -> 1 pending (${b.notCovered[0].registerNumber})`;
+  });
+
   // ── 7. Department overview ─────────────────────────────────────────────────
   await check('Department overview reports its own department only', async () => {
     const r = await http('GET', '/api/hod/department-overview', { token: hodCse.token });

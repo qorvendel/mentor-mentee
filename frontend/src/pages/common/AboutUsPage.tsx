@@ -120,7 +120,7 @@ export const AboutUsPage: React.FC = () => {
             width: '76px',
             height: '76px',
             objectFit: 'contain',
-            background: '#fff',
+            background: 'var(--surface)',
             borderRadius: '50%',
             padding: '6px',
             flexShrink: 0,
@@ -145,7 +145,7 @@ export const AboutUsPage: React.FC = () => {
         aria-labelledby="about-platform"
         style={{ marginTop: '1.5rem', padding: '1.5rem', borderTop: '3px solid #F5BD35' }}
       >
-        <h2 id="about-platform" style={{ margin: 0, fontSize: '1.15rem', color: 'var(--color-navy-800)' }}>
+        <h2 id="about-platform" style={{ margin: 0, fontSize: '1.15rem', color: 'var(--heading)' }}>
           {PLATFORM.name}
         </h2>
         <p style={{ margin: '0.6rem 0 0', color: 'var(--color-slate-600)', lineHeight: 1.65, fontSize: '0.92rem' }}>
@@ -160,7 +160,7 @@ export const AboutUsPage: React.FC = () => {
       <section aria-labelledby="about-capabilities" style={{ marginTop: '1.5rem' }}>
         <h2
           id="about-capabilities"
-          style={{ margin: '0 0 0.9rem', fontSize: '1.05rem', color: 'var(--color-navy-800)' }}
+          style={{ margin: '0 0 0.9rem', fontSize: '1.05rem', color: 'var(--heading)' }}
         >
           What the platform provides
         </h2>
@@ -184,13 +184,13 @@ export const AboutUsPage: React.FC = () => {
                     height: '36px',
                     borderRadius: '10px',
                     backgroundColor: 'var(--color-navy-50)',
-                    color: 'var(--color-navy-800)',
+                    color: 'var(--heading)',
                     flexShrink: 0,
                   }}
                 >
                   {cap.icon}
                 </span>
-                <h3 style={{ margin: 0, fontSize: '0.95rem', color: 'var(--color-navy-800)' }}>{cap.title}</h3>
+                <h3 style={{ margin: 0, fontSize: '0.95rem', color: 'var(--heading)' }}>{cap.title}</h3>
               </div>
               <p style={{ margin: 0, fontSize: '0.83rem', color: 'var(--color-slate-500)', lineHeight: 1.55 }}>
                 {cap.body}
@@ -212,7 +212,7 @@ export const AboutUsPage: React.FC = () => {
         <section className="card" aria-labelledby="about-contact" style={{ padding: '1.35rem' }}>
           <h2
             id="about-contact"
-            style={{ margin: '0 0 0.75rem', fontSize: '1rem', color: 'var(--color-navy-800)', display: 'flex', alignItems: 'center', gap: '0.5rem' }}
+            style={{ margin: '0 0 0.75rem', fontSize: '1rem', color: 'var(--heading)', display: 'flex', alignItems: 'center', gap: '0.5rem' }}
           >
             <School size={18} /> Institution
           </h2>
@@ -227,7 +227,7 @@ export const AboutUsPage: React.FC = () => {
                 href={`https://${INSTITUTION.website}`}
                 target="_blank"
                 rel="noopener noreferrer"
-                style={{ color: 'var(--color-navy-700, #1d4ed8)' }}
+                style={{ color: 'var(--heading)' }}
               >
                 {INSTITUTION.website}
               </a>
@@ -238,7 +238,7 @@ export const AboutUsPage: React.FC = () => {
         <section className="card" aria-labelledby="about-about" style={{ padding: '1.35rem' }}>
           <h2
             id="about-about"
-            style={{ margin: '0 0 0.75rem', fontSize: '1rem', color: 'var(--color-navy-800)', display: 'flex', alignItems: 'center', gap: '0.5rem' }}
+            style={{ margin: '0 0 0.75rem', fontSize: '1rem', color: 'var(--heading)', display: 'flex', alignItems: 'center', gap: '0.5rem' }}
           >
             <ShieldAlert size={18} /> About this system
           </h2>

@@ -62,11 +62,11 @@ export const DiscussionWithSelect: React.FC<DiscussionWithSelectProps> = ({
           display: 'block',
           fontWeight: 700,
           fontSize: '0.85rem',
-          color: '#0F172A',
+          color: 'var(--text-primary)',
           marginBottom: '0.45rem',
         }}
       >
-        Discussion With {required && <span style={{ color: '#DC2626' }}>*</span>}
+        Discussion With {required && <span style={{ color: 'var(--tone-danger-fg)' }}>*</span>}
       </label>
 
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.6rem' }}>
@@ -124,13 +124,13 @@ export const DiscussionWithSelect: React.FC<DiscussionWithSelectProps> = ({
       )}
 
       {required && selected.length === 0 && (
-        <div style={{ fontSize: '0.78rem', color: '#DC2626', marginTop: '0.4rem', fontWeight: 600 }}>
+        <div style={{ fontSize: '0.78rem', color: 'var(--tone-danger-fg)', marginTop: '0.4rem', fontWeight: 600 }}>
           Select who this discussion was held with.
         </div>
       )}
 
       {error && (
-        <div style={{ fontSize: '0.78rem', color: '#DC2626', marginTop: '0.4rem', fontWeight: 600 }}>
+        <div style={{ fontSize: '0.78rem', color: 'var(--tone-danger-fg)', marginTop: '0.4rem', fontWeight: 600 }}>
           {error}
         </div>
       )}

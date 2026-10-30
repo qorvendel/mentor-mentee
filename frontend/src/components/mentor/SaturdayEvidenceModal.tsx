@@ -171,14 +171,14 @@ export const SaturdayEvidenceModal: React.FC<SaturdayEvidenceModalProps> = ({
   return (
     <Modal isOpen={isOpen} onClose={submitting ? () => {} : onClose} title="Saturday Common Meeting Evidence">
       <form onSubmit={handleSubmit}>
-        <div style={{ fontSize: '0.78rem', color: '#475569', marginBottom: '1rem', lineHeight: 1.5 }}>
+        <div style={{ fontSize: '0.78rem', color: 'var(--text-secondary)', marginBottom: '1rem', lineHeight: 1.5 }}>
           Photos taken at a Saturday meeting are shared by everyone present. Upload once and each
           selected participant gets a reference to the same file.
         </div>
 
         <div className="form-group" style={{ marginBottom: '1.15rem' }}>
           <label className="form-label" style={{ fontWeight: 700, fontSize: '0.85rem' }}>
-            Meeting Date <span style={{ color: '#DC2626' }}>*</span>
+            Meeting Date <span style={{ color: 'var(--tone-danger-fg)' }}>*</span>
           </label>
           <input
             type="date"
@@ -188,7 +188,7 @@ export const SaturdayEvidenceModal: React.FC<SaturdayEvidenceModalProps> = ({
             style={{ fontSize: '0.88rem', minHeight: '42px' }}
           />
           {errors.meetingDate && (
-            <div style={{ fontSize: '0.78rem', color: '#DC2626', marginTop: '0.3rem', fontWeight: 600 }}>
+            <div style={{ fontSize: '0.78rem', color: 'var(--tone-danger-fg)', marginTop: '0.3rem', fontWeight: 600 }}>
               {errors.meetingDate}
             </div>
           )}
@@ -197,14 +197,14 @@ export const SaturdayEvidenceModal: React.FC<SaturdayEvidenceModalProps> = ({
         {/* Participants */}
         <div className="form-group" style={{ marginBottom: '1.15rem' }}>
           <label className="form-label" style={{ fontWeight: 700, fontSize: '0.85rem' }}>
-            Participating Students <span style={{ color: '#DC2626' }}>*</span>
+            Participating Students <span style={{ color: 'var(--tone-danger-fg)' }}>*</span>
           </label>
           {loadingMentees ? (
-            <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', fontSize: '0.82rem', color: '#64748B' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', fontSize: '0.82rem', color: 'var(--text-tertiary)' }}>
               <Loader2 size={14} className="spin" /> Loading your mentees...
             </div>
           ) : mentees.length === 0 ? (
-            <div style={{ fontSize: '0.8rem', color: '#991B1B', fontWeight: 600 }}>
+            <div style={{ fontSize: '0.8rem', color: 'var(--tone-danger-fg)', fontWeight: 600 }}>
               No mentees are assigned to you, so there is no one to record a meeting for.
             </div>
           ) : (
@@ -213,7 +213,7 @@ export const SaturdayEvidenceModal: React.FC<SaturdayEvidenceModalProps> = ({
                 style={{
                   maxHeight: '190px',
                   overflowY: 'auto',
-                  border: '1px solid #E2E8F0',
+                  border: '1px solid var(--border-color)',
                   borderRadius: '8px',
                   padding: '0.35rem',
                   display: 'flex',
@@ -259,10 +259,10 @@ export const SaturdayEvidenceModal: React.FC<SaturdayEvidenceModalProps> = ({
                         {checked && <Check size={11} />}
                       </span>
                       <span style={{ flex: 1, minWidth: 0 }}>
-                        <span style={{ display: 'block', fontSize: '0.83rem', fontWeight: 700, color: '#1E293B' }}>
+                        <span style={{ display: 'block', fontSize: '0.83rem', fontWeight: 700, color: 'var(--text-primary)' }}>
                           {m.name}
                         </span>
-                        <span style={{ display: 'block', fontSize: '0.68rem', color: '#64748B' }}>
+                        <span style={{ display: 'block', fontSize: '0.68rem', color: 'var(--text-tertiary)' }}>
                           {[m.registerNumber, m.year, m.section].filter(Boolean).join(' · ')}
                         </span>
                       </span>
@@ -271,12 +271,12 @@ export const SaturdayEvidenceModal: React.FC<SaturdayEvidenceModalProps> = ({
                 })}
               </div>
               {selectedStudentIds.length > 0 && (
-                <div style={{ fontSize: '0.74rem', color: '#1E40AF', fontWeight: 700, marginTop: '0.4rem' }}>
+                <div style={{ fontSize: '0.74rem', color: 'var(--tone-info-fg)', fontWeight: 700, marginTop: '0.4rem' }}>
                   <Users size={11} style={{ verticalAlign: -1 }} /> {selectedStudentIds.length} participant(s) selected — they will share these photos.
                 </div>
               )}
               {errors.studentIds && (
-                <div style={{ fontSize: '0.78rem', color: '#DC2626', marginTop: '0.3rem', fontWeight: 600 }}>
+                <div style={{ fontSize: '0.78rem', color: 'var(--tone-danger-fg)', marginTop: '0.3rem', fontWeight: 600 }}>
                   {errors.studentIds}
                 </div>
               )}
@@ -306,7 +306,7 @@ export const SaturdayEvidenceModal: React.FC<SaturdayEvidenceModalProps> = ({
 
         <div className="form-group" style={{ marginBottom: '1.15rem' }}>
           <label className="form-label" style={{ fontWeight: 700, fontSize: '0.85rem' }}>
-            Discussion / Observation <span style={{ color: '#DC2626' }}>*</span>
+            Discussion / Observation <span style={{ color: 'var(--tone-danger-fg)' }}>*</span>
           </label>
           <textarea
             className="form-control"
@@ -316,7 +316,7 @@ export const SaturdayEvidenceModal: React.FC<SaturdayEvidenceModalProps> = ({
             placeholder="What was discussed at the Saturday meeting, and who took part..."
           />
           {errors.discussionObservation && (
-            <div style={{ fontSize: '0.78rem', color: '#DC2626', marginTop: '0.3rem', fontWeight: 600 }}>
+            <div style={{ fontSize: '0.78rem', color: 'var(--tone-danger-fg)', marginTop: '0.3rem', fontWeight: 600 }}>
               {errors.discussionObservation}
             </div>
           )}
@@ -324,7 +324,7 @@ export const SaturdayEvidenceModal: React.FC<SaturdayEvidenceModalProps> = ({
 
         <div className="form-group" style={{ marginBottom: '1.15rem' }}>
           <label className="form-label" style={{ fontWeight: 700, fontSize: '0.85rem' }}>
-            Action Plan <span style={{ color: '#DC2626' }}>*</span>
+            Action Plan <span style={{ color: 'var(--tone-danger-fg)' }}>*</span>
           </label>
           <textarea
             className="form-control"
@@ -334,7 +334,7 @@ export const SaturdayEvidenceModal: React.FC<SaturdayEvidenceModalProps> = ({
             placeholder="Concrete steps every participant agreed to..."
           />
           {errors.actionPlan && (
-            <div style={{ fontSize: '0.78rem', color: '#DC2626', marginTop: '0.3rem', fontWeight: 600 }}>
+            <div style={{ fontSize: '0.78rem', color: 'var(--tone-danger-fg)', marginTop: '0.3rem', fontWeight: 600 }}>
               {errors.actionPlan}
             </div>
           )}
@@ -371,7 +371,7 @@ export const SaturdayEvidenceModal: React.FC<SaturdayEvidenceModalProps> = ({
               alignItems: 'center',
               gap: '0.35rem',
               fontSize: '0.78rem',
-              color: '#DC2626',
+              color: 'var(--tone-danger-fg)',
               marginTop: '-0.6rem',
               marginBottom: '1rem',
               fontWeight: 600,

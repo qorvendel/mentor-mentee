@@ -25,7 +25,7 @@ export const Skeleton: React.FC<SkeletonProps> = ({
           style={{
             height: '42px',
             width: '100%',
-            backgroundColor: '#F1F5F9',
+            backgroundColor: 'var(--surface-sunken)',
             borderRadius: '8px 8px 0 0',
             marginBottom: '4px',
           }}
@@ -51,10 +51,10 @@ export const Skeleton: React.FC<SkeletonProps> = ({
       <div
         className="skeleton-pulse"
         style={{
-          backgroundColor: '#FFFFFF',
+          backgroundColor: 'var(--surface)',
           borderRadius: '12px',
           padding: '1.25rem',
-          border: '1px solid #E2E8F0',
+          border: '1px solid var(--border-color)',
           height: height || '120px',
           ...style,
         }}
@@ -65,7 +65,7 @@ export const Skeleton: React.FC<SkeletonProps> = ({
               width: '44px',
               height: '44px',
               borderRadius: '8px',
-              backgroundColor: '#E2E8F0',
+              backgroundColor: 'var(--surface-sunken)',
             }}
           />
           <div style={{ flex: 1 }}>
@@ -73,7 +73,7 @@ export const Skeleton: React.FC<SkeletonProps> = ({
               style={{
                 height: '14px',
                 width: '40%',
-                backgroundColor: '#E2E8F0',
+                backgroundColor: 'var(--surface-sunken)',
                 borderRadius: '4px',
                 marginBottom: '8px',
               }}
@@ -82,7 +82,7 @@ export const Skeleton: React.FC<SkeletonProps> = ({
               style={{
                 height: '24px',
                 width: '60%',
-                backgroundColor: '#CBD5E1',
+                backgroundColor: 'var(--color-slate-300)',
                 borderRadius: '4px',
               }}
             />
@@ -116,7 +116,7 @@ export const Skeleton: React.FC<SkeletonProps> = ({
         width,
         height: height || getDefaultHeight(),
         borderRadius: getBorderRadius(),
-        backgroundColor: '#E2E8F0',
+        backgroundColor: 'var(--surface-sunken)',
         ...style,
       }}
     />

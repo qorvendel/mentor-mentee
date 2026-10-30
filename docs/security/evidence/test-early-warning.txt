@@ -1,0 +1,206 @@
+﻿Local file storage ready (TEMPORARY - development only)
+WARNING: Temporary local file storage. Replace with a persistent database/storage implementation before production deployment.
+Data directory: A:\mini projects\New folder\backend\.test-data\early-warning\data
+Environment: development
+WARNING: data lives on this host's filesystem only. A redeploy, a rebuild or a change of host discards it unless DATA_DIR points at a persistent volume.
+
+=== Early Warning System: full-stack runtime ===
+
+  booting src/index.ts ...
+Running local file storage verification...
+  students                          5 record(s)
+  faculties                         5 record(s)
+  mentor_assignments                4 record(s)
+  counselling_records               0 record(s)
+  academic_records                  5 record(s)
+  student_documents                 0 record(s)
+  meetings                          0 record(s)
+  monthly_progresses                0 record(s)
+  users                            11 record(s)
+  subjects                          0 record(s)
+Data directory: A:\mini projects\New folder\backend\.test-data\early-warning\data (A:\mini projects\New folder\backend\.test-data\early-warning\data)
+Γ£ô 19 collections are readable and writable.
+Γ£ô 30 permanent record(s) verified; none expire.
+Γ£ô Unique constraints (registerNumber, email, username, employeeId, code) are enforced on write.
+Ensuring clean institutional configuration in the local file store...
+[Bootstrap] Created institutional department: AUTO - Automobile Engineering
+[Bootstrap] Created institutional department: BME - Biomedical Engineering
+[Bootstrap] Created institutional department: CIVIL - Civil Engineering
+[Bootstrap] Created institutional department: CSD - Computer Science and Design
+[Bootstrap] Created institutional department: CSE_IOT - Computer Science and Engineering (IOT)
+[Bootstrap] Created institutional department: CSE_CS - Computer Science and Engineering (Cyber Security)
+[Bootstrap] Created institutional department: EEE - Electrical and Electronics Engineering
+[Bootstrap] Created institutional department: MECH - Mechanical Engineering
+[Bootstrap] Created institutional department: IT - Information Technology
+[Bootstrap] Created institutional department: SFE - Safety and Fire Engineering
+[Bootstrap] Created institutional department: MCA - Master of Computer Applications (MCA)
+[Bootstrap] Created institutional department: MBA - Management Studies (MBA)
+[Bootstrap] Created institutional department: AIDS - Artificial Intelligence and Data Science
+[Bootstrap] Created institutional batch: 2022-2026
+[Bootstrap] Created institutional batch: 2024-2028
+[Bootstrap] Created institutional batch: 2025-2029
+[Bootstrap] Initialized primary Administrator account (admin).
+[Bootstrap] Existing Principal account (principal.ew) preserved (password unchanged).
+[Bootstrap] Initializing institutional feeder schools directory...
+[Bootstrap] Seeded 78 feeder schools across Tamil Nadu.
+Γ£ô Institutional bootstrap completed: System configuration and indexes verified.
+[meeting-reminders] automatic synchronisation armed (every 3600000 ms)
+[follow-up-reminders] automatic reconciliation armed (every 3600000 ms)
+Grammar lexicon ready: 3,70,103 words, 50,000 ranked, loaded in 226ms.
+============================================================
+KSRCE Digital Mentor-Mentee Management Server
+K.S.R. College of Engineering (Tiruchengode)
+Running on: http://localhost:5121
+Health endpoint: http://localhost:5121/api/health
+Secure document storage (authenticated): A:\mini projects\New folder\backend\.test-data\early-warning\uploads\documents
+============================================================
+node.exe : Temporary local file storage. Replace with a persistent database/storage implementation before production 
+deployment.
+At line:1 char:1
++ & "C:\Program Files\nodejs/node.exe" "C:\Users\vishn\AppData\Roaming\ ...
++ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (Temporary local...ion deployment.:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+TEMPORARY LOCAL FILE STORAGE. Records live as JSON in backend/data and uploads as files in backend/storage/uploads. 
+Both are lost on a redeploy or a change of host unless DATA_DIR / UPLOADS_DIR point at a persistent volume.
+  [PASS] admin, 3 mentors, 2 HODs, 2 students and the Principal all authenticate
+
+1. Consolidated at-risk dashboard (Admin, institution-wide)
+  [PASS] Admin GET /api/early-warning/alerts returns 200
+  [PASS] only students with a verified warning appear (A, C, D = 3)
+  [PASS] both conditions are counted separately
+  [PASS] total warnings = 8
+  [PASS] severity bands: 5 HIGH, 1 MEDIUM, 2 LOW
+  [PASS] exactly one multi-condition student (A)
+  [PASS] students are ordered: multi-condition first
+  [PASS] then by highest severity (C before D)
+  [PASS] multi-condition row explains itself (priorityReasons)
+  [PASS] every alert key is unique (no duplicate student+condition+subject+period)
+  [PASS] no student appears twice
+  [PASS] the response never mentions attendance
+
+2. Marks-decline maths (normalised percentages) + severity boundaries
+  [PASS] A/CS101 is flagged as a marks decline
+  [PASS] the drop is measured in PERCENTAGE POINTS, not raw marks (24, not 12)
+  [PASS] IA1 percentage is 84 and IA2 percentage is 60
+  [PASS] evidence text names IA1/IA2 and the drop
+  [PASS] assessment period is IA1 -> IA2
+  [PASS] a -24pp drop is HIGH
+  [PASS] the severity reason states the banding
+  [PASS] a drop of exactly 20pp is HIGH (boundary)
+  [PASS] a drop of exactly 10pp is MEDIUM (boundary)
+  [PASS] a drop of exactly 2pp is LOW (boundary)
+
+3. Missing, unchanged and improving assessments never raise an alert
+  [PASS] a subject with a missing IA2 is absent (CS104)
+  [PASS] an improving subject is absent (CS103)
+  [PASS] D has exactly the two genuine declines
+  [PASS] an unchanged subject is absent (EC201)
+
+4. Active vs cleared arrears
+  [PASS] A active arrear is present with semester + subject
+  [PASS] a single active arrear is LOW severity
+  [PASS] the arrear severity reason states the count
+  [PASS] C three active arrears produce three warnings
+  [PASS] three active arrears is HIGH severity
+  [PASS] a CLEARED arrear never raises a warning (student E absent)
+  [PASS] a student with no marks and no arrears is absent (B)
+
+5. Role scoping ΓÇö the API enforces it, not the client
+  [PASS] a STUDENT sees only their own record
+  [PASS] a STUDENT with no warnings sees an empty list
+  [PASS] a MENTOR sees only their own mentees
+  [PASS] a MENTOR never sees another department student (C absent)
+  [PASS] a MENTOR with no mentees sees nothing
+  [PASS] a HOD sees only their own department
+  [PASS] the CSE HOD never sees the ECE student
+  [PASS] the ECE HOD sees only the ECE student
+  [PASS] a PRINCIPAL has institution-wide read access
+
+6. Filters and validation
+  [PASS] filter by warningType=ACTIVE_ARREAR narrows to arrear students
+  [PASS] filter by severity=HIGH returns only HIGH warnings
+  [PASS] filter by status=OPEN (default) returns everything
+  [PASS] search matches a student name (case-insensitive)
+  [PASS] search matches a subject code
+  [PASS] filter by department returns only that department
+  [PASS] filter by section works (CSE-B has no warnings)
+  [PASS] filter options are exposed (departments/batches/sections)
+  [PASS] an unknown warningType is rejected with 400
+  [PASS] an unknown severity is rejected with 400
+
+7. Configurable severity rules (Admin only)
+  [PASS] severity settings are readable by Admin with defaults in force
+  [PASS] the rule set documents its own keys
+  [PASS] a HOD cannot read severity settings (403)
+  [PASS] incoherent bands (medium > high) are rejected with 400
+  [PASS] a mentor cannot change severity settings (403)
+  [PASS] Admin can lower the HIGH band to 5pp
+  [PASS] the new banding is applied live (D/CS101 -10pp becomes HIGH)
+  [PASS] the effective banding is returned with the alerts
+  [PASS] defaults can be restored
+
+8. Mentor follow-up (status, notes, last-updated) + authorisation
+  [PASS] a warning starts as OPEN
+  [PASS] a mentor records a follow-up for their own mentee
+  [PASS] the saved follow-up echoes status + note + author
+  [PASS] the follow-up persists on reload with a last-updated timestamp
+  [PASS] the status filter finds the updated warning
+  [PASS] a mentor CANNOT record a follow-up for a non-mentee (403)
+  [PASS] a HOD CANNOT record a follow-up outside their department (403)
+  [PASS] a STUDENT cannot record a follow-up (403)
+  [PASS] a PRINCIPAL is view-only and cannot write (403)
+  [PASS] an Admin CAN record a follow-up institution-wide
+  [PASS] a fabricated alert key is refused with 404
+  [PASS] an invalid follow-up status is refused with 400
+
+9. Follow-up updates rather than duplicates (one row per alert)
+  [PASS] a second follow-up updates the same alert (200)
+  [PASS] the same alert is never duplicated (still exactly one CS101 decline)
+  [PASS] the latest status wins
+
+10. Pure-engine boundary checks (in-process)
+  [PASS] marks decline at the HIGH boundary is HIGH
+  [PASS] marks decline just below HIGH is MEDIUM
+  [PASS] marks decline at the MEDIUM boundary is MEDIUM
+  [PASS] marks decline at the LOW floor is LOW
+  [PASS] arrear count 3 is HIGH
+  [PASS] arrear count 2 is MEDIUM
+  [PASS] arrear count 1 is LOW
+  [PASS] an incoherent rule set is rejected by validation
+  [PASS] a minPp below the significant-change floor is rejected
+  [PASS] the default rule set is valid
+  [PASS] the alert key is stable and upper-cases the subject
+  [PASS] normalisation: 40/50 -> 32/50 is reported as 16pp, not the raw 8
+  [PASS] dedupeAlerts collapses identical keys
+
+11. Student self-view: presence counts, missing-data honesty, tamper resistance
+  [PASS] SELF (A, both conditions): the student group is their own record only
+  [PASS] SELF (A): marks-decline and active-arrear are both present and separate
+  [PASS] SELF (A): the student cannot manage follow-up
+  [PASS] SELF (A): availability = 1 comparable-bearing student, 2 comparable assessments, 1 arrear declaration
+  [PASS] SELF (B, no warnings): the student sees an empty list
+  [PASS] SELF (B): availability proves NOTHING is recorded (never a zero, never cleared)
+  [PASS] SELF (C, arrear only): only the arrear warnings appear
+  [PASS] SELF (C): availability counts 3 arrear declarations and the unchanged mark
+  [PASS] SELF (D, marks only): only the marks declines appear
+  [PASS] SELF (D): the incomplete IA2 is counted as incomplete, not as a comparable zero
+  [PASS] SELF (E): an improving mark and a CLEARED arrear yield no warnings
+  [PASS] SELF (E): the cleared arrear is visible as a declaration but raises no active warning
+  [PASS] SELF tamper: a supplied studentId/registerNumber cannot widen a student's scope
+  [PASS] SELF tamper: every returned warning belongs to the caller
+  [PASS] SELF tamper: a foreign departmentId filter can only narrow to empty, never reveal another student
+  [PASS] SELF tamper: a foreign section filter can only narrow to empty
+  [PASS] SELF tamper: searching another student's name reveals nothing
+  [PASS] STAFF preserved: Admin still sees all three at-risk students
+  [PASS] STAFF preserved: Admin still has institution-wide scope and can manage follow-up
+  [PASS] STAFF preserved: Principal is still institution-wide and read-only
+  [PASS] STAFF preserved: the CSE HOD still sees only their department
+  [PASS] STAFF preserved: the mentor still sees only their assigned mentees
+
+=== SUMMARY ===
+  passed: 112
+  failed: 0
+  store: A:\mini projects\New folder\backend\.test-data\early-warning\data
+

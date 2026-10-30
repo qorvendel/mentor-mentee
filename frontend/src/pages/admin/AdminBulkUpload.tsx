@@ -194,13 +194,25 @@ export const AdminBulkUpload: React.FC = () => {
   };
 
   const handleDownloadErrorReport = async () => {
-    if (!importResult || importResult.results.length === 0) return;
+    // Only records that failed validation should be included in the report
+    let invalidRowsToReport: (BulkPreviewRow | BulkImportResultRow)[] = [];
+    if (previewData && previewData.rows) {
+      invalidRowsToReport = previewData.rows.filter((r) => r.status === 'INVALID');
+    } else if (importResult && importResult.results) {
+      invalidRowsToReport = importResult.results.filter((r) => r.status === 'Failed');
+    }
+
+    if (invalidRowsToReport.length === 0) {
+      toast.info('No invalid records found in this upload.');
+      return;
+    }
+
     setIsDownloadingReport(true);
     try {
-      await api.bulkUpload.downloadErrorReport(importResult.results, activeTarget);
-      toast.success('Error report downloaded.');
+      await api.bulkUpload.downloadErrorReport(invalidRowsToReport, activeTarget);
+      toast.success('Invalid records report downloaded.');
     } catch (err: any) {
-      toast.error(err.message || 'Failed to download error report.');
+      toast.error(err.message || 'Failed to download invalid records report.');
     } finally {
       setIsDownloadingReport(false);
     }
@@ -247,9 +259,19 @@ export const AdminBulkUpload: React.FC = () => {
     });
   }, [previewData, searchQuery, statusFilter]);
 
-  const resultIssues = importResult
-    ? importResult.results.filter((r) => r.status !== 'Imported')
-    : [];
+  const invalidPreviewRows = useMemo(
+    () => (previewData?.rows ?? []).filter((r) => r.status === 'INVALID'),
+    [previewData]
+  );
+
+  const invalidResultRows = useMemo(
+    () => (importResult?.results ?? []).filter((r) => r.status === 'Failed'),
+    [importResult]
+  );
+
+  const invalidCount = hasResult
+    ? invalidResultRows.length
+    : invalidPreviewRows.length;
 
   const targetLabel = activeTarget === 'STUDENTS' ? 'Students' : 'Faculty / Mentors';
 
@@ -682,8 +704,24 @@ export const AdminBulkUpload: React.FC = () => {
                 Upload another file
               </button>
               <div style={{ display: 'flex', gap: '0.75rem', flexWrap: 'wrap', alignItems: 'center' }}>
+                {previewData.summary.invalidRows > 0 && (
+                  <button
+                    type="button"
+                    className="btn btn-secondary"
+                    onClick={handleDownloadErrorReport}
+                    disabled={isDownloadingReport}
+                    title="Download records that failed validation"
+                  >
+                    {isDownloadingReport ? (
+                      <RefreshCw size={16} className="animate-spin" aria-hidden="true" />
+                    ) : (
+                      <Download size={16} aria-hidden="true" />
+                    )}
+                    Download invalid report ({previewData.summary.invalidRows})
+                  </button>
+                )}
                 {previewData.summary.readyForImport === 0 && (
-                  <span style={{ fontSize: 'var(--text-sm)', color: 'var(--danger-600)', fontWeight: 600 }}>
+                  <span style={{ fontSize: 'var(--text-sm)', color: 'var(--tone-danger-fg)', fontWeight: 600 }}>
                     No valid rows to import yet — fix the Excel file and re-upload.
                   </span>
                 )}
@@ -712,9 +750,9 @@ export const AdminBulkUpload: React.FC = () => {
               role="status"
             >
               {importResult.summary.failed > 0 ? (
-                <AlertTriangle size={26} aria-hidden="true" style={{ color: 'var(--warning-600)' }} />
+                <AlertTriangle size={26} aria-hidden="true" style={{ color: 'var(--tone-warning-fg)' }} />
               ) : (
-                <CheckCircle2 size={26} aria-hidden="true" style={{ color: 'var(--success-600)' }} />
+                <CheckCircle2 size={26} aria-hidden="true" style={{ color: 'var(--tone-success-fg)' }} />
               )}
               <div>
                 <h2 className="bu-result-title">
@@ -801,11 +839,12 @@ export const AdminBulkUpload: React.FC = () => {
                 type="button"
                 className="btn btn-primary"
                 onClick={handleDownloadErrorReport}
-                disabled={isDownloadingReport || resultIssues.length === 0}
+                disabled={isDownloadingReport || invalidCount === 0}
+                aria-label="Download error report"
                 title={
-                  resultIssues.length === 0
-                    ? 'Every row imported successfully.'
-                    : undefined
+                  invalidCount === 0
+                    ? 'No invalid records found in this upload.'
+                    : 'Download records that failed validation'
                 }
               >
                 {isDownloadingReport ? (
@@ -813,7 +852,7 @@ export const AdminBulkUpload: React.FC = () => {
                 ) : (
                   <Download size={16} aria-hidden="true" />
                 )}
-                Download error report
+                Download error report {invalidCount > 0 ? `(${invalidCount} invalid)` : ''}
               </button>
             </div>
           </div>

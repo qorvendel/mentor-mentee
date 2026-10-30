@@ -7,6 +7,10 @@ import { ensureSystemBootstrap } from './database/bootstrap.js';
 import { warmUpLexicon } from './modules/grammar/vocabulary/lexicon.js';
 import { authenticate, enforcePasswordChange } from './middleware/auth.middleware.js';
 import { serveLegacyUpload, UPLOADS_DIR } from './modules/documents/document.controller.js';
+import { buildCorsOptions, resolveTrustProxy, isProduction } from './config/security.js';
+import { enforceProductionConfig } from './config/production-config.js';
+import { dataDir } from './services/localStorage.service.js';
+import { UPLOADS_BASE } from './config/storage.js';
 
 import authRoutes from './modules/auth/auth.routes.js';
 import adminRoutes from './modules/admin/admin.routes.js';
@@ -48,19 +52,33 @@ dotenv.config();
 const app = express();
 const PORT = process.env.PORT || 5050;
 
+// Trust the reverse proxy only when explicitly configured (e.g. TRUST_PROXY=1
+// on Render). Without this, every user shares the proxy's IP and the login
+// throttle can lock out unrelated accounts.
+const trustProxy = resolveTrustProxy(process.env.TRUST_PROXY);
+if (trustProxy !== null) {
+  app.set('trust proxy', trustProxy);
+}
+
+// Lightweight request timing (no sensitive data)
+app.use((req, res, next) => {
+  const start = Date.now();
+  res.on('finish', () => {
+    const ms = Date.now() - start;
+    if (ms > 500 && process.env.NODE_ENV !== 'test') {
+      console.log(`[slow] ${req.method} ${req.originalUrl} ${res.statusCode} ${ms}ms`);
+    }
+  });
+  next();
+});
+
 // Security & Middleware
 app.use(
   helmet({
     crossOriginResourcePolicy: false,
   })
 );
-app.use(
-  cors({
-    origin: '*',
-    methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
-    allowedHeaders: ['Content-Type', 'Authorization'],
-  })
-);
+app.use(cors(buildCorsOptions(process.env.CLIENT_URL, isProduction())));
 app.use(express.json({ limit: '15mb' }));
 app.use(express.urlencoded({ extended: true, limit: '15mb' }));
 
@@ -233,6 +251,15 @@ app.use((err: any, req: express.Request, res: express.Response, next: express.Ne
 // Server Initialization
 async function startServer() {
   try {
+    // 0. Fail closed on unsafe production configuration (missing JWT secret or
+    //    CORS allowlist, storage on an ephemeral volume). Development keeps its
+    //    permissive defaults, so this is a no-op on a laptop.
+    enforceProductionConfig({
+      dataDir: dataDir(),
+      uploadsDir: UPLOADS_BASE,
+      allowInsecure: process.env.ALLOW_INSECURE_PRODUCTION_START === '1',
+    });
+
     // 1. Open the local file store and prove the data directory is writable
     await connectDB();
 

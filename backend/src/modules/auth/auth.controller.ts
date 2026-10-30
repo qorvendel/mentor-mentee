@@ -6,12 +6,14 @@ import { sendSuccess, sendError } from '../../utils/response.js';
 import { toIdString } from '../../utils/access.util.js';
 import { JWT_SECRET, AuthRequest } from '../../middleware/auth.middleware.js';
 import { logAudit } from '../../middleware/audit.middleware.js';
+import { resolveJwtExpiresIn } from '../../config/security.js';
 
 /**
  * Build the JWT claim set shared by login and a successful password change.
  * `mustChangePassword` is included so the server can enforce the first-login
  * change on every subsequent request without a database read, and so the
  * client can route the user to the change-password screen.
+ * `tokenVersion` enables server-side revocation.
  */
 async function buildTokenPayload(user: any) {
   let facultyId: string | null = null;
@@ -40,6 +42,7 @@ async function buildTokenPayload(user: any) {
     studentId,
     profileCompleted,
     mustChangePassword: user.mustChangePassword === true,
+    tokenVersion: typeof user.tokenVersion === 'number' ? user.tokenVersion : 0,
   };
 }
 
@@ -93,11 +96,16 @@ export async function login(req: Request, res: Response) {
 
     // Update last login
     user.lastLoginAt = new Date();
+    if (typeof user.tokenVersion !== 'number') {
+      user.tokenVersion = 0;
+    }
     await user.save();
 
     const tokenPayload = await buildTokenPayload(user);
 
-    const token = jwt.sign(tokenPayload, JWT_SECRET, { expiresIn: '30d' });
+    const token = jwt.sign(tokenPayload, JWT_SECRET, {
+      expiresIn: resolveJwtExpiresIn(process.env.JWT_EXPIRES_IN),
+    });
 
     await logAudit({
       userId: user._id.toString(),
@@ -147,6 +155,8 @@ export async function getMe(req: AuthRequest, res: Response) {
     }
 
     const deptAny = user.department as any;
+    const phoneNumber = user.phoneNumber || extraDetails.faculty?.phoneNumber || extraDetails.student?.mobileNumber || '';
+    const address = user.address || extraDetails.student?.address || '';
 
     return sendSuccess(res, {
       id: user._id.toString(),
@@ -154,11 +164,28 @@ export async function getMe(req: AuthRequest, res: Response) {
       role: user.role,
       email: user.email,
       fullName: user.fullName,
+      phoneNumber,
+      address,
       departmentId: deptAny?._id?.toString() || null,
       dept_name: deptAny?.name || null,
       dept_code: deptAny?.code || null,
       isActive: user.isActive,
+      lastLoginAt: user.lastLoginAt || null,
+      createdAt: user.createdAt,
       mustChangePassword: user.mustChangePassword === true,
+      preferences: user.preferences || {
+        theme: 'system',
+        density: 'comfortable',
+        fontSize: 'normal',
+        reduceAnimations: false,
+        notifications: {
+          email: true,
+          inApp: true,
+          counselling: true,
+          announcements: true,
+          achievements: true,
+        },
+      },
       ...extraDetails,
     });
   } catch (err: any) {
@@ -174,8 +201,22 @@ export async function changePassword(req: AuthRequest, res: Response) {
     return sendError(res, 'Current password, new password and confirmation are required.', 400);
   }
 
-  if (typeof newPassword !== 'string' || newPassword.length < 6) {
-    return sendError(res, 'New password must be at least 6 characters long.', 400);
+  if (typeof newPassword !== 'string' || newPassword.length < 8) {
+    return sendError(res, 'New password must be at least 8 characters long.', 400);
+  }
+
+  // Strong password checks
+  const hasUpper = /[A-Z]/.test(newPassword);
+  const hasLower = /[a-z]/.test(newPassword);
+  const hasNumber = /[0-9]/.test(newPassword);
+  const hasSpecial = /[^A-Za-z0-9]/.test(newPassword);
+
+  if (!hasUpper || !hasLower || !hasNumber || !hasSpecial) {
+    return sendError(
+      res,
+      'Password must contain at least one uppercase letter, one lowercase letter, one number, and one special character.',
+      400
+    );
   }
 
   if (newPassword !== confirmPassword) {
@@ -200,6 +241,8 @@ export async function changePassword(req: AuthRequest, res: Response) {
     user.passwordHash = await bcrypt.hash(newPassword, 10);
     // The mandatory-change flag is cleared ONLY after the new hash is applied.
     user.mustChangePassword = false;
+    // Invalidate all previously issued tokens
+    user.tokenVersion = typeof user.tokenVersion === 'number' ? user.tokenVersion + 1 : 1;
     await user.save();
 
     await logAudit({
@@ -210,16 +253,227 @@ export async function changePassword(req: AuthRequest, res: Response) {
       req,
     });
 
-    // Issue a fresh token whose claim reflects the cleared flag. The previous
-    // token still carries mustChangePassword=true and is therefore inert for
-    // every protected route, so handing back a new one is both a refresh and
-    // an invalidation of the old credential.
+    // Issue a fresh token whose claim reflects the cleared flag and new version.
     const tokenPayload = await buildTokenPayload(user);
-    const token = jwt.sign(tokenPayload, JWT_SECRET, { expiresIn: '30d' });
+    const token = jwt.sign(tokenPayload, JWT_SECRET, {
+      expiresIn: resolveJwtExpiresIn(process.env.JWT_EXPIRES_IN),
+    });
 
     return sendSuccess(res, { token, user: tokenPayload }, 'Password updated successfully.');
   } catch (err: any) {
     console.error('changePassword error:', err);
     return sendError(res, 'Failed to change password.', 500);
+  }
+}
+
+export async function updateProfile(req: AuthRequest, res: Response) {
+  if (!req.user) {
+    return sendError(res, 'Unauthenticated user.', 401);
+  }
+
+  const userId = req.user.id;
+  const updates = req.body || {};
+
+  try {
+    const user = await User.findById(userId);
+    if (!user) {
+      return sendError(res, 'User record not found.', 404);
+    }
+
+    // Server-side field permission enforcement
+    // 1. Full Name
+    if (updates.fullName !== undefined) {
+      if (typeof updates.fullName !== 'string' || !updates.fullName.trim()) {
+        return sendError(res, 'Full name cannot be empty.', 400);
+      }
+      user.fullName = updates.fullName.trim();
+    }
+
+    // 2. Email (must be valid and unique if changed)
+    if (updates.email !== undefined && updates.email.trim().toLowerCase() !== user.email.toLowerCase()) {
+      const cleanEmail = updates.email.trim().toLowerCase();
+      const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+      if (!emailRegex.test(cleanEmail)) {
+        return sendError(res, 'Please provide a valid email address.', 400);
+      }
+      const existing = await User.findOne({ email: cleanEmail, _id: { $ne: user._id } });
+      if (existing) {
+        return sendError(res, 'Email is already in use by another account.', 400);
+      }
+      user.email = cleanEmail;
+    }
+
+    // 3. Phone / Mobile Number
+    if (updates.phoneNumber !== undefined || updates.mobileNumber !== undefined) {
+      const phone = (updates.phoneNumber ?? updates.mobileNumber)?.toString().trim() || '';
+      user.phoneNumber = phone;
+    }
+
+    // 4. Address
+    if (updates.address !== undefined) {
+      user.address = updates.address?.toString().trim() || '';
+    }
+
+    // Role-specific sync:
+    let extraDetails: any = {};
+    if (user.role === 'STUDENT') {
+      const stu = await Student.findOne({ user: user._id }).populate('department batch');
+      if (stu) {
+        if (updates.fullName) stu.fullName = user.fullName;
+        if (updates.email) stu.email = user.email;
+        if (updates.phoneNumber !== undefined || updates.mobileNumber !== undefined) {
+          stu.mobileNumber = user.phoneNumber;
+        }
+        if (updates.address !== undefined) {
+          stu.address = user.address;
+        }
+        if (updates.dob !== undefined) {
+          stu.dob = updates.dob.toString().trim();
+        }
+        if (updates.bloodGroup !== undefined) {
+          stu.bloodGroup = updates.bloodGroup.toString().trim();
+        }
+        if (updates.residentialType !== undefined) {
+          if (['DAY_SCHOLAR', 'HOSTELLER'].includes(updates.residentialType)) {
+            stu.residentialType = updates.residentialType;
+          }
+        }
+        if (updates.parent && typeof updates.parent === 'object') {
+          stu.parent = {
+            fatherName: updates.parent.fatherName !== undefined ? updates.parent.fatherName.toString().trim() : (stu.parent?.fatherName || ''),
+            fatherContact: updates.parent.fatherContact !== undefined ? updates.parent.fatherContact.toString().trim() : (stu.parent?.fatherContact || ''),
+            fatherOccupation: updates.parent.fatherOccupation !== undefined ? updates.parent.fatherOccupation.toString().trim() : (stu.parent?.fatherOccupation || ''),
+            motherName: updates.parent.motherName !== undefined ? updates.parent.motherName.toString().trim() : (stu.parent?.motherName || ''),
+            motherContact: updates.parent.motherContact !== undefined ? updates.parent.motherContact.toString().trim() : (stu.parent?.motherContact || ''),
+            motherOccupation: updates.parent.motherOccupation !== undefined ? updates.parent.motherOccupation.toString().trim() : (stu.parent?.motherOccupation || ''),
+          };
+        }
+        await stu.save();
+        extraDetails.student = stu;
+        extraDetails.studentId = stu._id.toString();
+        extraDetails.profileCompleted = stu.profileCompleted === true;
+      }
+    } else if (user.role === 'FACULTY' || user.role === 'HOD') {
+      const fac = await Faculty.findOne({ user: user._id }).populate('department');
+      if (fac) {
+        if (updates.phoneNumber !== undefined || updates.mobileNumber !== undefined) {
+          fac.phoneNumber = user.phoneNumber;
+        }
+        if (updates.cabinLocation !== undefined) {
+          fac.cabinLocation = updates.cabinLocation.toString().trim();
+        }
+        await fac.save();
+        extraDetails.faculty = fac;
+        extraDetails.facultyId = fac._id.toString();
+      }
+    }
+
+    await user.save();
+
+    await logAudit({
+      userId: user._id.toString(),
+      action: 'UPDATE_PROFILE',
+      entity: 'USER',
+      entityId: user._id.toString(),
+      details: { role: user.role, fieldsUpdated: Object.keys(updates) },
+      req,
+    });
+
+    const populatedUser = await User.findById(user._id).populate('department');
+    const deptAny = (populatedUser?.department as any) || null;
+
+    return sendSuccess(
+      res,
+      {
+        id: user._id.toString(),
+        username: user.username,
+        role: user.role,
+        email: user.email,
+        fullName: user.fullName,
+        phoneNumber: user.phoneNumber || '',
+        address: user.address || '',
+        departmentId: deptAny?._id?.toString() || null,
+        dept_name: deptAny?.name || null,
+        dept_code: deptAny?.code || null,
+        isActive: user.isActive,
+        lastLoginAt: user.lastLoginAt || null,
+        createdAt: user.createdAt,
+        preferences: user.preferences,
+        ...extraDetails,
+      },
+      'Profile updated successfully.'
+    );
+  } catch (err: any) {
+    console.error('updateProfile error:', err);
+    return sendError(res, 'Failed to update profile.', 500);
+  }
+}
+
+export async function updatePreferences(req: AuthRequest, res: Response) {
+  if (!req.user) {
+    return sendError(res, 'Unauthenticated user.', 401);
+  }
+
+  try {
+    const user = await User.findById(req.user.id);
+    if (!user) {
+      return sendError(res, 'User record not found.', 404);
+    }
+
+    const { theme, density, fontSize, reduceAnimations, notifications } = req.body || {};
+
+    const currentPrefs = user.preferences || {
+      theme: 'system',
+      density: 'comfortable',
+      fontSize: 'normal',
+      reduceAnimations: false,
+      notifications: {
+        email: true,
+        inApp: true,
+        counselling: true,
+        announcements: true,
+        achievements: true,
+      },
+    };
+
+    if (theme && ['light', 'dark', 'system', 'midnight', 'emerald', 'purple', 'neutral'].includes(theme)) {
+      currentPrefs.theme = theme;
+    }
+    if (density && ['comfortable', 'compact'].includes(density)) {
+      currentPrefs.density = density;
+    }
+    if (fontSize && ['normal', 'medium', 'large'].includes(fontSize)) {
+      currentPrefs.fontSize = fontSize;
+    }
+    if (typeof reduceAnimations === 'boolean') {
+      currentPrefs.reduceAnimations = reduceAnimations;
+    }
+    if (notifications && typeof notifications === 'object') {
+      currentPrefs.notifications = {
+        ...currentPrefs.notifications,
+        ...(typeof notifications.email === 'boolean' ? { email: notifications.email } : {}),
+        ...(typeof notifications.inApp === 'boolean' ? { inApp: notifications.inApp } : {}),
+        ...(typeof notifications.counselling === 'boolean' ? { counselling: notifications.counselling } : {}),
+        ...(typeof notifications.announcements === 'boolean' ? { announcements: notifications.announcements } : {}),
+        ...(typeof notifications.achievements === 'boolean' ? { achievements: notifications.achievements } : {}),
+      };
+    }
+
+    user.preferences = currentPrefs;
+    await user.save();
+
+    await logAudit({
+      userId: user._id.toString(),
+      action: 'UPDATE_PREFERENCES',
+      entity: 'USER',
+      entityId: user._id.toString(),
+      details: currentPrefs,
+      req,
+    });
+
+    return sendSuccess(res, currentPrefs, 'Preferences updated successfully.');
+  } catch (err: any) {
+    console.error('updatePreferences error:', err);
+    return sendError(res, 'Failed to update preferences.', 500);
   }
 }

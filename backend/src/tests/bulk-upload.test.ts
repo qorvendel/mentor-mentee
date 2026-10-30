@@ -341,8 +341,9 @@ async function main() {
   const adminToken = admin.token;
 
   const cse: any = await Department.findOne({ code: 'CSE' });
+  const itDept: any = await Department.findOne({ code: 'IT' });
   const batch: any = await Batch.findOne({ name: '2023-2027' });
-  assert(cse && batch, 'bootstrap did not create CSE / the 2023-2027 batch');
+  assert(cse && itDept && batch, 'bootstrap did not create CSE / IT / the 2023-2027 batch');
 
   // A non-admin account for the RBAC checks.
   const hash = bcrypt.hashSync('Password@123', 10);
@@ -514,7 +515,7 @@ async function main() {
     assert(refText.includes('ECE'), 'Reference Values must list the live ECE department');
     assert(refText.includes('2023-2027'), 'Reference Values must list the live academic batches');
     assert(refText.includes('Hosteller'), 'Reference Values must offer Hosteller/Day Scholar');
-    assert(refText.includes('A+ve'), 'Reference Values must offer blood groups');
+    assert(refText.includes('A+') || refText.includes('A+ve'), 'Reference Values must offer blood groups');
 
     const instructions = wb.getWorksheet('Instructions')!;
     const instructionText = JSON.stringify(instructions.getSheetValues());
@@ -686,6 +687,126 @@ async function main() {
     return 'parent/school/bloodGroup/residentialType/address all mapped from the 25 columns';
   });
 
+  /* ── 4b. Case-insensitive reference matching ───────────────────────── */
+  const departmentsBeforeCase = await Department.countDocuments({});
+  const batchesBeforeCase = await Batch.countDocuments({});
+
+  const caseStudentFile = await buildStudentWorkbook(studentService, [
+    validStudentRow({
+      studentName: 'BU Case Student One',
+      registerNo: '713823BUCASE1',
+      department: 'cse',
+      academicBatch: ' 2023-2027 ',
+      section: ' a ',
+      residentialStatus: 'hOsTeLlEr',
+      bloodGroup: 'a+ve',
+      admissionMode: 'mAnAgEmEnT',
+      emailAddress: 'bu.case.one@ksrce.test',
+    }),
+    validStudentRow({
+      studentName: 'BU Case Student Two',
+      registerNo: '713823BUCASE2',
+      department: 'computer science and engineering',
+      academicBatch: '2023-2027',
+      section: 'B',
+      emailAddress: 'bu.case.two@ksrce.test',
+    }),
+    validStudentRow({
+      studentName: 'BU Case Student Three',
+      registerNo: '713823BUCASE3',
+      department: 'Cse',
+      academicBatch: '2023-2027',
+      section: 'a',
+      emailAddress: 'bu.case.three@ksrce.test',
+    }),
+    validStudentRow({
+      studentName: 'BU Unknown Department',
+      registerNo: '713823BUCASE4',
+      department: 'Not A Real Department',
+      emailAddress: 'bu.case.four@ksrce.test',
+    }),
+    validStudentRow({
+      studentName: 'BU Case Duplicate',
+      registerNo: '713823bucase1',
+      department: 'CSE',
+      academicBatch: '2023-2027',
+      section: 'A',
+      emailAddress: 'bu.case.dup@ksrce.test',
+    }),
+  ]);
+
+  await check('Case/whitespace variants resolve to the same canonical references', async () => {
+    const r = await upload(
+      '/api/admin/bulk-upload/students/validate',
+      caseStudentFile,
+      'students-case.xlsx',
+      adminToken
+    );
+    assert(r.status === 200, `validate -> ${r.status}: ${JSON.stringify(r.body).slice(0, 300)}`);
+    const data = r.body?.data;
+    assert(data?.rows?.length === 5, `expected 5 rows, got ${data?.rows?.length}`);
+    const [one, two, three, invalid, duplicate] = data.rows;
+
+    assert(one.status === 'VALID', `cse row was ${one.status}: ${one.reason}`);
+    assert(two.status === 'VALID', `lowercase dept name row was ${two.status}: ${two.reason}`);
+    assert(three.status === 'VALID', `Cse row was ${three.status}: ${three.reason}`);
+
+    // All three case/whitespace variants resolve to the ONE existing CSE record.
+    const cseId = String(cse._id);
+    assert(one.parsedData?.departmentId === cseId, `"cse" resolved to ${one.parsedData?.departmentId}`);
+    assert(
+      two.parsedData?.departmentId === cseId,
+      `"computer science and engineering" resolved to ${two.parsedData?.departmentId}`
+    );
+    assert(three.parsedData?.departmentId === cseId, `"Cse" resolved to ${three.parsedData?.departmentId}`);
+    assert(
+      String(one.department).includes('Computer Science and Engineering'),
+      `preview must show the canonical department name, got "${one.department}"`
+    );
+
+    // Whitespace around a batch name is trimmed before matching.
+    assert(one.parsedData?.batchId === String(batch._id), 'padded batch did not resolve');
+    assert(two.parsedData?.batchId === String(batch._id), 'canonical batch did not resolve');
+
+    // Section casing canonicalises; controlled values keep their canonical form.
+    assert(one.parsedData?.section === 'A', `" a " became ${one.parsedData?.section}`);
+    assert(two.parsedData?.section === 'B', `"B" became ${two.parsedData?.section}`);
+    assert(three.parsedData?.section === 'A', `"a" became ${three.parsedData?.section}`);
+    assert(one.parsedData?.residentialType === 'HOSTELLER', 'mixed-case residential status rejected');
+    assert(one.parsedData?.bloodGroup === 'A+', `mixed-case blood group became ${one.parsedData?.bloodGroup}`);
+    assert(
+      one.parsedData?.school?.admissionType === 'MANAGEMENT',
+      'mixed-case admission mode rejected'
+    );
+
+    // Genuinely unknown values stay invalid.
+    assert(invalid.status === 'INVALID', `unknown department was ${invalid.status}`);
+    assert(
+      String(invalid.reason).includes('Unknown department'),
+      `unknown department reason: ${invalid.reason}`
+    );
+
+    // Same register number with different casing is still a duplicate.
+    assert(duplicate.status === 'DUPLICATE', `case-only duplicate register was ${duplicate.status}`);
+    assert(
+      String(duplicate.reason).toUpperCase().includes('713823BUCASE1'),
+      `duplicate reason: ${duplicate.reason}`
+    );
+
+    // No reference record was created by validation.
+    assert(
+      (await Department.countDocuments({})) === departmentsBeforeCase,
+      'validation created a duplicate department record'
+    );
+    assert(
+      (await Batch.countDocuments({})) === batchesBeforeCase,
+      'validation created a duplicate batch record'
+    );
+    assert(data.summary.validRows === 3 && data.summary.invalidRows === 1 && data.summary.duplicateRows === 1,
+      `summary=${JSON.stringify(data.summary)}`);
+    return 'cse/Cse/name+whitespace -> CSE id; padded batch + mixed-case controlled values normalised; unknown stays INVALID; case-only duplicate stays DUPLICATE';
+  });
+
   /* ── 5. Import ──────────────────────────────────────────────────────── */
   let importResult: any = null;
 
@@ -769,6 +890,55 @@ async function main() {
       `audit details did not record the import count: ${JSON.stringify(details)}`
     );
     return `audit action=BULK_IMPORT_STUDENTS, details=${JSON.stringify(details)}`;
+  });
+
+  await check('Case-insensitive import stores canonical references without duplicates', async () => {
+    const v = await upload(
+      '/api/admin/bulk-upload/students/validate',
+      caseStudentFile,
+      'students-case.xlsx',
+      adminToken
+    );
+    assert(v.status === 200, `validate -> ${v.status}`);
+    const r = await http('POST', '/api/admin/bulk-upload/students/import', {
+      token: adminToken,
+      body: { rows: v.body?.data?.rows ?? [] },
+    });
+    assert(r.status === 200, `import -> ${r.status}: ${JSON.stringify(r.body).slice(0, 300)}`);
+    const s = r.body?.data?.summary;
+    assert(s.imported === 3, `imported=${s.imported}, expected 3`);
+    assert(s.skipped === 1, `skipped=${s.skipped}, expected 1 duplicate`);
+    assert(s.failed === 1, `failed=${s.failed}, expected 1 invalid`);
+
+    const cseId = String(cse._id);
+    const one: any = await Student.findOne({ registerNumber: '713823BUCASE1' });
+    const two: any = await Student.findOne({ registerNumber: '713823BUCASE2' });
+    const three: any = await Student.findOne({ registerNumber: '713823BUCASE3' });
+    for (const [label, student] of [
+      ['713823BUCASE1', one],
+      ['713823BUCASE2', two],
+      ['713823BUCASE3', three],
+    ] as const) {
+      assert(student, `${label} was not imported`);
+      assert(String(student.department) === cseId, `${label}.department=${student.department}`);
+      assert(String(student.batch) === String(batch._id), `${label}.batch=${student.batch}`);
+    }
+    assert(one.section === 'A' && three.section === 'A' && two.section === 'B', 'sections not canonicalised');
+
+    // Personal data keeps its original capitalisation.
+    assert(one.fullName === 'BU Case Student One', `fullName was rewritten: ${one.fullName}`);
+    assert(String(one.address || '').includes('12, Test Street'), 'address was rewritten');
+
+    // No duplicate reference records were introduced.
+    assert(
+      (await Department.countDocuments({})) === departmentsBeforeCase,
+      'import created a duplicate department'
+    );
+    assert(
+      (await Batch.countDocuments({})) === batchesBeforeCase,
+      'import created a duplicate batch'
+    );
+    return '3 imported / 1 case-only duplicate skipped / 1 invalid; canonical CSE+batch IDs stored; person data untouched';
   });
 
   /* ── 6. Faculty validate + import ───────────────────────────────────── */
@@ -859,6 +1029,124 @@ async function main() {
     return 're-import: 0 created, existing faculty untouched';
   });
 
+  const departmentsBeforeFacultyCase = await Department.countDocuments({});
+  const facultyBeforeCase = await Faculty.countDocuments({});
+
+  const caseFacultyFile = await buildFacultyWorkbook(service, [
+    {
+      facultyName: 'BU Case Faculty',
+      employeeId: 'BUFACCASE1',
+      department: 'information technology',
+      designation: 'associate professor',
+      mobile: '9876543230',
+      emailAddress: 'BU.FACULTY.CASE@ksrce.test',
+      cabinLocation: 'IT-01',
+      username: 'bu.faculty.case',
+    },
+    {
+      facultyName: 'BU Case Faculty Duplicate',
+      employeeId: 'BUFACCASE2',
+      department: ' INFORMATION TECHNOLOGY ',
+      designation: 'Professor',
+      mobile: '9876543231',
+      emailAddress: 'bu.faculty.case@ksrce.test',
+      cabinLocation: 'IT-02',
+      username: 'bu.faculty.case.two',
+    },
+    {
+      facultyName: 'BU Unknown Dept Faculty',
+      employeeId: 'BUFACCASE3',
+      department: 'Unknown Department',
+      designation: 'Professor',
+      mobile: '9876543232',
+      emailAddress: 'bu.faculty.case.three@ksrce.test',
+      cabinLocation: 'IT-03',
+      username: 'bu.faculty.case.three',
+    },
+  ]);
+
+  await check('Faculty department matching ignores casing and surrounding whitespace', async () => {
+    const r = await upload(
+      '/api/admin/bulk-upload/faculty/validate',
+      caseFacultyFile,
+      'faculty-case.xlsx',
+      adminToken
+    );
+    assert(r.status === 200, `faculty validate -> ${r.status}: ${JSON.stringify(r.body).slice(0, 300)}`);
+    const rowsOut = r.body?.data?.rows ?? [];
+    assert(rowsOut.length === 3, `expected 3 rows, got ${rowsOut.length}`);
+    const [one, duplicate, invalid] = rowsOut;
+
+    assert(one.status === 'VALID', `"information technology" was ${one.status}: ${one.reason}`);
+    assert(
+      one.parsedData?.departmentId === String(itDept._id),
+      `lowercase department name resolved to ${one.parsedData?.departmentId}`
+    );
+    assert(
+      String(one.department).includes('Information Technology'),
+      `preview must keep the official department name, got "${one.department}"`
+    );
+    // Designation is free text, so its original casing is preserved.
+    assert(
+      one.parsedData?.designation === 'associate professor',
+      `designation was rewritten: ${one.parsedData?.designation}`
+    );
+
+    // Email comparison is case-insensitive (row 1 also proves it can be imported).
+    assert(duplicate.status === 'DUPLICATE', `case-only duplicate email was ${duplicate.status}`);
+    assert(
+      String(duplicate.reason).toLowerCase().includes('email'),
+      `duplicate reason: ${duplicate.reason}`
+    );
+    assert(invalid.status === 'INVALID', `unknown department was ${invalid.status}`);
+    assert(
+      String(invalid.reason).includes('Unknown department'),
+      `unknown department reason: ${invalid.reason}`
+    );
+    assert(
+      (await Department.countDocuments({})) === departmentsBeforeFacultyCase,
+      'validation created a duplicate department'
+    );
+    return 'information technology / padded uppercase -> IT id; official name kept; designation case preserved; case-only email DUPLICATE';
+  });
+
+  await check('Faculty case-insensitive import keeps canonical department, no duplicates', async () => {
+    const v = await upload(
+      '/api/admin/bulk-upload/faculty/validate',
+      caseFacultyFile,
+      'faculty-case.xlsx',
+      adminToken
+    );
+    const r = await http('POST', '/api/admin/bulk-upload/faculty/import', {
+      token: adminToken,
+      body: { rows: v.body?.data?.rows ?? [] },
+    });
+    assert(r.status === 200, `faculty import -> ${r.status}: ${JSON.stringify(r.body).slice(0, 300)}`);
+    const s = r.body?.data?.summary;
+    assert(s.imported === 1, `imported=${s.imported}, expected 1`);
+    assert(s.skipped === 1, `skipped=${s.skipped}, expected 1 duplicate`);
+    assert(s.failed === 1, `failed=${s.failed}, expected 1 invalid`);
+
+    const f: any = await Faculty.findOne({ employeeId: 'BUFACCASE1' });
+    assert(f, 'BUFACCASE1 was not imported');
+    assert(String(f.department) === String(itDept._id), `faculty department=${f.department}`);
+    assert(f.designation === 'associate professor', `designation was rewritten: ${f.designation}`);
+
+    const u: any = await User.findOne({ username: 'bu.faculty.case' });
+    assert(u, 'faculty login account was not created');
+    assert(u.fullName === 'BU Case Faculty', `fullName was rewritten: ${u.fullName}`);
+
+    assert(
+      (await Department.countDocuments({})) === departmentsBeforeFacultyCase,
+      'faculty import created a duplicate department'
+    );
+    assert(
+      (await Faculty.countDocuments({})) === facultyBeforeCase + 1,
+      'faculty import created an unexpected number of records'
+    );
+    return '1 imported / 1 case-only duplicate email skipped / 1 invalid; canonical IT id stored; no department duplicate';
+  });
+
   /* ── 7. Error report ────────────────────────────────────────────────── */
   await check('Error report downloads as .xlsx and omits successful rows', async () => {
     assert(importResult?.results?.length, 'no import results to report on');
@@ -881,8 +1169,13 @@ async function main() {
     const headers = headerRowOf(ws);
     assert(headers[0] === 'Row Number', `unexpected report header: ${headers.join(', ')}`);
     assert(headers.includes('Status'), 'report must include a Status column');
-    // 1 imported row must be excluded → 6 result rows - 1 imported = 5 data rows + header.
-    assert(ws.rowCount === 6, `report rows=${ws.rowCount} (header + 5 non-imported expected)`);
+    assert(headers.includes('Validation Error'), 'report must include a Validation Error column');
+    assert(headers.includes('Student Name'), 'report must preserve original Student Name header');
+    assert(headers.includes('Register No.'), 'report must preserve original Register No. header');
+    // Only the 3 invalid rows that failed validation appear.
+    // The 1 imported row and the 2 skipped rows (1 duplicate + 1 existing) MUST be excluded.
+    // Total rows = 1 header row + 3 invalid rows = 4 rows.
+    assert(ws.rowCount === 4, `report rows=${ws.rowCount} (header + 3 invalid rows expected)`);
     let statuses = '';
     for (let r = 2; r <= ws.rowCount; r++) {
       const cell = ws.getRow(r).getCell(headers.indexOf('Status') + 1);
@@ -892,7 +1185,30 @@ async function main() {
       !statuses.includes('Imported'),
       `report must omit successful rows, saw statuses: ${statuses}`
     );
-    return `xlsx report, ${ws.rowCount - 1} issue rows, successful row excluded`;
+    assert(
+      !statuses.toLowerCase().includes('skipped'),
+      `report must omit skipped rows, saw statuses: ${statuses}`
+    );
+    return `xlsx report, ${ws.rowCount - 1} invalid rows, successful and skipped rows excluded`;
+  });
+
+  await check('Error report with zero invalid records returns 400', async () => {
+    const r = await http('POST', '/api/admin/bulk-upload/error-report', {
+      token: adminToken,
+      body: {
+        results: [
+          { rowNumber: 2, identifier: '713823BU001', name: 'Student 1', status: 'Imported', reason: 'Success' },
+          { rowNumber: 6, identifier: '713823BU001', name: 'Student 1', status: 'Skipped', reason: 'Duplicate in file' },
+        ],
+        type: 'STUDENTS',
+      },
+    });
+    assert(r.status === 400, `zero invalid report -> ${r.status}`);
+    assert(
+      r.body?.message?.includes('No invalid records'),
+      `expected "No invalid records", got: ${r.body?.message}`
+    );
+    return '400 with "No invalid records" when no failed records exist';
   });
 
   await check('Error report without payloads is refused (400)', async () => {

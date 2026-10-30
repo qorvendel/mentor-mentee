@@ -2,6 +2,7 @@ import React from 'react';
 import ReactDOM from 'react-dom/client';
 import { BrowserRouter } from 'react-router-dom';
 import { AuthProvider } from './context/AuthContext';
+import { ThemeProvider } from './context/ThemeContext';
 import { NotificationProvider } from './context/NotificationContext';
 import { PwaProvider } from './context/PwaContext';
 import { ToastProvider } from './context/ToastContext';
@@ -15,14 +16,16 @@ ReactDOM.createRoot(document.getElementById('root') as HTMLElement).render(
     <ErrorBoundary>
       <BrowserRouter>
         <AuthProvider>
-          <ToastProvider>
-            <NotificationProvider>
-              <PwaProvider>
-                <OfflineBanner />
-                <App />
-              </PwaProvider>
-            </NotificationProvider>
-          </ToastProvider>
+          <ThemeProvider>
+            <ToastProvider>
+              <NotificationProvider>
+                <PwaProvider>
+                  <OfflineBanner />
+                  <App />
+                </PwaProvider>
+              </NotificationProvider>
+            </ToastProvider>
+          </ThemeProvider>
         </AuthProvider>
       </BrowserRouter>
     </ErrorBoundary>

@@ -1,0 +1,189 @@
+﻿
+### Local file store ready at A:\mini projects\New folder\backend\.test-data\hod-verify\data
+Local file storage ready (TEMPORARY - development only)
+WARNING: Temporary local file storage. Replace with a persistent database/storage implementation before production deployment.
+Data directory: A:\mini projects\New folder\backend\.test-data\hod-verify\data
+Environment: development
+WARNING: data lives on this host's filesystem only. A redeploy, a rebuild or a change of host discards it unless DATA_DIR points at a persistent volume.
+Running local file storage verification...
+  students                          0 record(s)
+  faculties                         0 record(s)
+  mentor_assignments                0 record(s)
+  counselling_records               0 record(s)
+  academic_records                  0 record(s)
+  student_documents                 0 record(s)
+  meetings                          0 record(s)
+  monthly_progresses                0 record(s)
+  users                             0 record(s)
+  subjects                          0 record(s)
+Data directory: A:\mini projects\New folder\backend\.test-data\hod-verify\data (A:\mini projects\New folder\backend\.test-data\hod-verify\data)
+Γ£ô 19 collections are readable and writable.
+Γ£ô 0 permanent record(s) verified; none expire.
+Γ£ô Unique constraints (registerNumber, email, username, employeeId, code) are enforced on write.
+Ensuring clean institutional configuration in the local file store...
+[Bootstrap] Created institutional department: AUTO - Automobile Engineering
+[Bootstrap] Created institutional department: BME - Biomedical Engineering
+[Bootstrap] Created institutional department: CSE - Computer Science and Engineering
+[Bootstrap] Created institutional department: CIVIL - Civil Engineering
+[Bootstrap] Created institutional department: CSD - Computer Science and Design
+[Bootstrap] Created institutional department: CSE_IOT - Computer Science and Engineering (IOT)
+[Bootstrap] Created institutional department: CSE_CS - Computer Science and Engineering (Cyber Security)
+[Bootstrap] Created institutional department: ECE - Electronics and Communication Engineering
+[Bootstrap] Created institutional department: EEE - Electrical and Electronics Engineering
+[Bootstrap] Created institutional department: MECH - Mechanical Engineering
+[Bootstrap] Created institutional department: IT - Information Technology
+[Bootstrap] Created institutional department: SFE - Safety and Fire Engineering
+[Bootstrap] Created institutional department: MCA - Master of Computer Applications (MCA)
+[Bootstrap] Created institutional department: MBA - Management Studies (MBA)
+[Bootstrap] Created institutional department: AIDS - Artificial Intelligence and Data Science
+[Bootstrap] Created institutional batch: 2022-2026
+[Bootstrap] Created institutional batch: 2023-2027
+[Bootstrap] Created institutional batch: 2024-2028
+[Bootstrap] Created institutional batch: 2025-2029
+[Bootstrap] Initialized primary Administrator account (admin).
+[Bootstrap] Initialized default Principal account (principal). First login requires a password change.
+[Bootstrap] Initializing institutional feeder schools directory...
+[Bootstrap] Seeded 78 feeder schools across Tamil Nadu.
+Γ£ô Institutional bootstrap completed: System configuration and indexes verified.
+[meeting-reminders] automatic synchronisation armed (every 3600000 ms)
+[follow-up-reminders] automatic reconciliation armed (every 3600000 ms)
+Grammar lexicon ready: 3,70,103 words, 50,000 ranked, loaded in 367ms.
+============================================================
+KSRCE Digital Mentor-Mentee Management Server
+K.S.R. College of Engineering (Tiruchengode)
+Running on: http://localhost:5097
+Health endpoint: http://localhost:5097/api/health
+Secure document storage (authenticated): A:\mini projects\New folder\backend\.test-data\hod-verify\uploads\documents
+============================================================
+node.exe : Temporary local file storage. Replace with a persistent database/storage implementation before production 
+deployment.
+At line:1 char:1
++ & "C:\Program Files\nodejs/node.exe" "C:\Users\vishn\AppData\Roaming\ ...
++ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (Temporary local...ion deployment.:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+TEMPORARY LOCAL FILE STORAGE. Records live as JSON in backend/data and uploads as files in backend/storage/uploads. 
+Both are lost on a redeploy or a change of host unless DATA_DIR / UPLOADS_DIR point at a persistent volume.
+### Real server listening on http://127.0.0.1:5097
+
+  [PASS] Dashboard summary is computed from real stored records
+         evidence: 3 students / 2 faculty / 2 mentors / 3 active mentees / 2 mentored this month / 1 pending / 67% / 3 sessions (all CSE)
+  [PASS] Dashboard does not leak the other department
+         evidence: CSE HOD -> 3 students, ECE HOD -> 2 students; neither sees the other's figures
+  [PASS] Monthly PIE series splits Mentored vs Pending for this month
+         evidence: month 2026-10: mentored 2, pending 1, total 3
+  [PASS] Mentor-wise coverage lists only this department mentors
+         evidence: Mentor A 2/2 mentees 100%, Mentor B 0/1 mentees 0%; no ECE row present
+  [PASS] Mentor detail returns mentees, last mentoring date and session count
+         evidence: 2 mentees, sessionCount 2, lastMentoringDate 2026-10-20
+  [PASS] Mentor detail refuses a faculty id from another department
+         evidence: CSE HOD asking for the ECE mentor id -> 404
+  [PASS] Weekly progress returns one bucket per week with real session counts
+         evidence: 8 buckets, 2 sessions total, spread over 1 week(s) starting 2026-10-19
+  [PASS] Weekly progress caps the range and never returns a foreign department
+         evidence: out-of-range week counts fall back to the 4-week (30-day) default; weeks=26 honoured; no cross-department sessions at any range
+  [PASS] 30-day report totals, weekly, mentor-wise and pending list
+         evidence: 2 sessions / 2 mentored / 1 pending / 67% / 1 active of 2 mentors; pending=HODCSE003
+  [PASS] Pending table lists ONLY genuinely un-mentored students, with matching count
+         evidence: count 1 == rows 1; row = HODCSE003 / Cse Student Three
+  [PASS] A student mentored only OUTSIDE the period is genuinely pending (period filter honoured)
+         evidence: out-of-period student pending; both in-period mentored students absent
+  [PASS] Pending rows carry the student's register number, batch and mentor together
+         evidence: HODCSE003 / Cse Student Three / batch 2023-2027 / mentor Dr Cse Mentor B
+  [PASS] Pending list is empty (not fabricated) when a window covers every student
+         evidence: Mentor A 2/2 covered -> 0 pending; Mentor B 0/1 -> 1 pending (HODCSE003)
+  [PASS] Department overview reports its own department only
+         evidence: CSE: 3 students, 2 faculty, 2 mentors, 3 active mentees, 0 unassigned
+  [PASS] Dashboard reports active mentees and a 4-week (30-day) window
+         evidence: CSE active mentees 3 / ECE 2; dashboard weekly window = 4 buckets (30 days)
+  [PASS] Selecting a past month recomputes the monthly figures from stored records
+         evidence: month 2026-08: pie 1 mentored / 2 pending; Mentor A 0% vs Mentor B 100%; invalid month -> current month
+  [PASS] 30-day report carries per-mentor rows with not-covered students
+         evidence: Mentor A 2/2 covered (100%, 2 sessions); Mentor B 0/1 covered, not covered: HODCSE003; weekly window 4 buckets
+  [PASS] Duplicate sessions in one month count the student once but the sessions separately
+         evidence: coverage stays 2/3 (67%) while sessions rise to 5 (dashboard) / 4 (report window); mentor sessionsThisMonth 4
+  [PASS] HOD can add faculty, and the new record lands in their own department
+         evidence: created ADDED01 in CSE; CSE list 3, ECE list 1 ΓÇö no cross-department leakage
+  [PASS] HOD cannot add or edit faculty in another department
+         evidence: CSE HOD editing the ECE faculty id -> 404, ECE record unchanged
+  [PASS] HOD can edit their own faculty
+         evidence: HODCSE2 designation -> Professor, cabin -> H-1
+  [PASS] HOD can add a student into their own department
+         evidence: created HODCSE900 in CSE; register HODCSE900, department 6ada7998c1bdd34bd5efae36
+  [PASS] HOD student listing is department scoped
+         evidence: CSE 4 students, ECE 2 students, none cross the boundary; HODCSE001 -> Dr Cse Mentor A
+  [PASS] HOD cannot edit a student from another department
+         evidence: CSE HOD editing the ECE student id -> 404, ECE record unchanged
+  [PASS] HOD can assign a mentor inside their own department
+         evidence: HODCSE900 (6ada7999c1bdd34bd5efaec0) -> 6ada7999c1bdd34bd5efaea0 in CSE, status ACTIVE, mentor notified
+  [PASS] HOD cannot assign a mentor outside their own department
+         evidence: foreign student -> 404, foreign mentor -> 404, duplicate -> 409
+  [PASS] HOD sees their own faculty notifications, and only those
+         evidence: CSE HOD sees 2 CSE notification(s), 0 ECE; ECE HOD sees 1
+  [PASS] HOD can end an assignment, and the historical row is retained
+         evidence: assignment 6ada7999c1bdd34bd5efaec2 -> COMPLETED, assignedUntil recorded, row retained
+  [PASS] HOD cannot end an assignment from another department
+         evidence: CSE HOD ending the ECE assignment -> 404, ECE assignment still ACTIVE
+  [PASS] Non-HOD roles and an unscoped HOD are refused
+         evidence: FACULTY -> 403, STUDENT -> 403, anonymous -> 401, HOD without department -> 403
+  [PASS] HOD cannot read another department mentor mentees through the shared admin endpoint
+         evidence: foreign ECE mentor -> 404; own CSE mentor -> 200 (2 mentees, all CSE)
+  [PASS] HOD /admin/students lists only their own department regardless of the department filter
+         evidence: forced CSE scope -> 4 rows, all CSE; the requested ECE filter is ignored
+  [PASS] HOD cannot assign or reassign outside their department through the shared mentorship endpoints
+         evidence: foreign student -> 404, foreign mentor -> 404, foreign reassign -> 404; own-dept assign reached business logic (400)
+  [PASS] HOD cannot export another department mentor mentees Excel
+         evidence: foreign ECE export -> 404, foreign alt path -> 404; own CSE export -> 200
+  [PASS] HOD cannot read the institutional audit log or the college-wide admin dashboard stats
+         evidence: HOD /api/audit-logs -> 403, /api/admin/dashboard-stats -> 403; the verified /api/hod/dashboard remains the HOD analytics surface
+  [PASS] HOD responses carry no GPS / location tracking fields
+         evidence: 9 HOD responses scanned, 0 of 6 location fields present
+  [PASS] An empty department reports zeros rather than placeholder figures
+         evidence: identical reads agree; an empty department yields 0 students / 0% coverage / pie total 0 (no NaN, no placeholder)
+
+
+========== HOD DEPARTMENT SCOPING VERIFICATION ==========
+
+| # | Requirement | Status | Evidence |
+|---|-------------|--------|----------|
+| 1 | Dashboard summary is computed from real stored records | PASS | 3 students / 2 faculty / 2 mentors / 3 active mentees / 2 mentored this month / 1 pending / 67% / 3 sessions (all CSE) |
+| 2 | Dashboard does not leak the other department | PASS | CSE HOD -> 3 students, ECE HOD -> 2 students; neither sees the other's figures |
+| 3 | Monthly PIE series splits Mentored vs Pending for this month | PASS | month 2026-10: mentored 2, pending 1, total 3 |
+| 4 | Mentor-wise coverage lists only this department mentors | PASS | Mentor A 2/2 mentees 100%, Mentor B 0/1 mentees 0%; no ECE row present |
+| 5 | Mentor detail returns mentees, last mentoring date and session count | PASS | 2 mentees, sessionCount 2, lastMentoringDate 2026-10-20 |
+| 6 | Mentor detail refuses a faculty id from another department | PASS | CSE HOD asking for the ECE mentor id -> 404 |
+| 7 | Weekly progress returns one bucket per week with real session counts | PASS | 8 buckets, 2 sessions total, spread over 1 week(s) starting 2026-10-19 |
+| 8 | Weekly progress caps the range and never returns a foreign department | PASS | out-of-range week counts fall back to the 4-week (30-day) default; weeks=26 honoured; no cross-department sessions at any range |
+| 9 | 30-day report totals, weekly, mentor-wise and pending list | PASS | 2 sessions / 2 mentored / 1 pending / 67% / 1 active of 2 mentors; pending=HODCSE003 |
+| 10 | Pending table lists ONLY genuinely un-mentored students, with matching count | PASS | count 1 == rows 1; row = HODCSE003 / Cse Student Three |
+| 11 | A student mentored only OUTSIDE the period is genuinely pending (period filter honoured) | PASS | out-of-period student pending; both in-period mentored students absent |
+| 12 | Pending rows carry the student's register number, batch and mentor together | PASS | HODCSE003 / Cse Student Three / batch 2023-2027 / mentor Dr Cse Mentor B |
+| 13 | Pending list is empty (not fabricated) when a window covers every student | PASS | Mentor A 2/2 covered -> 0 pending; Mentor B 0/1 -> 1 pending (HODCSE003) |
+| 14 | Department overview reports its own department only | PASS | CSE: 3 students, 2 faculty, 2 mentors, 3 active mentees, 0 unassigned |
+| 15 | Dashboard reports active mentees and a 4-week (30-day) window | PASS | CSE active mentees 3 / ECE 2; dashboard weekly window = 4 buckets (30 days) |
+| 16 | Selecting a past month recomputes the monthly figures from stored records | PASS | month 2026-08: pie 1 mentored / 2 pending; Mentor A 0% vs Mentor B 100%; invalid month -> current month |
+| 17 | 30-day report carries per-mentor rows with not-covered students | PASS | Mentor A 2/2 covered (100%, 2 sessions); Mentor B 0/1 covered, not covered: HODCSE003; weekly window 4 buckets |
+| 18 | Duplicate sessions in one month count the student once but the sessions separately | PASS | coverage stays 2/3 (67%) while sessions rise to 5 (dashboard) / 4 (report window); mentor sessionsThisMonth 4 |
+| 19 | HOD can add faculty, and the new record lands in their own department | PASS | created ADDED01 in CSE; CSE list 3, ECE list 1 ΓÇö no cross-department leakage |
+| 20 | HOD cannot add or edit faculty in another department | PASS | CSE HOD editing the ECE faculty id -> 404, ECE record unchanged |
+| 21 | HOD can edit their own faculty | PASS | HODCSE2 designation -> Professor, cabin -> H-1 |
+| 22 | HOD can add a student into their own department | PASS | created HODCSE900 in CSE; register HODCSE900, department 6ada7998c1bdd34bd5efae36 |
+| 23 | HOD student listing is department scoped | PASS | CSE 4 students, ECE 2 students, none cross the boundary; HODCSE001 -> Dr Cse Mentor A |
+| 24 | HOD cannot edit a student from another department | PASS | CSE HOD editing the ECE student id -> 404, ECE record unchanged |
+| 25 | HOD can assign a mentor inside their own department | PASS | HODCSE900 (6ada7999c1bdd34bd5efaec0) -> 6ada7999c1bdd34bd5efaea0 in CSE, status ACTIVE, mentor notified |
+| 26 | HOD cannot assign a mentor outside their own department | PASS | foreign student -> 404, foreign mentor -> 404, duplicate -> 409 |
+| 27 | HOD sees their own faculty notifications, and only those | PASS | CSE HOD sees 2 CSE notification(s), 0 ECE; ECE HOD sees 1 |
+| 28 | HOD can end an assignment, and the historical row is retained | PASS | assignment 6ada7999c1bdd34bd5efaec2 -> COMPLETED, assignedUntil recorded, row retained |
+| 29 | HOD cannot end an assignment from another department | PASS | CSE HOD ending the ECE assignment -> 404, ECE assignment still ACTIVE |
+| 30 | Non-HOD roles and an unscoped HOD are refused | PASS | FACULTY -> 403, STUDENT -> 403, anonymous -> 401, HOD without department -> 403 |
+| 31 | HOD cannot read another department mentor mentees through the shared admin endpoint | PASS | foreign ECE mentor -> 404; own CSE mentor -> 200 (2 mentees, all CSE) |
+| 32 | HOD /admin/students lists only their own department regardless of the department filter | PASS | forced CSE scope -> 4 rows, all CSE; the requested ECE filter is ignored |
+| 33 | HOD cannot assign or reassign outside their department through the shared mentorship endpoints | PASS | foreign student -> 404, foreign mentor -> 404, foreign reassign -> 404; own-dept assign reached business logic (400) |
+| 34 | HOD cannot export another department mentor mentees Excel | PASS | foreign ECE export -> 404, foreign alt path -> 404; own CSE export -> 200 |
+| 35 | HOD cannot read the institutional audit log or the college-wide admin dashboard stats | PASS | HOD /api/audit-logs -> 403, /api/admin/dashboard-stats -> 403; the verified /api/hod/dashboard remains the HOD analytics surface |
+| 36 | HOD responses carry no GPS / location tracking fields | PASS | 9 HOD responses scanned, 0 of 6 location fields present |
+| 37 | An empty department reports zeros rather than placeholder figures | PASS | identical reads agree; an empty department yields 0 students / 0% coverage / pie total 0 (no NaN, no placeholder) |
+
+TOTAL 37  PASS 37  FAIL 0
+Local file storage closed cleanly.

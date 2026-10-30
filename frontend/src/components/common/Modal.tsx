@@ -67,7 +67,7 @@ export const Modal: React.FC<ModalProps> = ({
         onClick={(e: React.MouseEvent) => e.stopPropagation()}
       >
         <div className="modal-header">
-          <h3 style={{ margin: 0, fontSize: 'var(--text-xl)', fontWeight: 700, color: 'var(--primary-800)' }}>
+          <h3 style={{ margin: 0, fontSize: 'var(--text-xl)', fontWeight: 700, color: 'var(--heading)' }}>
             {title}
           </h3>
           <button

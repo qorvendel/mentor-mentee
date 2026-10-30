@@ -55,7 +55,7 @@ export const EmptyState: React.FC<EmptyStateProps> = ({
         style={{
           fontSize: compact ? 'var(--text-md)' : 'var(--text-lg)',
           fontWeight: 700,
-          color: 'var(--primary-800)',
+          color: 'var(--heading)',
           marginBottom: 'var(--space-1)',
         }}
       >

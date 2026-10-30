@@ -1,0 +1,188 @@
+﻿================================================================
+PRINCIPAL ROLE ΓÇö provisioning, first-login password change, READ-ONLY
+================================================================
+
+Local file storage ready (TEMPORARY - development only)
+WARNING: Temporary local file storage. Replace with a persistent database/storage implementation before production deployment.
+Data directory: A:\mini projects\New folder\backend\.test-data\principal-role\data
+Environment: development
+WARNING: data lives on this host's filesystem only. A redeploy, a rebuild or a change of host discards it unless DATA_DIR points at a persistent volume.
+Running local file storage verification...
+  students                          0 record(s)
+  faculties                         0 record(s)
+  mentor_assignments                0 record(s)
+  counselling_records               0 record(s)
+  academic_records                  0 record(s)
+  student_documents                 0 record(s)
+  meetings                          0 record(s)
+  monthly_progresses                0 record(s)
+  users                             0 record(s)
+  subjects                          0 record(s)
+Data directory: A:\mini projects\New folder\backend\.test-data\principal-role\data (A:\mini projects\New folder\backend\.test-data\principal-role\data)
+Γ£ô 19 collections are readable and writable.
+Γ£ô 0 permanent record(s) verified; none expire.
+Γ£ô Unique constraints (registerNumber, email, username, employeeId, code) are enforced on write.
+Ensuring clean institutional configuration in the local file store...
+[Bootstrap] Created institutional department: AUTO - Automobile Engineering
+[Bootstrap] Created institutional department: BME - Biomedical Engineering
+[Bootstrap] Created institutional department: CSE - Computer Science and Engineering
+[Bootstrap] Created institutional department: CIVIL - Civil Engineering
+[Bootstrap] Created institutional department: CSD - Computer Science and Design
+[Bootstrap] Created institutional department: CSE_IOT - Computer Science and Engineering (IOT)
+[Bootstrap] Created institutional department: CSE_CS - Computer Science and Engineering (Cyber Security)
+[Bootstrap] Created institutional department: ECE - Electronics and Communication Engineering
+[Bootstrap] Created institutional department: EEE - Electrical and Electronics Engineering
+[Bootstrap] Created institutional department: MECH - Mechanical Engineering
+[Bootstrap] Created institutional department: IT - Information Technology
+[Bootstrap] Created institutional department: SFE - Safety and Fire Engineering
+[Bootstrap] Created institutional department: MCA - Master of Computer Applications (MCA)
+[Bootstrap] Created institutional department: MBA - Management Studies (MBA)
+[Bootstrap] Created institutional department: AIDS - Artificial Intelligence and Data Science
+[Bootstrap] Created institutional batch: 2022-2026
+[Bootstrap] Created institutional batch: 2023-2027
+[Bootstrap] Created institutional batch: 2024-2028
+[Bootstrap] Created institutional batch: 2025-2029
+[Bootstrap] Initialized primary Administrator account (admin).
+[Bootstrap] Initialized default Principal account (principal). First login requires a password change.
+[Bootstrap] Initializing institutional feeder schools directory...
+[Bootstrap] Seeded 78 feeder schools across Tamil Nadu.
+Γ£ô Institutional bootstrap completed: System configuration and indexes verified.
+[meeting-reminders] automatic synchronisation armed (every 3600000 ms)
+[follow-up-reminders] automatic reconciliation armed (every 3600000 ms)
+Grammar lexicon ready: 3,70,103 words, 50,000 ranked, loaded in 348ms.
+============================================================
+KSRCE Digital Mentor-Mentee Management Server
+K.S.R. College of Engineering (Tiruchengode)
+Running on: http://localhost:5099
+Health endpoint: http://localhost:5099/api/health
+Secure document storage (authenticated): A:\mini projects\New folder\backend\.test-data\principal-role\uploads\documents
+============================================================
+node.exe : Temporary local file storage. Replace with a persistent database/storage implementation before production 
+deployment.
+At line:1 char:1
++ & "C:\Program Files\nodejs/node.exe" "C:\Users\vishn\AppData\Roaming\ ...
++ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (Temporary local...ion deployment.:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+TEMPORARY LOCAL FILE STORAGE. Records live as JSON in backend/data and uploads as files in backend/storage/uploads. 
+Both are lost on a redeploy or a change of host unless DATA_DIR / UPLOADS_DIR point at a persistent volume.
+### Real server listening on http://127.0.0.1:5099
+
+PASS  provisioned: a PRINCIPAL account exists
+PASS  provisioned: username resolves to "Principal" (store normalises case)
+PASS  provisioned: email resolves to Principal@ksrce.ac.in (store normalises case)
+PASS  provisioned: role is PRINCIPAL
+PASS  provisioned: mustChangePassword is true
+PASS  provisioned: isActive
+PASS  provisioned: password stored as a hash, never plaintext
+PASS  provisioned: exactly one PRINCIPAL account (no duplicate)
+PASS  login: initial credential is accepted
+PASS  login: response role is PRINCIPAL
+PASS  login: response carries mustChangePassword=true
+PASS  flagged: /auth/me stays readable (200 with flag)
+PASS  flagged: college dashboard refused (403)
+PASS  flagged: admin student list refused (403)
+PASS  flagged: HOD mutation refused (403)
+PASS  change-password: requires a token (401)
+PASS  change: wrong current password rejected (400)
+PASS  change: confirmation mismatch rejected (400)
+PASS  change: password shorter than 6 chars rejected (400)
+PASS  change: new password equal to current rejected (400)
+PASS  change: flag still set after every rejected attempt
+PASS  change: correct change succeeds (200)
+PASS  change: fresh token has mustChangePassword=false
+PASS  change: flag cleared in the store
+PASS  change: new hash persisted (bcrypt, not plaintext)
+PASS  stale token: still flagged, dashboard refused (403)
+PASS  new token: college dashboard readable (200)
+PASS  new token: dashboard returns college summary data
+PASS  read-only: PRINCIPAL cannot GET /api/admin/hods (403)
+PASS  read-only: PRINCIPAL cannot GET /api/admin/departments (403)
+PASS  read-only: PRINCIPAL cannot GET /api/admin/students (403)
+PASS  read-only: PRINCIPAL cannot GET /api/admin/settings (403)
+PASS  read-only: PRINCIPAL cannot POST /api/admin/hods (403)
+PASS  read-only: PRINCIPAL cannot POST /api/admin/departments (403)
+PASS  read-only: PRINCIPAL cannot PUT /api/admin/settings (403)
+PASS  read-only: PRINCIPAL cannot POST /api/hod/faculty (403)
+PASS  read-only: PRINCIPAL cannot GET /api/hod/dashboard (403)
+PASS  read-only: PRINCIPAL cannot POST /api/hod/students (403)
+PASS  read-only: PRINCIPAL cannot GET /api/reports/export/csv (403)
+PASS  read-only: PRINCIPAL cannot download a student PDF (register no, 403)
+PASS  read-only: PRINCIPAL cannot download a student PDF (id, 403)
+PASS  login: new password works after change
+PASS  login: re-login no longer carries the change flag
+PASS  login: initial password rejected after change (401)
+Running local file storage verification...
+  students                          1 record(s)
+  faculties                         0 record(s)
+  mentor_assignments                0 record(s)
+  counselling_records               0 record(s)
+  academic_records                  0 record(s)
+  student_documents                 0 record(s)
+  meetings                          0 record(s)
+  monthly_progresses                0 record(s)
+  users                             3 record(s)
+  subjects                          0 record(s)
+Data directory: A:\mini projects\New folder\backend\.test-data\principal-role\data (A:\mini projects\New folder\backend\.test-data\principal-role\data)
+Γ£ô 19 collections are readable and writable.
+Γ£ô 4 permanent record(s) verified; none expire.
+Γ£ô Unique constraints (registerNumber, email, username, employeeId, code) are enforced on write.
+Ensuring clean institutional configuration in the local file store...
+[Bootstrap] Existing Administrator (admin) preserved (password unchanged). Set ADMIN_FORCE_PASSWORD_RESET=true to reset it.
+[Bootstrap] Existing Principal account (principal) preserved (password unchanged).
+[Bootstrap] Feeder schools already present (78 schools in database).
+Γ£ô Institutional bootstrap completed: System configuration and indexes verified.
+Running local file storage verification...
+  students                          1 record(s)
+  faculties                         0 record(s)
+  mentor_assignments                0 record(s)
+  counselling_records               0 record(s)
+  academic_records                  0 record(s)
+  student_documents                 0 record(s)
+  meetings                          0 record(s)
+  monthly_progresses                0 record(s)
+  users                             3 record(s)
+  subjects                          0 record(s)
+Data directory: A:\mini projects\New folder\backend\.test-data\principal-role\data (A:\mini projects\New folder\backend\.test-data\principal-role\data)
+Γ£ô 19 collections are readable and writable.
+Γ£ô 4 permanent record(s) verified; none expire.
+Γ£ô Unique constraints (registerNumber, email, username, employeeId, code) are enforced on write.
+Ensuring clean institutional configuration in the local file store...
+[Bootstrap] Existing Administrator (admin) preserved (password unchanged). Set ADMIN_FORCE_PASSWORD_RESET=true to reset it.
+[Bootstrap] Existing Principal account (principal) preserved (password unchanged).
+[Bootstrap] Feeder schools already present (78 schools in database).
+Γ£ô Institutional bootstrap completed: System configuration and indexes verified.
+Running local file storage verification...
+  students                          1 record(s)
+  faculties                         0 record(s)
+  mentor_assignments                0 record(s)
+  counselling_records               0 record(s)
+  academic_records                  0 record(s)
+  student_documents                 0 record(s)
+  meetings                          0 record(s)
+  monthly_progresses                0 record(s)
+  users                             3 record(s)
+  subjects                          0 record(s)
+Data directory: A:\mini projects\New folder\backend\.test-data\principal-role\data (A:\mini projects\New folder\backend\.test-data\principal-role\data)
+Γ£ô 19 collections are readable and writable.
+Γ£ô 4 permanent record(s) verified; none expire.
+Γ£ô Unique constraints (registerNumber, email, username, employeeId, code) are enforced on write.
+Ensuring clean institutional configuration in the local file store...
+[Bootstrap] Existing Administrator (admin) preserved (password unchanged). Set ADMIN_FORCE_PASSWORD_RESET=true to reset it.
+[Bootstrap] Existing Principal account (principal) preserved (password unchanged).
+[Bootstrap] Feeder schools already present (78 schools in database).
+Γ£ô Institutional bootstrap completed: System configuration and indexes verified.
+PASS  restart: exactly one PRINCIPAL account after repeated boots
+PASS  restart: stored hash is byte-identical (never re-hashed)
+PASS  restart: mandatory flag is NOT re-armed
+PASS  restart: role and active state preserved
+PASS  restart: changed password still works
+PASS  existing roles: ADMIN login works
+PASS  existing roles: ADMIN still reads the college dashboard
+PASS  existing roles: HOD login works
+PASS  existing roles: HOD dashboard is reachable
+Local file storage closed cleanly.
+
+53/53 checks passed.
+All Principal role checks passed.

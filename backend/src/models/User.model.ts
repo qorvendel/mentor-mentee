@@ -2,6 +2,20 @@ import { defineModel, getModel, Schema, LocalId, type LocalDocument } from '../s
 
 export type UserRole = 'ADMIN' | 'HOD' | 'FACULTY' | 'STUDENT' | 'PRINCIPAL';
 
+export interface IUserPreferences {
+  theme?: 'light' | 'dark' | 'system' | 'midnight' | 'emerald' | 'purple' | 'neutral';
+  density?: 'comfortable' | 'compact';
+  fontSize?: 'normal' | 'medium' | 'large';
+  reduceAnimations?: boolean;
+  notifications?: {
+    email?: boolean;
+    inApp?: boolean;
+    counselling?: boolean;
+    announcements?: boolean;
+    achievements?: boolean;
+  };
+}
+
 export interface IUser extends LocalDocument {
   username: string;
   passwordHash: string;
@@ -9,6 +23,8 @@ export interface IUser extends LocalDocument {
   email: string;
   fullName: string;
   department?: LocalId;
+  phoneNumber?: string;
+  address?: string;
   isActive: boolean;
   lastLoginAt?: Date;
   /**
@@ -18,6 +34,12 @@ export interface IUser extends LocalDocument {
    * undefined, which every check treats as false.
    */
   mustChangePassword?: boolean;
+  /**
+   * Token version for server-side revocation. Incremented on logout and
+   * password changes to invalidate previously issued JWTs.
+   */
+  tokenVersion?: number;
+  preferences?: IUserPreferences;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -60,6 +82,14 @@ const UserSchema = new Schema<IUser>(
       ref: 'Department',
       index: true,
     },
+    phoneNumber: {
+      type: String,
+      trim: true,
+    },
+    address: {
+      type: String,
+      trim: true,
+    },
     isActive: {
       type: Boolean,
       default: true,
@@ -75,6 +105,26 @@ const UserSchema = new Schema<IUser>(
     mustChangePassword: {
       type: Boolean,
       default: false,
+    },
+    tokenVersion: {
+      type: Number,
+      default: 0,
+    },
+    preferences: {
+      type: Object,
+      default: () => ({
+        theme: 'system',
+        density: 'comfortable',
+        fontSize: 'normal',
+        reduceAnimations: false,
+        notifications: {
+          email: true,
+          inApp: true,
+          counselling: true,
+          announcements: true,
+          achievements: true,
+        },
+      }),
     },
   },
   {

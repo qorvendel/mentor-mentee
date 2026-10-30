@@ -80,36 +80,36 @@ function directionMeta(direction: TrendDirection): {
       return {
         symbol: '▲',
         label: 'Improved',
-        color: '#065F46',
-        background: 'var(--color-success-50, #ECFDF5)',
-        border: '#A7F3D0',
+        color: 'var(--tone-success-fg)',
+        background: 'var(--tone-success-bg)',
+        border: 'var(--tone-success-border)',
         icon: <TrendingUp size={12} aria-hidden="true" />,
       };
     case 'DECLINED':
       return {
         symbol: '▼',
         label: 'Declined',
-        color: '#B91C1C',
-        background: 'var(--color-danger-50, #FEF2F2)',
-        border: '#FECACA',
+        color: 'var(--tone-danger-fg)',
+        background: 'var(--tone-danger-bg)',
+        border: 'var(--tone-danger-border)',
         icon: <TrendingDown size={12} aria-hidden="true" />,
       };
     case 'UNCHANGED':
       return {
         symbol: '●',
         label: 'No change',
-        color: '#475569',
-        background: 'var(--color-slate-100, #F1F5F9)',
-        border: 'var(--color-slate-200, #E2E8F0)',
+        color: 'var(--text-secondary)',
+        background: 'var(--color-slate-100, var(--surface-sunken))',
+        border: 'var(--color-slate-200, var(--border-color))',
         icon: <Minus size={12} aria-hidden="true" />,
       };
     default:
       return {
         symbol: '—',
         label: 'Awaiting data',
-        color: '#64748B',
-        background: 'var(--color-slate-50, #F8FAFC)',
-        border: 'var(--color-slate-200, #E2E8F0)',
+        color: 'var(--text-tertiary)',
+        background: 'var(--color-slate-50, var(--surface-subtle))',
+        border: 'var(--color-slate-200, var(--border-color))',
         icon: <CircleDashed size={12} aria-hidden="true" />,
       };
   }
@@ -156,11 +156,11 @@ const BandChip: React.FC<{ status: string | null; label: string | null; pct: num
     );
   }
   const tone: Record<string, { bg: string; fg: string; border: string }> = {
-    DISTINCTION: { bg: '#ECFDF5', fg: '#065F46', border: '#A7F3D0' },
-    FIRST_CLASS: { bg: '#EFF6FF', fg: '#1E40AF', border: '#BFDBFE' },
-    SECOND_CLASS: { bg: '#F0F9FF', fg: '#075985', border: '#BAE6FD' },
-    PASS: { bg: '#FFFBEB', fg: '#92400E', border: '#FDE68A' },
-    NEEDS_IMPROVEMENT: { bg: '#FEF2F2', fg: '#B91C1C', border: '#FECACA' },
+    DISTINCTION: { bg: '#ECFDF5', fg: '#065F46', border: 'var(--tone-success-border)' },
+    FIRST_CLASS: { bg: '#EFF6FF', fg: '#1E40AF', border: 'var(--tone-info-border)' },
+    SECOND_CLASS: { bg: '#F0F9FF', fg: '#075985', border: 'var(--tone-info-border)' },
+    PASS: { bg: '#FFFBEB', fg: '#92400E', border: 'var(--tone-warning-border)' },
+    NEEDS_IMPROVEMENT: { bg: '#FEF2F2', fg: '#B91C1C', border: 'var(--tone-danger-border)' },
   };
   const t = tone[status] ?? { bg: 'var(--color-slate-100)', fg: '#475569', border: 'var(--color-slate-200)' };
   return (
@@ -331,16 +331,16 @@ const TallyRow: React.FC<{ title: string; tally: AcademicDirectionTally }> = ({ 
   <div className="ap-tally">
     <span className="ap-tally-title">{title}</span>
     <div className="ap-tally-items">
-      <span className="ap-tally-item" style={{ color: '#065F46' }}>
+      <span className="ap-tally-item" style={{ color: 'var(--tone-success-fg)' }}>
         <TrendingUp size={12} aria-hidden="true" /> ▲ {tally.improved} improved
       </span>
-      <span className="ap-tally-item" style={{ color: '#B91C1C' }}>
+      <span className="ap-tally-item" style={{ color: 'var(--tone-danger-fg)' }}>
         <TrendingDown size={12} aria-hidden="true" /> ▼ {tally.declined} declined
       </span>
-      <span className="ap-tally-item" style={{ color: '#475569' }}>
+      <span className="ap-tally-item" style={{ color: 'var(--text-secondary)' }}>
         <Minus size={12} aria-hidden="true" /> ● {tally.unchanged} unchanged
       </span>
-      <span className="ap-tally-item" style={{ color: '#64748B' }}>
+      <span className="ap-tally-item" style={{ color: 'var(--text-tertiary)' }}>
         <CircleDashed size={12} aria-hidden="true" /> — {tally.insufficientData} awaiting
       </span>
     </div>

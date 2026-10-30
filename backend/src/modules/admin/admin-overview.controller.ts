@@ -13,12 +13,15 @@ import { AuthRequest } from '../../middleware/auth.middleware.js';
 import { ROLES } from '../../config/constants.js';
 import {
   clampWeeks,
+  formatMentorStudentRatio,
   idOf,
   isSameMonth,
   mentorWiseRows,
   pct,
+  sharePercent,
   summarise as summariseMetrics,
   toDay,
+  uniqueMentorIds,
   weeklyBuckets as buildWeeklyBuckets,
   type MentorCoverageRow,
   type NormalisedSession,
@@ -114,6 +117,20 @@ interface CollegeScope {
 
 function newSlice(department: any, departmentId: string): DepartmentSlice {
   return { department, departmentId, faculty: [], students: [], assignments: [], sessions: [] };
+}
+
+/**
+ * The college's distinct assigned mentors, built as the union of every
+ * in-scope department's ACTIVE mentor ids. Union — never a sum — so a mentor
+ * assigned in two departments is still one mentor, and assignments pointing at
+ * a deleted department cannot skew the percentage denominator.
+ */
+function collegeAssignedMentorIds(scope: CollegeScope): Set<string> {
+  const ids = new Set<string>();
+  for (const slice of scope.sliceByDepartment.values()) {
+    for (const id of uniqueMentorIds(slice.assignments)) ids.add(id);
+  }
+  return ids;
 }
 
 async function loadCollege(): Promise<CollegeScope> {
@@ -232,6 +249,7 @@ const DEFINITIONS = {
 /** One row per HOD login, carrying that HOD's own department figures. */
 function hodRows(scope: CollegeScope, now: Date) {
   const rows: any[] = [];
+  const collegeAssignedMentors = collegeAssignedMentorIds(scope).size;
 
   for (const hod of scope.hodUsers) {
     const deptId = idOf(hod.department);
@@ -248,6 +266,10 @@ function hodRows(scope: CollegeScope, now: Date) {
       now
     );
 
+    const assignedMentors = slice ? uniqueMentorIds(slice.assignments).size : 0;
+    const totalStudents = summary.totalStudents;
+    const studentMentorRatio = formatMentorStudentRatio(totalStudents, assignedMentors);
+
     rows.push({
       hodId: String(hod._id),
       hodName: hod.fullName || '',
@@ -257,9 +279,14 @@ function hodRows(scope: CollegeScope, now: Date) {
       departmentId: department ? deptId : '',
       departmentName: department?.name || 'Unassigned',
       departmentCode: department?.code || '',
-      students: summary.totalStudents,
+      students: totalStudents,
       faculty: summary.totalFaculty,
       mentors: summary.totalMentors,
+      assignedMentors,
+      mentorPercentage: sharePercent(assignedMentors, collegeAssignedMentors),
+      collegeAssignedMentors,
+      studentMentorRatio,
+      mentorStudentRatio: studentMentorRatio,
       mentoredThisMonth: summary.mentoredThisMonth,
       mentoringCoverage: summary.overallMentoringCoverage,
       pendingStudents: summary.studentsNotMentoredThisMonth,
@@ -286,6 +313,12 @@ function departmentRows(scope: CollegeScope, now: Date) {
     hodByDepartment.get(deptId)!.push(hod);
   }
 
+  // The denominator is the college's DISTINCT assigned mentors, not a sum of
+  // the per-department counts: one mentor assigned in two departments must not
+  // be counted twice. `summary.totalMentors` already applies the same distinct
+  // ACTIVE-assignment rule inside each department.
+  const collegeAssignedMentors = collegeAssignedMentorIds(scope).size;
+
   const rows = scope.departments.map((d) => {
     const deptId = String(d._id);
     const slice = scope.sliceByDepartment.get(deptId)!;
@@ -300,6 +333,12 @@ function departmentRows(scope: CollegeScope, now: Date) {
     );
 
     const assignedStudentIds = new Set(slice.assignments.map((a: any) => idOf(a.student)));
+    // Distinct ACTIVE-assigned mentors in this department. A mentor with
+    // several mentees is still one mentor.
+    const assignedMentors = uniqueMentorIds(slice.assignments).size;
+    const totalStudents = summary.totalStudents || slice.students.length || 0;
+    const mentorPercentage = sharePercent(assignedMentors, collegeAssignedMentors);
+    const studentMentorRatio = formatMentorStudentRatio(totalStudents, assignedMentors);
     const hods = hodByDepartment.get(deptId) || [];
 
     return {
@@ -308,9 +347,16 @@ function departmentRows(scope: CollegeScope, now: Date) {
       departmentCode: d.code || '',
       hodNames: hods.map((h: any) => h.fullName || ''),
       hodCount: hods.length,
-      students: summary.totalStudents,
+      students: totalStudents,
+      totalStudents,
       faculty: summary.totalFaculty,
+      // Kept for existing consumers; it is the same distinct ACTIVE count.
       mentors: summary.totalMentors,
+      assignedMentors,
+      mentorPercentage,
+      collegeAssignedMentors,
+      studentMentorRatio,
+      mentorStudentRatio: studentMentorRatio,
       mentoredThisMonth: summary.mentoredThisMonth,
       mentoringCoverage: summary.overallMentoringCoverage,
       pendingStudents: summary.studentsNotMentoredThisMonth,
@@ -441,10 +487,13 @@ export async function getAdminDepartmentOverview(req: AuthRequest, res: Response
   try {
     const scope = await loadCollege();
     const now = parseMonth((req.query as any)?.month);
+    const departments = departmentRows(scope, now);
     return sendSuccess(res, {
       month: MONTH_LABEL(now),
-      totalDepartments: scope.departments.length,
-      departments: departmentRows(scope, now),
+      totalDepartments: departments.length,
+      // Institution-wide denominator used by every department's mentor share.
+      totalAssignedMentors: collegeAssignedMentorIds(scope).size,
+      departments,
       definitions: DEFINITIONS,
     });
   } catch (err: any) {
@@ -467,7 +516,14 @@ export async function getAdminDepartmentComparison(req: AuthRequest, res: Respon
         departmentId: r.departmentId,
         departmentName: r.departmentName,
         departmentCode: r.departmentCode,
-        students: r.students,
+        students: r.totalStudents,
+        totalStudents: r.totalStudents,
+        faculty: r.faculty,
+        mentors: r.mentors,
+        assignedMentors: r.assignedMentors,
+        mentorPercentage: r.mentorPercentage,
+        studentMentorRatio: r.studentMentorRatio,
+        mentorStudentRatio: r.studentMentorRatio,
         mentored: r.mentoredThisMonth,
         pending: r.pendingStudents,
         coveragePercent: r.mentoringCoverage,
@@ -483,6 +539,7 @@ export async function getAdminDepartmentComparison(req: AuthRequest, res: Respon
     return sendSuccess(res, {
       month: MONTH_LABEL(now),
       highestCoveragePercent: highest,
+      totalAssignedMentors: collegeAssignedMentorIds(scope).size,
       departments: rows,
       definitions: DEFINITIONS,
     });
@@ -526,6 +583,9 @@ export async function getAdminDepartmentDetail(req: AuthRequest, res: Response):
     const hods = allHods.filter((h: any) => h.departmentId === String(department._id));
 
     const assignedStudentIds = new Set(slice.assignments.map((a: any) => idOf(a.student)));
+    const assignedMentors = uniqueMentorIds(slice.assignments).size;
+    const collegeAssignedMentors = collegeAssignedMentorIds(scope).size;
+    const studentMentorRatio = formatMentorStudentRatio(summary.totalStudents, assignedMentors);
 
     return sendSuccess(res, {
       department: {
@@ -538,6 +598,11 @@ export async function getAdminDepartmentDetail(req: AuthRequest, res: Response):
         totalStudents: summary.totalStudents,
         totalFaculty: summary.totalFaculty,
         totalMentors: summary.totalMentors,
+        assignedMentors,
+        mentorPercentage: sharePercent(assignedMentors, collegeAssignedMentors),
+        collegeAssignedMentors,
+        studentMentorRatio,
+        mentorStudentRatio: studentMentorRatio,
         mentoredThisMonth: summary.mentoredThisMonth,
         pendingStudents: summary.studentsNotMentoredThisMonth,
         overallMentoringCoverage: summary.overallMentoringCoverage,

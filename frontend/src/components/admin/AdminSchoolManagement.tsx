@@ -225,12 +225,12 @@ export const AdminSchoolManagement: React.FC = () => {
 
       {/* Notifications */}
       {successMsg && (
-        <div style={{ padding: '0.75rem 1rem', backgroundColor: 'var(--color-success-50)', border: '1px solid var(--color-success-500)', color: '#065f46', borderRadius: '0.5rem', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+        <div style={{ padding: '0.75rem 1rem', backgroundColor: 'var(--tone-success-bg)', border: '1px solid var(--color-success-500)', color: 'var(--tone-success-fg)', borderRadius: '0.5rem', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
           <CheckCircle size={18} /> {successMsg}
         </div>
       )}
       {error && (
-        <div style={{ padding: '0.75rem 1rem', backgroundColor: 'var(--color-danger-50)', border: '1px solid var(--color-danger-500)', color: '#991b1b', borderRadius: '0.5rem', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+        <div style={{ padding: '0.75rem 1rem', backgroundColor: 'var(--tone-danger-bg)', border: '1px solid var(--color-danger-500)', color: 'var(--tone-danger-fg)', borderRadius: '0.5rem', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
           <AlertTriangle size={18} /> {error}
         </div>
       )}
@@ -244,8 +244,8 @@ export const AdminSchoolManagement: React.FC = () => {
           </div>
         </div>
         <div className="card" style={{ padding: '1rem' }}>
-          <div style={{ fontSize: '0.8rem', color: '#16a34a', fontWeight: 600, textTransform: 'uppercase' }}>Active in System</div>
-          <div style={{ fontSize: '1.75rem', fontWeight: 700, color: '#16a34a', marginTop: '0.25rem' }}>
+          <div style={{ fontSize: '0.8rem', color: 'var(--tone-success-fg)', fontWeight: 600, textTransform: 'uppercase' }}>Active in System</div>
+          <div style={{ fontSize: '1.75rem', fontWeight: 700, color: 'var(--tone-success-fg)', marginTop: '0.25rem' }}>
             {stats.active.toLocaleString()}
           </div>
         </div>
@@ -256,8 +256,8 @@ export const AdminSchoolManagement: React.FC = () => {
           </div>
         </div>
         <div className="card" style={{ padding: '1rem' }}>
-          <div style={{ fontSize: '0.8rem', color: '#2563eb', fontWeight: 600, textTransform: 'uppercase' }}>Districts Covered</div>
-          <div style={{ fontSize: '1.75rem', fontWeight: 700, color: '#2563eb', marginTop: '0.25rem' }}>
+          <div style={{ fontSize: '0.8rem', color: 'var(--tone-info-fg)', fontWeight: 600, textTransform: 'uppercase' }}>Districts Covered</div>
+          <div style={{ fontSize: '1.75rem', fontWeight: 700, color: 'var(--tone-info-fg)', marginTop: '0.25rem' }}>
             {stats.districtCount}
           </div>
         </div>
@@ -361,8 +361,8 @@ export const AdminSchoolManagement: React.FC = () => {
                       <span
                         className="badge"
                         style={{
-                          backgroundColor: school.schoolType?.toLowerCase().includes('govt') ? 'var(--color-navy-100)' : 'var(--color-warning-100)',
-                          color: school.schoolType?.toLowerCase().includes('govt') ? '#1e40af' : '#92400e',
+                          backgroundColor: school.schoolType?.toLowerCase().includes('govt') ? 'var(--tone-info-bg)' : 'var(--tone-warning-bg)',
+                          color: school.schoolType?.toLowerCase().includes('govt') ? 'var(--tone-info-fg)' : 'var(--tone-warning-fg)',
                         }}
                       >
                         {school.schoolType || 'Other'}
@@ -482,7 +482,7 @@ export const AdminSchoolManagement: React.FC = () => {
             style={{
               width: '100%',
               maxWidth: '540px',
-              backgroundColor: '#ffffff',
+              backgroundColor: 'var(--surface)',
               borderRadius: '0.75rem',
               boxShadow: '0 20px 25px -5px rgba(0, 0, 0, 0.2)',
               overflow: 'hidden',

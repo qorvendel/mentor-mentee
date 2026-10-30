@@ -991,10 +991,13 @@ export async function generateStudentPdf(
     // SECTION 7.1: GEO-TAGGED EVIDENCE PHOTOS
     // The physical images are served through the authenticated evidence
     // endpoints; the official record book carries their verifiable metadata
-    // (capture time, coordinates, accuracy, owner) and each file's byte size,
-    // so an auditor can confirm every photo is under the 200 KB limit. Full
-    // record book only — the mentor-documents download shows the photos
-    // themselves in the photo evidence section instead.
+    // (capture time, human-readable place name, accuracy, owner) and each file's
+    // byte size, so an auditor can confirm every photo is under the 200 KB
+    // limit. The location label is ALWAYS the place name: raw coordinates are
+    // never printed, and a record with no place name is left blank rather than
+    // carrying a "not available" placeholder. Full record book only — the
+    // mentor-documents download shows the photos themselves in the photo
+    // evidence section instead.
     const allEvidence: any[] = [];
     for (const record of counsellingRecords as any[]) {
       for (const item of record.evidence || []) allEvidence.push({ ...item, session_date: record.session_date });
@@ -1009,7 +1012,7 @@ export async function generateStudentPdf(
         e.fileName || '-',
         `${(e.fileSize / 1024).toFixed(1)} KB`,
         e.capturedAt ? new Date(e.capturedAt).toISOString().slice(0, 19).replace('T', ' ') : '-',
-        e.locationVerified ? `${e.latitudeLabel}, ${e.longitudeLabel}` : 'NOT AVAILABLE',
+        typeof e.placeName === 'string' ? e.placeName.trim() : '',
         e.accuracy != null ? `+/- ${Number(e.accuracy).toFixed(0)} m` : '-',
         e.capturedBy || '-',
       ]);

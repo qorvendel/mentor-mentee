@@ -38,6 +38,13 @@ services:
         sync: false
       - key: ADMIN_DEPT
         value: IT
+      # Render terminates TLS at its proxy; trust exactly one hop so req.ip is
+      # the real client IP for login throttling and audit logs.
+      - key: TRUST_PROXY
+        value: "1"
+      # Set this to the deployed frontend origin to enforce the CORS allowlist.
+      # - key: CLIENT_URL
+      #   value: https://your-frontend.onrender.com
       # Uncomment ONLY after attaching a persistent disk, and point them at it.
       # Without a disk both default to an ephemeral temp directory.
       # - key: DATA_DIR

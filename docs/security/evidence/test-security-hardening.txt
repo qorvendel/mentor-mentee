@@ -1,0 +1,102 @@
+﻿
+### Local file store ready at A:\mini projects\New folder\backend\.test-data\security-hardening\data
+Local file storage ready (TEMPORARY - development only)
+WARNING: Temporary local file storage. Replace with a persistent database/storage implementation before production deployment.
+Data directory: A:\mini projects\New folder\backend\.test-data\security-hardening\data
+Environment: development
+WARNING: data lives on this host's filesystem only. A redeploy, a rebuild or a change of host discards it unless DATA_DIR points at a persistent volume.
+Running local file storage verification...
+  students                          0 record(s)
+  faculties                         0 record(s)
+  mentor_assignments                0 record(s)
+  counselling_records               0 record(s)
+  academic_records                  0 record(s)
+  student_documents                 0 record(s)
+  meetings                          0 record(s)
+  monthly_progresses                0 record(s)
+  users                             0 record(s)
+  subjects                          0 record(s)
+Data directory: A:\mini projects\New folder\backend\.test-data\security-hardening\data (A:\mini projects\New folder\backend\.test-data\security-hardening\data)
+Γ£ô 19 collections are readable and writable.
+Γ£ô 0 permanent record(s) verified; none expire.
+Γ£ô Unique constraints (registerNumber, email, username, employeeId, code) are enforced on write.
+Ensuring clean institutional configuration in the local file store...
+[Bootstrap] Created institutional department: AUTO - Automobile Engineering
+[Bootstrap] Created institutional department: BME - Biomedical Engineering
+[Bootstrap] Created institutional department: CSE - Computer Science and Engineering
+[Bootstrap] Created institutional department: CIVIL - Civil Engineering
+[Bootstrap] Created institutional department: CSD - Computer Science and Design
+[Bootstrap] Created institutional department: CSE_IOT - Computer Science and Engineering (IOT)
+[Bootstrap] Created institutional department: CSE_CS - Computer Science and Engineering (Cyber Security)
+[Bootstrap] Created institutional department: ECE - Electronics and Communication Engineering
+[Bootstrap] Created institutional department: EEE - Electrical and Electronics Engineering
+[Bootstrap] Created institutional department: MECH - Mechanical Engineering
+[Bootstrap] Created institutional department: IT - Information Technology
+[Bootstrap] Created institutional department: SFE - Safety and Fire Engineering
+[Bootstrap] Created institutional department: MCA - Master of Computer Applications (MCA)
+[Bootstrap] Created institutional department: MBA - Management Studies (MBA)
+[Bootstrap] Created institutional department: AIDS - Artificial Intelligence and Data Science
+[Bootstrap] Created institutional batch: 2022-2026
+[Bootstrap] Created institutional batch: 2023-2027
+[Bootstrap] Created institutional batch: 2024-2028
+[Bootstrap] Created institutional batch: 2025-2029
+[Bootstrap] Initialized primary Administrator account (admin).
+[Bootstrap] Initialized default Principal account (principal). First login requires a password change.
+[Bootstrap] Initializing institutional feeder schools directory...
+[Bootstrap] Seeded 78 feeder schools across Tamil Nadu.
+Γ£ô Institutional bootstrap completed: System configuration and indexes verified.
+[meeting-reminders] automatic synchronisation armed (every 3600000 ms)
+[follow-up-reminders] automatic reconciliation armed (every 3600000 ms)
+Grammar lexicon ready: 3,70,103 words, 50,000 ranked, loaded in 148ms.
+============================================================
+KSRCE Digital Mentor-Mentee Management Server
+K.S.R. College of Engineering (Tiruchengode)
+Running on: http://localhost:5119
+Health endpoint: http://localhost:5119/api/health
+Secure document storage (authenticated): A:\mini projects\New folder\backend\.test-data\security-hardening\uploads\documents
+============================================================
+node.exe : Temporary local file storage. Replace with a persistent database/storage implementation before production 
+deployment.
+At line:1 char:1
++ & "C:\Program Files\nodejs/node.exe" "C:\Users\vishn\AppData\Roaming\ ...
++ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (Temporary local...ion deployment.:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+TEMPORARY LOCAL FILE STORAGE. Records live as JSON in backend/data and uploads as files in backend/storage/uploads. 
+Both are lost on a redeploy or a change of host unless DATA_DIR / UPLOADS_DIR point at a persistent volume.
+### Real server listening on http://127.0.0.1:5119
+
+  [PASS] Marks Excel template never leaks another department roster
+         evidence: template rows: SEC100001, SEC100002 (ECE student absent)
+  [PASS] Bulk import of a new mark persists the owning student
+         evidence: imported=1, stored student=6ada797dΓÇª, ia1=42
+  [PASS] Import refuses a row targeting another department student
+         evidence: CSE HOD cannot write an ECE student mark
+  [PASS] Marks bulk import writes an IMPORT_MARKS_BULK audit record
+         evidence: IMPORT_MARKS_BULK rows=2; last summary {"totalRows":1,"imported":0,"updated":0,"skipped":0,"failed":1}; no secrets
+  [PASS] Repeated failed logins are throttled (429 + Retry-After)
+         evidence: 10x 401 then 429 (Retry-After=900s); correct password still 429
+  [PASS] A successful login resets the failure counter
+         evidence: 9x401 -> 200 -> 9x401 (counter cleared on success)
+  [PASS] The shared JWT secret ships no hardcoded fallback literal
+         evidence: no hardcoded secret; env-driven with a production fail-closed guard
+  [PASS] Login throttling middleware is wired to the login route
+         evidence: auth.routes.ts applies loginRateLimit before the login handler
+
+
+========== SECURITY HARDENING VERIFICATION ==========
+
+| # | Requirement | Status | Evidence |
+|---|-------------|--------|----------|
+| 1 | Marks Excel template never leaks another department roster | PASS | template rows: SEC100001, SEC100002 (ECE student absent) |
+| 2 | Bulk import of a new mark persists the owning student | PASS | imported=1, stored student=6ada797dΓÇª, ia1=42 |
+| 3 | Import refuses a row targeting another department student | PASS | CSE HOD cannot write an ECE student mark |
+| 4 | Marks bulk import writes an IMPORT_MARKS_BULK audit record | PASS | IMPORT_MARKS_BULK rows=2; last summary {"totalRows":1,"imported":0,"updated":0,"skipped":0,"failed":1}; no secrets |
+| 5 | Repeated failed logins are throttled (429 + Retry-After) | PASS | 10x 401 then 429 (Retry-After=900s); correct password still 429 |
+| 6 | A successful login resets the failure counter | PASS | 9x401 -> 200 -> 9x401 (counter cleared on success) |
+| 7 | The shared JWT secret ships no hardcoded fallback literal | PASS | no hardcoded secret; env-driven with a production fail-closed guard |
+| 8 | Login throttling middleware is wired to the login route | PASS | auth.routes.ts applies loginRateLimit before the login handler |
+
+TOTAL 8  PASS 8  FAIL 0
+Local file storage closed cleanly.

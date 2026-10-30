@@ -86,7 +86,7 @@ function firstString(...values: unknown[]): string | undefined {
   return undefined;
 }
 
-/** Build a readable "locality, district, state" style label from provider data. */
+/** Build a readable "building, area, city, district" style label from provider data. */
 function buildPlaceName(address: any, displayName?: unknown): { placeName: string; details: PlaceNameResult['details'] } | null {
   const a = address && typeof address === 'object' ? address : {};
   const details = {
@@ -97,9 +97,33 @@ function buildPlaceName(address: any, displayName?: unknown): { placeName: strin
     country: firstString(a.country),
   };
 
-  const ordered = [details.locality, details.city, details.district, details.state, details.country].filter(
-    (v): v is string => Boolean(v)
+  // A named campus / college / building is the most useful part of the label
+  // (e.g. "K.S.R. College of Engineering, Tiruchengode"), so it leads. The road
+  // is kept only when the provider gives no named venue: "12, Anna Salai" is
+  // useful, but a random street name is not more useful than the locality.
+  const venue = firstString(
+    a.building,
+    a.amenity,
+    a.university,
+    a.college,
+    a.school,
+    a.office,
+    a.industrial,
+    a.shop,
+    a.tourism,
+    a.leisure
   );
+  const road = firstString(a.road, a.pedestrian, a.footway);
+
+  const ordered = [
+    venue,
+    venue ? null : road,
+    details.locality,
+    details.city,
+    details.district,
+    details.state,
+    details.country,
+  ].filter((v): v is string => Boolean(v));
   // De-duplicate adjacent repeats (town === city is common in OSM data).
   const unique: string[] = [];
   for (const part of ordered) {
@@ -136,7 +160,7 @@ export async function reverseGeocode(
   url.searchParams.set('format', 'jsonv2');
   url.searchParams.set('lat', String(latitude));
   url.searchParams.set('lon', String(longitude));
-  url.searchParams.set('zoom', '14');
+  url.searchParams.set('zoom', '18');
   url.searchParams.set('addressdetails', '1');
 
   const controller = new AbortController();

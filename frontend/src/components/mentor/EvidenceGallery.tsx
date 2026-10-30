@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Download, Loader2, X, Users, MapPin, Clock, Upload } from 'lucide-react';
+import { Download, Loader2, X, Users, MapPin, Clock, Upload, Pencil, Check } from 'lucide-react';
 import { api } from '../../api/client';
 import { describeLocationStatus, describePlaceNameStatus } from '../../utils/evidence';
 import type { StoredEvidenceView } from './EvidenceUploader';
@@ -16,15 +16,41 @@ interface EvidenceGalleryProps {
   evidence: StoredEvidenceView[];
   /** Shown when a record has no photos, so the mentor is not left guessing. */
   emptyHint?: string;
+  /**
+   * Mentors/HOD/admin may correct the saved place name. Students can view the
+   * gallery but must not be offered an edit control (the server enforces this
+   * too).
+   */
+  canEditPlaceName?: boolean;
 }
 
-export const EvidenceGallery: React.FC<EvidenceGalleryProps> = ({ evidence = [], emptyHint }) => {
+export const EvidenceGallery: React.FC<EvidenceGalleryProps> = ({
+  evidence = [],
+  emptyHint,
+  canEditPlaceName = false,
+}) => {
   const [viewing, setViewing] = useState<{ item: StoredEvidenceView; url: string } | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [editingPlace, setEditingPlace] = useState(false);
+  const [placeDraft, setPlaceDraft] = useState('');
+  const [savingPlace, setSavingPlace] = useState(false);
+  const [placeError, setPlaceError] = useState('');
+  // Local copy of names saved in this session, so closing and reopening the same
+  // photo shows the corrected name even before the parent list is re-fetched.
+  const [placeUpdates, setPlaceUpdates] = useState<
+    Record<string, { placeName: string | null; placeNameStatus?: string }>
+  >({});
 
-  const open = async (item: StoredEvidenceView) => {
+  const withPlaceUpdate = (item: StoredEvidenceView): StoredEvidenceView =>
+    placeUpdates[item.evidenceId] ? { ...item, ...placeUpdates[item.evidenceId] } : item;
+
+  const open = async (source: StoredEvidenceView) => {
+    const item = withPlaceUpdate(source);
     setError('');
+    setPlaceError('');
+    setEditingPlace(false);
+    setPlaceDraft(String(item.placeName || ''));
     setLoading(true);
     try {
       const blob = await api.counselling.fetchEvidenceBlob(item.evidenceId);
@@ -39,6 +65,42 @@ export const EvidenceGallery: React.FC<EvidenceGalleryProps> = ({ evidence = [],
   const close = () => {
     if (viewing) URL.revokeObjectURL(viewing.url);
     setViewing(null);
+    setEditingPlace(false);
+    setPlaceError('');
+  };
+
+  const savePlaceName = async () => {
+    if (!viewing) return;
+    setSavingPlace(true);
+    setPlaceError('');
+    try {
+      const text = placeDraft.trim();
+      const res: any = await api.counselling.updateEvidencePlaceName(viewing.item.evidenceId, text || null);
+      const updated = res?.data ?? res;
+      const nextPlaceName = typeof updated?.placeName === 'string' ? updated.placeName : text || null;
+      const nextStatus = updated?.placeNameStatus || (text ? 'MANUAL' : 'NOT_ATTEMPTED');
+      setPlaceUpdates((current) => ({
+        ...current,
+        [viewing.item.evidenceId]: { placeName: nextPlaceName, placeNameStatus: nextStatus },
+      }));
+      setViewing((current) =>
+        current
+          ? {
+              ...current,
+              item: {
+                ...current.item,
+                placeName: nextPlaceName,
+                placeNameStatus: nextStatus,
+              },
+            }
+          : current
+      );
+      setEditingPlace(false);
+    } catch (err: any) {
+      setPlaceError(err?.message || 'The place name could not be saved.');
+    } finally {
+      setSavingPlace(false);
+    }
   };
 
   // Release the object URL if the gallery unmounts while a photo is open.
@@ -51,14 +113,16 @@ export const EvidenceGallery: React.FC<EvidenceGalleryProps> = ({ evidence = [],
   if (evidence.length === 0) {
     if (!emptyHint) return null;
     return (
-      <div style={{ fontSize: '0.78rem', color: '#64748B', fontStyle: 'italic' }}>{emptyHint}</div>
+      <div style={{ fontSize: '0.78rem', color: 'var(--text-tertiary)', fontStyle: 'italic' }}>{emptyHint}</div>
     );
   }
 
   return (
     <div>
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.55rem' }}>
-        {evidence.map((item) => (
+        {evidence.map((source) => {
+          const item = withPlaceUpdate(source);
+          return (
           <button
             key={item.evidenceId}
             type="button"
@@ -69,8 +133,8 @@ export const EvidenceGallery: React.FC<EvidenceGalleryProps> = ({ evidence = [],
               padding: 0,
               borderRadius: '8px',
               overflow: 'hidden',
-              border: '1px solid #E2E8F0',
-              backgroundColor: '#F8FAFC',
+              border: '1px solid var(--border-color)',
+              backgroundColor: 'var(--surface-subtle)',
               cursor: 'pointer',
             }}
             title={item.fileName || 'Evidence photo'}
@@ -81,7 +145,7 @@ export const EvidenceGallery: React.FC<EvidenceGalleryProps> = ({ evidence = [],
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
-                color: '#94A3B8',
+                color: 'var(--text-tertiary)',
                 fontSize: '0.66rem',
                 fontWeight: 700,
               }}
@@ -89,7 +153,7 @@ export const EvidenceGallery: React.FC<EvidenceGalleryProps> = ({ evidence = [],
               PHOTO
             </div>
             <div style={{ padding: '0.3rem 0.35rem', textAlign: 'left' }}>
-              <div style={{ fontSize: '0.6rem', color: '#64748B', marginTop: 1 }}>
+              <div style={{ fontSize: '0.6rem', color: 'var(--text-tertiary)', marginTop: 1 }}>
                 {item.fileSize ? `${Math.round(item.fileSize / 1024)} KB` : ''}
               </div>
             </div>
@@ -115,11 +179,12 @@ export const EvidenceGallery: React.FC<EvidenceGalleryProps> = ({ evidence = [],
               </span>
             )}
           </button>
-        ))}
+          );
+        })}
       </div>
 
       {error && (
-        <div style={{ marginTop: '0.5rem', fontSize: '0.76rem', color: '#991B1B', fontWeight: 600 }}>
+        <div style={{ marginTop: '0.5rem', fontSize: '0.76rem', color: 'var(--tone-danger-fg)', fontWeight: 600 }}>
           {error}
         </div>
       )}
@@ -143,7 +208,7 @@ export const EvidenceGallery: React.FC<EvidenceGalleryProps> = ({ evidence = [],
           <div
             onClick={(e) => e.stopPropagation()}
             style={{
-              backgroundColor: '#ffffff',
+              backgroundColor: 'var(--surface)',
               borderRadius: '12px',
               maxWidth: '620px',
               width: '100%',
@@ -161,7 +226,7 @@ export const EvidenceGallery: React.FC<EvidenceGalleryProps> = ({ evidence = [],
                 gap: '0.75rem',
               }}
             >
-              <div style={{ fontWeight: 700, fontSize: '0.95rem', color: '#0F172A' }}>
+              <div style={{ fontWeight: 700, fontSize: '0.95rem', color: 'var(--text-primary)' }}>
                 {viewing.item.fileName || 'Evidence photo'}
               </div>
               <button
@@ -172,7 +237,7 @@ export const EvidenceGallery: React.FC<EvidenceGalleryProps> = ({ evidence = [],
                   background: 'transparent',
                   border: 'none',
                   cursor: 'pointer',
-                  color: '#64748B',
+                  color: 'var(--text-tertiary)',
                   display: 'flex',
                   padding: '0.2rem',
                 }}
@@ -187,7 +252,7 @@ export const EvidenceGallery: React.FC<EvidenceGalleryProps> = ({ evidence = [],
               style={{
                 width: '100%',
                 borderRadius: '8px',
-                border: '1px solid #E2E8F0',
+                border: '1px solid var(--border-color)',
                 display: 'block',
               }}
             />
@@ -201,10 +266,10 @@ export const EvidenceGallery: React.FC<EvidenceGalleryProps> = ({ evidence = [],
               }}
             >
               <div style={{ display: 'flex', gap: '0.5rem', fontSize: '0.75rem' }}>
-                <span style={{ minWidth: '118px', color: '#64748B', fontWeight: 600, display: 'flex', alignItems: 'center', gap: 4 }}>
+                <span style={{ minWidth: '118px', color: 'var(--text-tertiary)', fontWeight: 600, display: 'flex', alignItems: 'center', gap: 4 }}>
                   <Upload size={12} /> Uploaded
                 </span>
-                <span style={{ color: '#334155' }}>
+                <span style={{ color: 'var(--text-secondary)' }}>
                   {viewing.item.serverUploadedAt || viewing.item.uploadedAt
                     ? new Date((viewing.item.serverUploadedAt || viewing.item.uploadedAt) as string).toLocaleString()
                     : 'Unknown'}
@@ -212,12 +277,12 @@ export const EvidenceGallery: React.FC<EvidenceGalleryProps> = ({ evidence = [],
               </div>
 
               <div style={{ display: 'flex', gap: '0.5rem', fontSize: '0.75rem' }}>
-                <span style={{ minWidth: '118px', color: '#64748B', fontWeight: 600 }}>Uploaded by</span>
-                <span style={{ color: '#334155' }}>{viewing.item.capturedBy || 'Unknown'}</span>
+                <span style={{ minWidth: '118px', color: 'var(--text-tertiary)', fontWeight: 600 }}>Uploaded by</span>
+                <span style={{ color: 'var(--text-secondary)' }}>{viewing.item.capturedBy || 'Unknown'}</span>
               </div>
 
               <div style={{ display: 'flex', gap: '0.5rem', fontSize: '0.75rem' }}>
-                <span style={{ minWidth: '118px', color: '#64748B', fontWeight: 600, display: 'flex', alignItems: 'center', gap: 4 }}>
+                <span style={{ minWidth: '118px', color: 'var(--text-tertiary)', fontWeight: 600, display: 'flex', alignItems: 'center', gap: 4 }}>
                   <Clock size={12} /> Photo capture time
                 </span>
                 <span style={{ color: viewing.item.captureTime ? '#334155' : '#94A3B8' }}>
@@ -228,35 +293,127 @@ export const EvidenceGallery: React.FC<EvidenceGalleryProps> = ({ evidence = [],
               </div>
 
               <div style={{ display: 'flex', gap: '0.5rem', fontSize: '0.75rem' }}>
-                <span style={{ minWidth: '118px', color: '#64748B', fontWeight: 600, display: 'flex', alignItems: 'center', gap: 4 }}>
+                <span style={{ minWidth: '118px', color: 'var(--text-tertiary)', fontWeight: 600, display: 'flex', alignItems: 'center', gap: 4 }}>
                   <MapPin size={12} /> Location
                 </span>
                 <span style={{ color: viewing.item.locationStatus === 'CAPTURED' ? '#334155' : '#94A3B8' }}>
                   {describeLocationStatus(viewing.item.locationStatus)}
-                  {viewing.item.locationStatus === 'CAPTURED' &&
-                  viewing.item.latitude != null &&
-                  viewing.item.longitude != null
-                    ? ` · ${viewing.item.latitude.toFixed(6)}, ${viewing.item.longitude.toFixed(6)}${
-                        viewing.item.accuracyMeters != null ? ` · ±${Math.round(viewing.item.accuracyMeters)} m` : ''
-                      }`
+                  {viewing.item.locationStatus === 'CAPTURED' && viewing.item.accuracyMeters != null
+                    ? ` · accuracy ±${Math.round(viewing.item.accuracyMeters)} m`
                     : ''}
                 </span>
               </div>
 
-              <div style={{ display: 'flex', gap: '0.5rem', fontSize: '0.75rem' }}>
-                <span style={{ minWidth: '118px', color: '#64748B', fontWeight: 600 }}>Place name</span>
-                <span style={{ color: viewing.item.placeName ? '#334155' : '#94A3B8' }}>
-                  {viewing.item.placeName
-                    ? viewing.item.placeName
-                    : viewing.item.locationStatus && viewing.item.locationStatus !== 'CAPTURED'
-                      ? 'Location not captured'
-                      : describePlaceNameStatus(viewing.item.placeNameStatus)}
-                </span>
+              <div style={{ display: 'flex', gap: '0.5rem', fontSize: '0.75rem', alignItems: 'flex-start' }}>
+                <span style={{ minWidth: '118px', color: 'var(--text-tertiary)', fontWeight: 600 }}>Place name</span>
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  {editingPlace ? (
+                    <div>
+                      <input
+                        type="text"
+                        className="form-control"
+                        value={placeDraft}
+                        onChange={(e) => setPlaceDraft(e.target.value)}
+                        maxLength={160}
+                        disabled={savingPlace}
+                        placeholder="e.g. K.S.R. College of Engineering, Tiruchengode"
+                        style={{ fontSize: '0.78rem', minHeight: '34px' }}
+                      />
+                      <div style={{ display: 'flex', gap: '0.35rem', marginTop: '0.35rem' }}>
+                        <button
+                          type="button"
+                          onClick={savePlaceName}
+                          disabled={savingPlace}
+                          style={{
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '0.25rem',
+                            background: '#1D4ED8',
+                            color: '#ffffff',
+                            border: 'none',
+                            borderRadius: '6px',
+                            padding: '0.25rem 0.55rem',
+                            fontSize: '0.7rem',
+                            fontWeight: 700,
+                            cursor: savingPlace ? 'not-allowed' : 'pointer',
+                          }}
+                        >
+                          {savingPlace ? <Loader2 size={11} className="spin" /> : <Check size={11} />}
+                          Save
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEditingPlace(false);
+                            setPlaceDraft(String(viewing.item.placeName || ''));
+                            setPlaceError('');
+                          }}
+                          disabled={savingPlace}
+                          style={{
+                            background: 'transparent',
+                            border: '1px solid var(--border-color)',
+                            borderRadius: '6px',
+                            padding: '0.25rem 0.55rem',
+                            fontSize: '0.7rem',
+                            fontWeight: 700,
+                            color: 'var(--text-secondary)',
+                            cursor: savingPlace ? 'not-allowed' : 'pointer',
+                          }}
+                        >
+                          Cancel
+                        </button>
+                      </div>
+                      <div style={{ fontSize: '0.66rem', color: 'var(--text-tertiary)', marginTop: '0.25rem' }}>
+                        Enter the building/college, area, city and district. Coordinates are not accepted as a place name.
+                      </div>
+                      {placeError ? (
+                        <div style={{ fontSize: '0.7rem', color: 'var(--tone-danger-fg)', fontWeight: 600, marginTop: '0.25rem' }}>
+                          {placeError}
+                        </div>
+                      ) : null}
+                    </div>
+                  ) : (
+                    <span style={{ color: viewing.item.placeName ? '#334155' : '#94A3B8' }}>
+                      {viewing.item.placeName
+                        ? viewing.item.placeName
+                        : viewing.item.locationStatus === 'CAPTURED'
+                          ? describePlaceNameStatus(viewing.item.placeNameStatus)
+                          : 'No place name recorded'}
+                    </span>
+                  )}
+                </div>
+                {canEditPlaceName && !editingPlace ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPlaceDraft(String(viewing.item.placeName || ''));
+                      setPlaceError('');
+                      setEditingPlace(true);
+                    }}
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '0.25rem',
+                      background: 'transparent',
+                      border: '1px solid var(--border-color)',
+                      borderRadius: '6px',
+                      padding: '0.2rem 0.45rem',
+                      fontSize: '0.7rem',
+                      fontWeight: 700,
+                      color: 'var(--text-secondary)',
+                      cursor: 'pointer',
+                      flexShrink: 0,
+                    }}
+                  >
+                    <Pencil size={11} />
+                    Edit
+                  </button>
+                ) : null}
               </div>
 
               <div style={{ display: 'flex', gap: '0.5rem', fontSize: '0.75rem' }}>
-                <span style={{ minWidth: '118px', color: '#64748B', fontWeight: 600 }}>Location captured</span>
-                <span style={{ color: '#334155' }}>
+                <span style={{ minWidth: '118px', color: 'var(--text-tertiary)', fontWeight: 600 }}>Location captured</span>
+                <span style={{ color: 'var(--text-secondary)' }}>
                   {viewing.item.locationCapturedAt
                     ? new Date(viewing.item.locationCapturedAt).toLocaleString()
                     : '—'}
@@ -264,8 +421,8 @@ export const EvidenceGallery: React.FC<EvidenceGalleryProps> = ({ evidence = [],
               </div>
 
               <div style={{ display: 'flex', gap: '0.5rem', fontSize: '0.75rem' }}>
-                <span style={{ minWidth: '118px', color: '#64748B', fontWeight: 600 }}>File</span>
-                <span style={{ color: '#334155' }}>
+                <span style={{ minWidth: '118px', color: 'var(--text-tertiary)', fontWeight: 600 }}>File</span>
+                <span style={{ color: 'var(--text-secondary)' }}>
                   {viewing.item.fileSize ? `${Math.round(viewing.item.fileSize / 1024)} KB` : '—'}
                   {viewing.item.context === 'SATURDAY_MEETING' ? ' · Saturday common meeting' : ''}
                 </span>
@@ -311,7 +468,7 @@ export const EvidenceGallery: React.FC<EvidenceGalleryProps> = ({ evidence = [],
         >
           <div
             style={{
-              background: '#ffffff',
+              background: 'var(--surface)',
               borderRadius: '10px',
               padding: '1rem 1.25rem',
               display: 'flex',
@@ -319,7 +476,7 @@ export const EvidenceGallery: React.FC<EvidenceGalleryProps> = ({ evidence = [],
               gap: '0.55rem',
               fontSize: '0.85rem',
               fontWeight: 600,
-              color: '#0F172A',
+              color: 'var(--text-primary)',
             }}
           >
             <Loader2 size={16} className="spin" />

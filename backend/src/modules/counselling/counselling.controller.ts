@@ -28,6 +28,7 @@ import {
   normaliseEvidenceRefs,
   parseEvidenceCaptureTimes,
   parseEvidenceLocation,
+  parseManualPlaceName,
   removeEvidenceRefs,
   resolveEvidenceFile,
   resolveUploaderFaculty,
@@ -272,7 +273,8 @@ async function ingestEvidence(
   if (
     parsedLocation.status === EVIDENCE_LOCATION_STATUS.CAPTURED &&
     parsedLocation.latitude !== null &&
-    parsedLocation.longitude !== null
+    parsedLocation.longitude !== null &&
+    !parsedLocation.placeName
   ) {
     const place = await reverseGeocode(parsedLocation.latitude, parsedLocation.longitude);
     location = {
@@ -310,6 +312,101 @@ function sendEvidenceError(res: Response, err: any): Response {
     message: err?.message || 'Evidence upload failed. Please check the photo and try again.',
     meta: { timestamp: new Date().toISOString() },
   });
+}
+
+/**
+ * Resolve a latitude/longitude pair to a human-readable place name.
+ *
+ * The browser must never call a geocoding provider directly: the provider may
+ * be configured with a key or a contact User-Agent, and those must stay on the
+ * server. The frontend calls THIS endpoint after a browser location fix and
+ * displays the returned place name instead of coordinates.
+ *
+ * A provider failure is a successful HTTP response with an honest status
+ * (`NOT_FOUND`, `RATE_LIMITED`, `ERROR`, `UNAVAILABLE`, `DISABLED`) and a null
+ * `placeName`; the caller then offers manual entry. No name is ever invented.
+ */
+export async function reverseGeocodeLocation(req: AuthRequest, res: Response) {
+  try {
+    const latitude = Number(req.body?.latitude ?? req.query?.lat ?? req.query?.latitude);
+    const longitude = Number(req.body?.longitude ?? req.query?.lng ?? req.query?.lon ?? req.query?.longitude);
+
+    if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) {
+      throw new EvidenceValidationError(
+        'A valid latitude and longitude are required to resolve a place name.',
+        'INVALID_LOCATION',
+        400
+      );
+    }
+    if (latitude < -90 || latitude > 90) {
+      throw new EvidenceValidationError('Latitude must be between -90 and +90 degrees.', 'INVALID_LATITUDE', 400);
+    }
+    if (longitude < -180 || longitude > 180) {
+      throw new EvidenceValidationError('Longitude must be between -180 and +180 degrees.', 'INVALID_LONGITUDE', 400);
+    }
+
+    const place = await reverseGeocode(latitude, longitude);
+    return sendSuccess(
+      res,
+      place,
+      place.placeName ? 'Place name resolved.' : 'Place name could not be resolved.'
+    );
+  } catch (err: any) {
+    if (err instanceof EvidenceValidationError) return sendEvidenceError(res, err);
+    console.error('reverseGeocodeLocation error:', err);
+    return sendError(res, 'The place name could not be resolved.', 500);
+  }
+}
+
+/**
+ * Correct or clear the place name of one saved evidence photo.
+ *
+ * Coordinate-looking text is rejected: the record's location label is a place
+ * name, never a latitude/longitude pair. Only a mentor/HOD/admin who can already
+ * access the photo may edit it, and the change is audited.
+ */
+export async function updateEvidencePlaceName(req: AuthRequest, res: Response) {
+  const evidenceId = String(req.params.evidenceId || '').trim();
+  if (!evidenceId) return sendError(res, 'Evidence photo reference is required.', 400);
+
+  try {
+    const evidence = await MentoringEvidence.findOne({ evidenceId });
+    if (!evidence) return sendError(res, 'Evidence photo not found.', 404);
+
+    const access = await assertEvidenceAccess(req.user, evidence);
+    if (!access.allowed) return sendError(res, access.message, access.status);
+
+    const placeName = parseManualPlaceName(req.body?.placeName ?? req.body?.place_name);
+
+    evidence.placeName = placeName;
+    evidence.placeNameStatus = placeName
+      ? EVIDENCE_PLACE_STATUS.MANUAL
+      : EVIDENCE_PLACE_STATUS.NOT_ATTEMPTED;
+    // A manual name is the mentor's own label; provider address parts from an
+    // earlier lookup no longer describe it, so they are not kept in parallel.
+    evidence.placeDetails = null;
+    evidence.placeResolvedAt = placeName ? new Date() : null;
+    await evidence.save();
+
+    await logAudit({
+      userId: req.user!.id,
+      action: 'UPDATE_EVIDENCE_PLACE_NAME',
+      entity: 'MENTORING_EVIDENCE',
+      entityId: evidenceId,
+      details: { placeNameEdited: Boolean(placeName) },
+      req,
+    });
+
+    return sendSuccess(
+      res,
+      toEvidenceView(evidence),
+      placeName ? 'Place name updated.' : 'Place name cleared.'
+    );
+  } catch (err: any) {
+    if (err instanceof EvidenceValidationError) return sendEvidenceError(res, err);
+    console.error('updateEvidencePlaceName error:', err);
+    return sendError(res, 'Failed to update the evidence place name.', 500);
+  }
 }
 
 

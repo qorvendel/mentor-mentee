@@ -214,6 +214,91 @@ async function main() {
     check('geocoding can be disabled by config', disabledResult.status === 'DISABLED');
   }
 
+  // ---------------------------------------------------------------------------
+  console.log('\nE. A named venue leads the place name (building / college first)');
+  // ---------------------------------------------------------------------------
+  {
+    let seenUrl = '';
+    const campusFetch = (async (url: any) => {
+      seenUrl = String(url);
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          address: {
+            college: 'K.S.R. College of Engineering',
+            town: 'Tiruchengode',
+            county: 'Namakkal',
+            state: 'Tamil Nadu',
+            country: 'India',
+          },
+          display_name:
+            'K.S.R. College of Engineering, Tiruchengode, Namakkal, Tamil Nadu, India',
+        }),
+      };
+    }) as unknown as typeof fetch;
+
+    // Geocoding is enabled for this lookup (the previous section disabled it).
+    delete process.env.GEOCODING_DISABLED;
+    const campus = await reverseGeocode(11.2345, 77.8956, campusFetch);
+    check('the venue/college name leads the label', campus.status === 'RESOLVED' && /^K\.S\.R\. College of Engineering, /.test(String(campus.placeName)), String(campus.placeName));
+    check('the area, city and district are retained', /Tiruchengode/.test(String(campus.placeName)) && /Namakkal/.test(String(campus.placeName)), String(campus.placeName));
+    check('the provider is asked for building-level detail (zoom 18)', seenUrl.includes('zoom=18'), seenUrl);
+  }
+
+  // ---------------------------------------------------------------------------
+  console.log('\nF. Manual place names: accepted, sanitised, never coordinates');
+  // ---------------------------------------------------------------------------
+  {
+    const manualCaptured = parseEvidenceLocation({
+      status: 'CAPTURED',
+      latitude: 11.0168,
+      longitude: 76.9558,
+      accuracy: 10,
+      placeName: '  K.S.R. College of Engineering,   Tiruchengode  ',
+    });
+    check(
+      'a manual name is kept with a GPS fix',
+      manualCaptured.status === 'CAPTURED' &&
+        manualCaptured.placeName === 'K.S.R. College of Engineering, Tiruchengode'
+    );
+    check('a manual name is marked MANUAL', manualCaptured.placeNameStatus === 'MANUAL', String(manualCaptured.placeNameStatus));
+    check('the manual name is timestamped', !!manualCaptured.placeResolvedAt);
+
+    const manualDenied = parseEvidenceLocation({
+      status: 'DENIED',
+      placeName: 'K.S.R. College of Engineering, Tiruchengode',
+    });
+    check(
+      'a manual name is accepted when permission was denied',
+      manualDenied.status === 'DENIED' &&
+        manualDenied.latitude === null &&
+        manualDenied.placeName === 'K.S.R. College of Engineering, Tiruchengode' &&
+        manualDenied.placeNameStatus === 'MANUAL'
+    );
+
+    const rejectsCoordinates = (raw: string) => {
+      try {
+        parseEvidenceLocation({ status: 'CAPTURED', latitude: 11, longitude: 77, placeName: raw });
+        return '';
+      } catch (err: any) {
+        return err instanceof EvidenceValidationError ? err.code : String(err);
+      }
+    };
+    check('a coordinate pair is rejected as a place name', rejectsCoordinates('11.0168, 76.9558') === 'INVALID_PLACE_NAME');
+    check(
+      'an explicit latitude/longitude label is rejected',
+      rejectsCoordinates('Latitude: 11.0168, Longitude: 76.9558') === 'INVALID_PLACE_NAME'
+    );
+    check('an oversized place name is rejected', rejectsCoordinates('A'.repeat(161)) === 'INVALID_PLACE_NAME');
+
+    const markup = parseEvidenceLocation({
+      status: 'UNAVAILABLE',
+      placeName: '  <b>KSR</b>  College\nCampus  ',
+    });
+    check('markup and control characters are stripped from a manual name', markup.placeName === 'bKSR/b College Campus', String(markup.placeName));
+  }
+
   console.log(`\n=== ${pass} passed, ${fail} failed ===\n`);
   if (failures.length) {
     console.log('Failures:');

@@ -1,0 +1,162 @@
+﻿
+=== Record permission state machine ===
+
+Vocabulary
+  [PASS] six persisted states
+  [PASS] states are exactly the specified machine
+  [PASS] CONFIRMED is stored as Verified, not a new value
+
+Upload must never verify
+  [PASS] a fresh upload is PENDING, not VERIFIED
+  [PASS] a fresh upload is read-only for the student
+  [PASS] a fresh upload cannot be submitted
+  [PASS] a read-only record carries a reason
+
+Student permissions per state
+  [PASS] student canEdit === false in Pending (waiting for mentor approval)
+  [PASS] student canDelete === false in Pending
+  [PASS] a read-only record explains itself in Pending
+  [PASS] student canEdit === true in Approved (approved means editable)
+  [PASS] student canDelete === true in Approved
+  [PASS] an editable record offers no read-only reason in Approved
+  [PASS] student canEdit === true in Editing (editing in progress)
+  [PASS] student canDelete === true in Editing
+  [PASS] an editable record offers no read-only reason in Editing
+  [PASS] student canEdit === false in Submitted (submitted is read-only)
+  [PASS] student canDelete === false in Submitted
+  [PASS] a read-only record explains itself in Submitted
+  [PASS] student canEdit === false in Verified (confirmed is permanently read-only)
+  [PASS] student canDelete === false in Verified
+  [PASS] a read-only record explains itself in Verified
+  [PASS] student canEdit === true in Rejected (rejected may be corrected)
+  [PASS] student canDelete === true in Rejected
+  [PASS] an editable record offers no read-only reason in Rejected
+  [PASS] CONFIRMED is flagged locked
+  [PASS] no other state is locked
+  [PASS] CONFIRMED is displayed as VERIFIED
+  [PASS] every state has a non-empty explanation
+
+Mentor permissions per state
+  [PASS] FACULTY can review a PENDING record
+  [PASS] FACULTY can confirm a SUBMITTED record
+  [PASS] FACULTY CANNOT confirm a PENDING record (must approve first)
+  [PASS] FACULTY cannot review a CONFIRMED record
+  [PASS] HOD can review a PENDING record
+  [PASS] HOD can confirm a SUBMITTED record
+  [PASS] HOD CANNOT confirm a PENDING record (must approve first)
+  [PASS] HOD cannot review a CONFIRMED record
+  [PASS] ADMIN can review a PENDING record
+  [PASS] ADMIN can confirm a SUBMITTED record
+  [PASS] ADMIN CANNOT confirm a PENDING record (must approve first)
+  [PASS] ADMIN cannot review a CONFIRMED record
+  [PASS] a student is never given mentor capabilities
+
+A mentor is never given the owner's capabilities
+  [PASS] FACULTY cannot EDIT a Pending record (only the owner edits)
+  [PASS] FACULTY cannot SUBMIT a Pending record (only the owner submits)
+  [PASS] FACULTY is given no student read-only reason on a Pending record
+  [PASS] FACULTY cannot EDIT a Approved record (only the owner edits)
+  [PASS] FACULTY cannot SUBMIT a Approved record (only the owner submits)
+  [PASS] FACULTY is given no student read-only reason on a Approved record
+  [PASS] FACULTY cannot EDIT a Editing record (only the owner edits)
+  [PASS] FACULTY cannot SUBMIT a Editing record (only the owner submits)
+  [PASS] FACULTY is given no student read-only reason on a Editing record
+  [PASS] FACULTY cannot EDIT a Submitted record (only the owner edits)
+  [PASS] FACULTY cannot SUBMIT a Submitted record (only the owner submits)
+  [PASS] FACULTY is given no student read-only reason on a Submitted record
+  [PASS] FACULTY cannot EDIT a Verified record (only the owner edits)
+  [PASS] FACULTY cannot SUBMIT a Verified record (only the owner submits)
+  [PASS] FACULTY is given no student read-only reason on a Verified record
+  [PASS] FACULTY cannot EDIT a Rejected record (only the owner edits)
+  [PASS] FACULTY cannot SUBMIT a Rejected record (only the owner submits)
+  [PASS] FACULTY is given no student read-only reason on a Rejected record
+  [PASS] FACULTY keeps housekeeping delete on PENDING
+  [PASS] FACULTY has NO delete on a confirmed record
+  [PASS] HOD cannot EDIT a Pending record (only the owner edits)
+  [PASS] HOD cannot SUBMIT a Pending record (only the owner submits)
+  [PASS] HOD is given no student read-only reason on a Pending record
+  [PASS] HOD cannot EDIT a Approved record (only the owner edits)
+  [PASS] HOD cannot SUBMIT a Approved record (only the owner submits)
+  [PASS] HOD is given no student read-only reason on a Approved record
+  [PASS] HOD cannot EDIT a Editing record (only the owner edits)
+  [PASS] HOD cannot SUBMIT a Editing record (only the owner submits)
+  [PASS] HOD is given no student read-only reason on a Editing record
+  [PASS] HOD cannot EDIT a Submitted record (only the owner edits)
+  [PASS] HOD cannot SUBMIT a Submitted record (only the owner submits)
+  [PASS] HOD is given no student read-only reason on a Submitted record
+  [PASS] HOD cannot EDIT a Verified record (only the owner edits)
+  [PASS] HOD cannot SUBMIT a Verified record (only the owner submits)
+  [PASS] HOD is given no student read-only reason on a Verified record
+  [PASS] HOD cannot EDIT a Rejected record (only the owner edits)
+  [PASS] HOD cannot SUBMIT a Rejected record (only the owner submits)
+  [PASS] HOD is given no student read-only reason on a Rejected record
+  [PASS] HOD keeps housekeeping delete on PENDING
+  [PASS] HOD has NO delete on a confirmed record
+  [PASS] ADMIN cannot EDIT a Pending record (only the owner edits)
+  [PASS] ADMIN cannot SUBMIT a Pending record (only the owner submits)
+  [PASS] ADMIN is given no student read-only reason on a Pending record
+  [PASS] ADMIN cannot EDIT a Approved record (only the owner edits)
+  [PASS] ADMIN cannot SUBMIT a Approved record (only the owner submits)
+  [PASS] ADMIN is given no student read-only reason on a Approved record
+  [PASS] ADMIN cannot EDIT a Editing record (only the owner edits)
+  [PASS] ADMIN cannot SUBMIT a Editing record (only the owner submits)
+  [PASS] ADMIN is given no student read-only reason on a Editing record
+  [PASS] ADMIN cannot EDIT a Submitted record (only the owner edits)
+  [PASS] ADMIN cannot SUBMIT a Submitted record (only the owner submits)
+  [PASS] ADMIN is given no student read-only reason on a Submitted record
+  [PASS] ADMIN cannot EDIT a Verified record (only the owner edits)
+  [PASS] ADMIN cannot SUBMIT a Verified record (only the owner submits)
+  [PASS] ADMIN is given no student read-only reason on a Verified record
+  [PASS] ADMIN cannot EDIT a Rejected record (only the owner edits)
+  [PASS] ADMIN cannot SUBMIT a Rejected record (only the owner submits)
+  [PASS] ADMIN is given no student read-only reason on a Rejected record
+  [PASS] ADMIN keeps housekeeping delete on PENDING
+  [PASS] ADMIN has NO delete on a confirmed record
+  [PASS] a student with no deletable state cannot delete
+  [PASS] reviewable states are Pending, Submitted and Rejected
+  [PASS] student-editable states are Approved, Editing and Rejected
+
+Mentor transitions
+  [PASS] PENDING -> APPROVED
+  [PASS] PENDING -> REJECTED
+  [PASS] SUBMITTED -> CONFIRMED
+  [PASS] SUBMITTED -> REJECTED
+  [PASS] REJECTED -> APPROVED
+  [PASS] PENDING -> CONFIRMED is refused (approval must come first)
+  [PASS] SUBMITTED -> APPROVED is refused
+  [PASS] APPROVED -> CONFIRMED is refused (student must submit first)
+  [PASS] EDITING -> CONFIRMED is refused (student must submit first)
+
+A non-mentor can never transition
+  [PASS] student cannot perform Pending -> Approved
+  [PASS] student cannot perform Pending -> Verified
+  [PASS] student cannot perform Submitted -> Verified
+  [PASS] student cannot perform Rejected -> Verified
+  [PASS] HOD counts as a mentor
+  [PASS] ADMIN counts as a mentor
+  [PASS] a null role is not a mentor
+
+Student transitions
+  [PASS] APPROVED -> SUBMITTED
+  [PASS] EDITING -> SUBMITTED
+  [PASS] REJECTED -> SUBMITTED (resubmission path)
+  [PASS] REJECTED -> EDITING
+  [PASS] PENDING -> SUBMITTED is refused
+  [PASS] SUBMITTED -> SUBMITTED is refused
+
+CONFIRMED is terminal
+  [PASS] isTerminal(Verified)
+  [PASS] no transition exists out of CONFIRMED, for any role
+  [PASS] a student cannot save a confirmed record
+  [PASS] a student cannot resubmit a confirmed record
+  [PASS] an admin cannot reopen a confirmed record
+
+Unknown / malformed state fails safe
+  [PASS] an unknown state does not grant edit
+  [PASS] an unknown state is reported, not silently editable
+  [PASS] an unknown state still yields a reason
+  [PASS] a null status does not grant edit
+  [PASS] a missing role grants no mentor powers
+
+=== 137 passed, 0 failed ===
+

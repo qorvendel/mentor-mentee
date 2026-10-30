@@ -9,7 +9,24 @@ const STATIC_ASSETS = [
   '/apple-touch-icon.png'
 ];
 
+// Development guard.
+//
+// The Vite dev server (and `vite preview`) runs on a loopback/local origin. If
+// this production worker was installed there by an earlier static/preview run,
+// its cache-first strategy would keep serving stale JS/CSS and break HMR even
+// while Vite reports successful updates. On a local origin the worker therefore
+// clears every cache and unregisters itself; production origins never enter
+// this branch and keep the normal PWA behaviour below unchanged.
+const IS_LOCAL_DEV =
+  ['localhost', '127.0.0.1', '[::1]', '::1'].indexOf(self.location.hostname) !== -1 ||
+  ['3000', '5173', '4173'].indexOf(self.location.port) !== -1;
+
 self.addEventListener('install', (event) => {
+  if (IS_LOCAL_DEV) {
+    event.waitUntil(self.skipWaiting());
+    return;
+  }
+
   event.waitUntil(
     caches.open(CACHE_NAME).then((cache) => {
       return cache.addAll(STATIC_ASSETS);
@@ -18,6 +35,16 @@ self.addEventListener('install', (event) => {
 });
 
 self.addEventListener('activate', (event) => {
+  if (IS_LOCAL_DEV) {
+    event.waitUntil(
+      caches.keys()
+        .then((keys) => Promise.all(keys.map((key) => caches.delete(key))))
+        .then(() => self.clients.claim())
+        .then(() => self.registration.unregister())
+    );
+    return;
+  }
+
   event.waitUntil(
     caches.keys().then((keys) => {
       return Promise.all(
@@ -32,6 +59,12 @@ self.addEventListener('activate', (event) => {
 });
 
 self.addEventListener('fetch', (event) => {
+  // On a local development origin the worker is about to unregister itself.
+  // Do not intercept anything in the meantime.
+  if (IS_LOCAL_DEV) {
+    return;
+  }
+
   // Only handle GET requests from our origin
   if (event.request.method !== 'GET' || !event.request.url.startsWith(self.location.origin)) {
     return;

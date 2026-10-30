@@ -28,6 +28,7 @@ import path from 'node:path';
 import bcrypt from 'bcryptjs';
 import sharp from 'sharp';
 import { useTemporaryLocalStore } from './helpers/local-test-store.js';
+import { pdfText } from './helpers/pdf-text.js';
 
 // The store resolves its directory at import time, so this must come first.
 const store = useTemporaryLocalStore('evidence-location-runtime');
@@ -173,8 +174,14 @@ function startMockProvider(): Promise<http.Server> {
       res.writeHead(200, { 'Content-Type': 'application/json' });
       res.end(
         JSON.stringify({
-          display_name: 'Peelamedu, Coimbatore, Tamil Nadu, India',
-          address: { suburb: 'Peelamedu', city: 'Coimbatore', state: 'Tamil Nadu', country: 'India' },
+          display_name: 'K.S.R. College of Engineering, Peelamedu, Coimbatore, Tamil Nadu, India',
+          address: {
+            college: 'K.S.R. College of Engineering',
+            suburb: 'Peelamedu',
+            city: 'Coimbatore',
+            state: 'Tamil Nadu',
+            country: 'India',
+          },
         })
       );
     } else if (mockMode === 'notfound') {
@@ -515,6 +522,124 @@ async function main() {
       token: otherStudentToken,
     });
     check('an unrelated student is refused the evidence photo', unrelatedStudent.status === 403 || unrelatedStudent.status === 404, `status=${unrelatedStudent.status}`);
+  }
+
+  // ---------------------------------------------------------------------------
+  console.log('\nJ. Manual place names: accepted with or without a GPS fix');
+  // ---------------------------------------------------------------------------
+  {
+    useProvider('ok');
+    const hitsBefore = mockHits;
+    const manualName = 'K.S.R. College of Engineering, Tiruchengode';
+
+    const denied = await postForm(
+      '/api/counselling',
+      mentorToken,
+      {
+        ...baseFields('2026-09-16', 'Manual place name after denied permission.'),
+        evidenceLocation: JSON.stringify({ status: 'DENIED', placeName: manualName }),
+      },
+      [{ field: 'evidence', name: 'manual-denied.jpg', type: 'image/jpeg', buffer: photo }]
+    );
+    check('a manual name with denied permission still uploads', denied.status === 200 || denied.status === 201, `status=${denied.status}`);
+    const deniedItem: any = denied.body?.data?.evidence?.[0] || {};
+    check('the manual name is stored with denied permission', deniedItem.placeName === manualName, String(deniedItem.placeName));
+    check('the manual name is marked MANUAL', deniedItem.placeNameStatus === 'MANUAL', String(deniedItem.placeNameStatus));
+    check('no coordinates are invented for a manual name', deniedItem.latitude === null && deniedItem.longitude === null);
+
+    const capturedManual = await postForm(
+      '/api/counselling',
+      mentorToken,
+      {
+        ...baseFields('2026-09-16', 'Manual place name with a GPS fix.'),
+        evidenceLocation: evidenceLocation({ placeName: manualName }),
+      },
+      [{ field: 'evidence', name: 'manual-captured.jpg', type: 'image/jpeg', buffer: photo }]
+    );
+    check('a manual name with a GPS fix uploads', capturedManual.status === 200 || capturedManual.status === 201, `status=${capturedManual.status}`);
+    const capturedManualItem: any = capturedManual.body?.data?.evidence?.[0] || {};
+    check('the manual name wins over a provider lookup', capturedManualItem.placeName === manualName, String(capturedManualItem.placeName));
+    check('the GPS coordinates are still retained internally', Number(capturedManualItem.latitude) === 11.0168 && Number(capturedManualItem.longitude) === 76.9558);
+    check('the provider is not called when the mentor supplied a name', mockHits === hitsBefore, `hits=${mockHits - hitsBefore}`);
+  }
+
+  // ---------------------------------------------------------------------------
+  console.log('\nK. A saved place name can be corrected and is reloaded');
+  // ---------------------------------------------------------------------------
+  {
+    const correctedName = 'K.S.R. College of Engineering, Tiruchengode';
+    const patch = await httpRequest(
+      'PATCH',
+      `/api/counselling/evidence/${encodeURIComponent(capturedEvidenceId)}/location`,
+      { token: mentorToken, body: { placeName: correctedName } }
+    );
+    check('the owning mentor can correct a saved place name', patch.status === 200, `status=${patch.status} ${JSON.stringify(patch.body)}`);
+    check('the edit response carries the new name', patch.body?.data?.placeName === correctedName, String(patch.body?.data?.placeName));
+    check('the edit response marks the name MANUAL', patch.body?.data?.placeNameStatus === 'MANUAL', String(patch.body?.data?.placeNameStatus));
+
+    const row: any = await MentoringEvidence.findOne({ evidenceId: capturedEvidenceId });
+    check('the corrected name is persisted', row?.placeName === correctedName, String(row?.placeName));
+    check('the corrected name replaced the provider details', row?.placeNameStatus === 'MANUAL' && row?.placeDetails === null, JSON.stringify({ s: row?.placeNameStatus, d: row?.placeDetails }));
+
+    const reopened = await httpRequest('GET', `/api/counselling/${studentId}`, { token: mentorToken });
+    const withEvidence = (reopened.body?.data || []).find((r: any) =>
+      (r.evidence || []).some((e: any) => e.evidenceId === capturedEvidenceId)
+    );
+    const updatedEvidence = (withEvidence?.evidence || []).find(
+      (e: any) => e.evidenceId === capturedEvidenceId
+    );
+    check(
+      'reopening the record returns the corrected name',
+      updatedEvidence?.placeName === correctedName,
+      String(updatedEvidence?.placeName)
+    );
+
+    const coordinatesAsName = await httpRequest(
+      'PATCH',
+      `/api/counselling/evidence/${encodeURIComponent(capturedEvidenceId)}/location`,
+      { token: mentorToken, body: { placeName: '11.0168, 76.9558' } }
+    );
+    check('a coordinate pair is refused as a place name', coordinatesAsName.status === 400, `status=${coordinatesAsName.status}`);
+    check('the refusal reports INVALID_PLACE_NAME', coordinatesAsName.body?.code === 'INVALID_PLACE_NAME', JSON.stringify(coordinatesAsName.body));
+
+    const tooLong = await httpRequest(
+      'PATCH',
+      `/api/counselling/evidence/${encodeURIComponent(capturedEvidenceId)}/location`,
+      { token: mentorToken, body: { placeName: 'A'.repeat(161) } }
+    );
+    check('an oversized place name is refused', tooLong.status === 400 && tooLong.body?.code === 'INVALID_PLACE_NAME', `status=${tooLong.status}`);
+
+    const otherMentor = await httpRequest(
+      'PATCH',
+      `/api/counselling/evidence/${encodeURIComponent(capturedEvidenceId)}/location`,
+      { token: otherMentorToken, body: { placeName: 'Not My Student' } }
+    );
+    check('an unrelated mentor cannot edit the place name', otherMentor.status === 403 || otherMentor.status === 404, `status=${otherMentor.status}`);
+
+    const studentEdit = await httpRequest(
+      'PATCH',
+      `/api/counselling/evidence/${encodeURIComponent(capturedEvidenceId)}/location`,
+      { token: studentToken, body: { placeName: 'Student Edited' } }
+    );
+    check('a student cannot edit the place name', studentEdit.status === 403, `status=${studentEdit.status}`);
+  }
+
+  // ---------------------------------------------------------------------------
+  console.log('\nL. The record-book PDF prints the place name, never coordinates');
+  // ---------------------------------------------------------------------------
+  {
+    const pdf = await httpRequest('GET', `/api/pdf/student/${encodeURIComponent(studentId)}?mode=full`, {
+      token: mentorToken,
+    });
+    check('the record-book PDF downloads', pdf.status === 200 && Buffer.isBuffer(pdf.body) && pdf.body.length > 1000, `status=${pdf.status} bytes=${pdf.bytes}`);
+
+    if (pdf.status === 200 && Buffer.isBuffer(pdf.body)) {
+      const text = await pdfText(Buffer.from(pdf.body));
+      const flat = text.replace(/\s+/g, ' ');
+      check('the PDF labels the evidence with the saved place name', /K\.S\.R\. College of Engineering/.test(flat) && /Tiruchengode/.test(flat), flat.slice(0, 400));
+      check('the PDF never prints the stored latitude/longitude', !/11\.0168/.test(flat) && !/76\.9558/.test(flat));
+      check('the PDF has no "NOT AVAILABLE" location placeholder', !/NOT\s*AVAILABLE/i.test(flat));
+    }
   }
 
   console.log(`\n=== ${pass} passed, ${fail} failed ===\n`);

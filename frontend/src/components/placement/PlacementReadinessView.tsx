@@ -27,6 +27,9 @@ import {
   X,
   Users,
   Target,
+  ChevronDown,
+  GraduationCap,
+  Layers,
 } from 'lucide-react';
 
 /**
@@ -70,11 +73,64 @@ type ReadinessViewPatch = {
   careerGoals: StudentReadinessResponse['careerGoals'];
 };
 
+/**
+ * The 9 canonical order of `PreparationCategory`, used to keep the checklist in
+ * one stable, server-defined order (a defensive fallback only — the server
+ * already ships the categories in this order).
+ */
+const CATEGORY_ORDER: ReadinessCategoryView['category'][] = [
+  'RESUME',
+  'TECHNICAL_SKILLS',
+  'APTITUDE',
+  'COMMUNICATION',
+  'PROJECTS',
+  'MOCK_INTERVIEWS',
+  'CERTIFICATIONS',
+  'CAREER_GOALS',
+  'ACADEMIC_ELIGIBILITY',
+];
+
+/** Presentation-only tone per stored status (drives the card accent + row logo). */
+const STATUS_TONE: Record<PreparationStatus, string> = {
+  NOT_RECORDED: 'neutral',
+  IN_PROGRESS: 'progress',
+  COMPLETED: 'done',
+};
+
+/** One-line plain-language wording of each status for the "status" value row. */
+const STATUS_VALUE_LABEL: Record<PreparationStatus, string> = {
+  COMPLETED: 'Completed',
+  IN_PROGRESS: 'In progress',
+  NOT_RECORDED: 'Not recorded',
+};
+
+/** Validates one status value the server returned before trusting a draft. */
+function isPreparationStatus(v: unknown): v is PreparationStatus {
+  return v === 'NOT_RECORDED' || v === 'IN_PROGRESS' || v === 'COMPLETED';
+}
+
 /** Presentation-only mapping of the stored status to a compact icon. */
 function statusIcon(status: PreparationStatus): React.ReactNode {
   if (status === 'COMPLETED') return <CheckCircle2 size={14} aria-hidden="true" />;
   if (status === 'IN_PROGRESS') return <CircleDot size={14} aria-hidden="true" />;
   return <Circle size={14} aria-hidden="true" />;
+}
+
+/** Keeps the checklist in the fixed server order even if a row arrives oddly. */
+function orderedCategories(cats: ReadinessCategoryView[]): ReadinessCategoryView[] {
+  const byKey = new Map(cats.map((c) => [c.category, c]));
+  const ordered: ReadinessCategoryView[] = [];
+  for (const key of CATEGORY_ORDER) {
+    const cat = byKey.get(key);
+    if (cat) {
+      ordered.push(cat);
+      byKey.delete(key);
+    }
+  }
+  // Anything the server sent that is not in the canonical list is appended in
+  // server order rather than dropped — no category data is ever hidden.
+  for (const rest of cats) if (byKey.has(rest.category)) ordered.push(rest);
+  return ordered;
 }
 
 /* ========================================================================== *
@@ -97,10 +153,12 @@ const CategoryCard: React.FC<{
   const [draftNote, setDraftNote] = useState(cat.note);
   const [saving, setSaving] = useState(false);
 
-  // Sync the draft whenever this card enters edit mode (or the server view changes).
+  // Sync the draft whenever this card enters edit mode (or the server view
+  // changes). A status the client does not recognise is never copied into the
+  // draft — the stored value stays as-is and a save cannot invent a new one.
   useEffect(() => {
     if (isEditing) {
-      setDraftStatus(cat.status);
+      setDraftStatus(isPreparationStatus(cat.status) ? cat.status : 'NOT_RECORDED');
       setDraftNote(cat.note);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -125,25 +183,72 @@ const CategoryCard: React.FC<{
     }
   };
 
+  const statusText = STATUS_VALUE_LABEL[cat.status] ?? cat.statusLabel;
+
   return (
-    <article className={`pr-category ${cat.derived ? 'pr-category-derived' : ''}`}>
+    <article
+      className={`pr-category pr-category--${STATUS_TONE[cat.status] ?? 'neutral'} ${
+        cat.derived ? 'pr-category-derived' : ''
+      } ${isEditing ? 'pr-category-editing' : ''}`}
+    >
       <header className="pr-category-head">
-        <span className="pr-category-name">{cat.label}</span>
-        <span className={`pr-chip ${STATUS_CHIP[cat.status]}`}>
+        <div className="pr-category-titles">
+          <h4 className="pr-category-name">{cat.label}</h4>
+          <p className="pr-category-hint">{cat.hint}</p>
+        </div>
+        <span className={`pr-chip ${STATUS_CHIP[cat.status] ?? 'ew-chip-neutral'}`}>
           {statusIcon(cat.status)} {cat.statusLabel}
         </span>
       </header>
 
-      <p className="pr-category-hint">{cat.hint}</p>
+      {cat.derived && (
+        <p className="pr-derived-tag">
+          <ShieldAlert size={12} aria-hidden="true" /> Derived by the server — not editable here
+        </p>
+      )}
+
+      {/* Fixed-position "status" row: every category reads the same way, so a
+          long heading can never collide with the badge (they are in separate
+          grid areas) and the status always sits in the same place. */}
+      <div className="pr-field">
+        <span className="pr-field-label">Status</span>
+        <span className="pr-field-value">{statusText}</span>
+      </div>
+
+      {!cat.derived && (
+        <div className="pr-field pr-field-note">
+          <span className="pr-field-label">Note</span>
+          {cat.note ? (
+            <span className="pr-field-value">{cat.note}</span>
+          ) : (
+            <span className="pr-field-value pr-note-empty">No note recorded.</span>
+          )}
+        </div>
+      )}
 
       {cat.derived && cat.detail && (
         <ul className="pr-derived-detail" aria-label={`Derived details for ${cat.label}`}>
           {typeof cat.detail.verifiedCertificates === 'number' && (
-            <li>{cat.detail.verifiedCertificates} verified certificate(s) on record</li>
+            <li>
+              <span className="pr-derived-detail-value">{cat.detail.verifiedCertificates}</span>{' '}
+              verified certificate(s) on record
+            </li>
           )}
           {typeof cat.detail.verifiedAchievements === 'number' && (
-            <li>{cat.detail.verifiedAchievements} verified achievement(s) on record</li>
+            <li>
+              <span className="pr-derived-detail-value">{cat.detail.verifiedAchievements}</span>{' '}
+              verified achievement(s) on record
+            </li>
           )}
+          {(typeof cat.detail.verifiedCertificates === 'number' ||
+            typeof cat.detail.verifiedAchievements === 'number') &&
+            cat.detail.verifiedCertificates === 0 &&
+            cat.detail.verifiedAchievements === 0 && (
+              <li className="pr-derived-detail-empty">
+                Nothing verified on record yet — this is reported as “not recorded”, not as a
+                failure.
+              </li>
+            )}
           {typeof cat.detail.eligible === 'boolean' && (
             <li>
               {cat.detail.eligible
@@ -158,13 +263,6 @@ const CategoryCard: React.FC<{
 
       {cat.explanation && <p className="pr-category-expl">{cat.explanation}</p>}
 
-      {!cat.derived && cat.note && !isEditing && (
-        <p className="pr-category-note">Note: {cat.note}</p>
-      )}
-      {!cat.derived && !cat.note && !isEditing && (
-        <p className="pr-category-note pr-note-empty">No note recorded.</p>
-      )}
-
       {!cat.derived && (cat.updatedByName || cat.updatedAt) && (
         <p className="pr-category-meta">
           {cat.updatedByName ? `Updated by ${cat.updatedByName}` : 'Updated'}
@@ -172,20 +270,17 @@ const CategoryCard: React.FC<{
         </p>
       )}
 
-      {cat.derived && (
-        <p className="pr-category-derived-note">
-          Derived by the server from existing records — not editable through this checklist.
-        </p>
-      )}
-
       {canManage && !cat.derived && !isEditing && (
-        <button
-          type="button"
-          className="btn btn-secondary btn-sm"
-          onClick={() => setEditing(cat.category)}
-        >
-          Update
-        </button>
+        <div className="pr-card-actions">
+          <button
+            type="button"
+            className="btn btn-secondary btn-sm pr-update"
+            onClick={() => setEditing(cat.category)}
+            aria-label={`Update ${cat.label}`}
+          >
+            Update
+          </button>
+        </div>
       )}
 
       {canManage && !cat.derived && isEditing && (
@@ -244,6 +339,29 @@ const CategoryCard: React.FC<{
 };
 
 /* ========================================================================== *
+ * The "Verified Certifications" card, rendered in its own full-width row so
+ * the server-derived verification details and explanation are readable rather
+ * than crowded into a narrow grid cell. Nothing is removed — every hint, count,
+ * explanation and policy line the API ships is still shown here.
+ * ========================================================================== */
+const CertificationsFeature: React.FC<{
+  cat: ReadinessCategoryView;
+  canManage: boolean;
+  studentId: string;
+  editing: string | null;
+  setEditing: (v: string | null) => void;
+  onSaved: (view: ReadinessViewPatch) => void;
+  onError: (m: string) => void;
+  onSuccess: (m: string) => void;
+}> = (props) => (
+  <div className="pr-feature">
+    <div className="pr-feature-inner">
+      <CategoryCard {...props} />
+    </div>
+  </div>
+);
+
+/* ========================================================================== *
  * One student's full checklist view (summary, honesty policy, 9 categories,
  * transparent next actions, growth-plan link counts).
  * ========================================================================== */
@@ -255,71 +373,167 @@ const ReadinessDetail: React.FC<{
   onSuccess: (m: string) => void;
 }> = ({ detail, onChanged, onBack, onError, onSuccess }) => {
   const [editing, setEditing] = useState<string | null>(null);
+  const [policyOpen, setPolicyOpen] = useState(false);
   const s = detail.summary;
+  const total = s.totalCategories > 0 ? s.totalCategories : 1;
+  const categories = orderedCategories(detail.categories);
+
+  // The derived certification card (if the server sent one) and the remaining
+  // editable checklist. Derived academic eligibility stays in the grid — its
+  // detail is one short sentence and does not crowd.
+  const certCat = categories.find((c) => c.category === 'CERTIFICATIONS') ?? null;
+  const gridCats = categories.filter((c) => c.category !== 'CERTIFICATIONS');
+
+  const cardProps = {
+    canManage: detail.scope.canManage,
+    studentId: detail.student.id,
+    editing,
+    setEditing,
+    onSaved: onChanged,
+    onError,
+    onSuccess,
+  };
 
   return (
     <>
-      <div className="pr-detail-head">
-        <div>
-          <h3 className="pr-detail-title">{detail.student.fullName || 'Student readiness'}</h3>
-          <p className="pr-detail-sub">
-            {detail.student.registerNumber}
-            {detail.student.departmentName ? ` · ${detail.student.departmentName}` : ''}
-            {typeof detail.student.year === 'number' ? ` · Year ${detail.student.year}` : ''}
-            {detail.student.section ? ` · Section ${detail.student.section}` : ''}
-          </p>
+      {/* ── Student information ─────────────────────────────────────────── */}
+      <section className="pr-student" aria-label="Student information">
+        <div className="pr-student-main">
+          <span className="pr-student-avatar" aria-hidden="true">
+            <GraduationCap size={22} />
+          </span>
+          <div className="pr-student-core">
+            <div className="pr-student-text">
+              <h2 className="pr-student-name">{detail.student.fullName || 'Student readiness'}</h2>
+              <p className="pr-student-reg">
+                <span className="pr-student-meta-label">Register no.</span>{' '}
+                <span className="pr-student-meta-value">{detail.student.registerNumber}</span>
+              </p>
+            </div>
+            <div className="pr-student-details" role="list" aria-label="Student details">
+              <div className="pr-student-detail" role="listitem">
+                <span className="pr-student-meta-label">Department</span>
+                <span className="pr-student-meta-value">
+                  {detail.student.departmentName || 'Not recorded'}
+                </span>
+              </div>
+              <div className="pr-student-detail" role="listitem">
+                <span className="pr-student-meta-label">Year</span>
+                <span className="pr-student-meta-value">
+                  {typeof detail.student.year === 'number'
+                    ? `Year ${detail.student.year}`
+                    : 'Not recorded'}
+                </span>
+              </div>
+              <div className="pr-student-detail" role="listitem">
+                <span className="pr-student-meta-label">Section</span>
+                <span className="pr-student-meta-value">
+                  {detail.student.section ? `Section ${detail.student.section}` : 'Not recorded'}
+                </span>
+              </div>
+            </div>
+          </div>
         </div>
         {onBack && (
-          <button type="button" className="btn btn-ghost btn-sm" onClick={onBack}>
-            <ArrowLeft size={14} /> Back to overview
-          </button>
+          <div className="pr-student-actions">
+            <button type="button" className="btn btn-ghost btn-sm" onClick={onBack}>
+              <ArrowLeft size={14} /> Back to overview
+            </button>
+          </div>
         )}
-      </div>
+      </section>
 
-      {/* Summary tiles — counts across the 9 canonical categories. No percentage. */}
-      <div className="pr-summary" role="group" aria-label="Readiness summary">
-        <div className="pr-tile">
-          <span className="pr-tile-value">{s.completed}</span>
-          <span className="pr-tile-label">Completed</span>
+      {/* ── Summary statistics — counts across the canonical categories. ── */}
+      <section className="pr-summary-wrap" aria-label="Readiness summary">
+        <h3 className="pr-section-title">
+          <Layers size={15} aria-hidden="true" /> Checklist summary
+          <span className="pr-section-note">counts only — no readiness score exists</span>
+        </h3>
+        <div className="pr-summary" role="group" aria-label="Readiness summary by status">
+          <div className="pr-tile pr-tile--done">
+            <span className="pr-tile-icon" aria-hidden="true">{statusIcon('COMPLETED')}</span>
+            <span className="pr-tile-value">{s.completed}</span>
+            <span className="pr-tile-label">Completed</span>
+            <span className="pr-tile-foot">of {total} categories</span>
+          </div>
+          <div className="pr-tile pr-tile--progress">
+            <span className="pr-tile-icon" aria-hidden="true">{statusIcon('IN_PROGRESS')}</span>
+            <span className="pr-tile-value">{s.inProgress}</span>
+            <span className="pr-tile-label">In progress</span>
+            <span className="pr-tile-foot">of {total} categories</span>
+          </div>
+          <div className="pr-tile pr-tile--neutral">
+            <span className="pr-tile-icon" aria-hidden="true">{statusIcon('NOT_RECORDED')}</span>
+            <span className="pr-tile-value">{s.notRecorded}</span>
+            <span className="pr-tile-label">Not recorded</span>
+            <span className="pr-tile-foot">never counted as failure</span>
+          </div>
+          <div className="pr-tile pr-tile--total">
+            <span className="pr-tile-icon" aria-hidden="true">
+              <ListChecks size={14} />
+            </span>
+            <span className="pr-tile-value">{s.totalCategories}</span>
+            <span className="pr-tile-label">Categories tracked</span>
+            <span className="pr-tile-foot">
+              {s.editableCategories} editable · {s.derivedCategories} derived
+            </span>
+          </div>
         </div>
-        <div className="pr-tile">
-          <span className="pr-tile-value">{s.inProgress}</span>
-          <span className="pr-tile-label">In progress</span>
-        </div>
-        <div className="pr-tile">
-          <span className="pr-tile-value">{s.notRecorded}</span>
-          <span className="pr-tile-label">Not recorded</span>
-        </div>
-        <div className="pr-tile">
-          <span className="pr-tile-value">{s.totalCategories}</span>
-          <span className="pr-tile-label">Categories tracked</span>
-        </div>
-      </div>
+      </section>
 
-      <div className="pr-policy" role="note" aria-label="How readiness status is derived">
+      {/* ── Policy banner: one scannable line, full policy on demand. ───── */}
+      <section className="pr-policy pr-policy--compact" aria-label="How readiness status is derived">
         <Info size={15} aria-hidden="true" />
-        <div>
-          <p>{detail.policy.scoring}</p>
-          <p>{detail.policy.derived}</p>
-          <p>{detail.policy.eligibility}</p>
-        </div>
-      </div>
-
-      <div className="pr-grid">
-        {detail.categories.map((cat) => (
-          <CategoryCard
-            key={cat.category}
-            cat={cat}
-            canManage={detail.scope.canManage}
-            studentId={detail.student.id}
-            editing={editing}
-            setEditing={setEditing}
-            onSaved={onChanged}
-            onError={onError}
-            onSuccess={onSuccess}
+        <p className="pr-policy-lead">
+          Status is a checklist state — <strong>no readiness percentage exists</strong>. Two
+          categories are derived by the server from existing records, and missing information is
+          shown as “Not recorded”, never as failure.
+        </p>
+        <button
+          type="button"
+          className="pr-policy-toggle"
+          onClick={() => setPolicyOpen((v) => !v)}
+          aria-expanded={policyOpen}
+          aria-controls="pr-policy-full"
+        >
+          {policyOpen ? 'Hide policy details' : 'Policy details'}
+          <ChevronDown
+            size={14}
+            aria-hidden="true"
+            className={policyOpen ? 'pr-policy-chevron pr-policy-chevron--open' : 'pr-policy-chevron'}
           />
-        ))}
-      </div>
+        </button>
+        <div id="pr-policy-full" className="pr-policy-full" hidden={!policyOpen}>
+          <p>
+            <span className="pr-policy-key">Scoring</span>
+            {detail.policy.scoring}
+          </p>
+          <p>
+            <span className="pr-policy-key">Derived categories</span>
+            {detail.policy.derived}
+          </p>
+          <p>
+            <span className="pr-policy-key">Eligibility</span>
+            {detail.policy.eligibility}
+          </p>
+        </div>
+      </section>
+
+      {/* ── Verified certifications — full-width so it never crowds. ─────── */}
+      {certCat && <CertificationsFeature cat={certCat} {...cardProps} />}
+
+      {/* ── The editable checklist. ─────────────────────────────────────── */}
+      <section className="pr-checklist" aria-label="Checklist categories">
+        <h3 className="pr-section-title">
+          <ListChecks size={15} aria-hidden="true" /> Checklist categories
+          <span className="pr-section-note">{categories.length} categories on record</span>
+        </h3>
+        <div className="pr-grid">
+          {gridCats.map((cat) => (
+            <CategoryCard key={cat.category} cat={cat} {...cardProps} />
+          ))}
+        </div>
+      </section>
 
       {detail.nextActions.length > 0 && (
         <section className="ew-card pr-next" aria-label="Suggested next actions">
@@ -430,7 +644,7 @@ export const PlacementReadinessView: React.FC = () => {
   const scope = list?.scope;
 
   return (
-    <div className="dashboard">
+    <div className="dashboard pr-page">
       <PageHeader
         title="Placement Readiness"
         subtitle={

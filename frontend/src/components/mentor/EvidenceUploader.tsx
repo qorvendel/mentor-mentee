@@ -1,9 +1,11 @@
 import React, { useRef, useState, useEffect } from 'react';
 import { Camera, Trash2, Loader2, AlertTriangle, Users, MapPin, RefreshCw, CheckCircle2 } from 'lucide-react';
+import { api } from '../../api/client';
 import {
   prepareEvidencePhotos,
   captureEvidenceLocation,
   describeLocationStatus,
+  describePlaceNameStatus,
   formatBytes,
   MAX_EVIDENCE_BYTES,
   MAX_EVIDENCE_FILES,
@@ -79,6 +81,7 @@ export const EvidenceUploader: React.FC<EvidenceUploaderProps> = ({
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
   const [locating, setLocating] = useState(false);
+  const [resolvingPlace, setResolvingPlace] = useState(false);
   const [error, setError] = useState('');
 
   // Keep the newest previews in a ref so the unmount cleanup can revoke them all.
@@ -96,12 +99,46 @@ export const EvidenceUploader: React.FC<EvidenceUploaderProps> = ({
   const requestLocation = async () => {
     if (disabled) return;
     setLocating(true);
+    setResolvingPlace(false);
     try {
       const state = await captureEvidenceLocation();
-      onLocationChange?.(state);
+      let next = state;
+
+      // Convert the fix to a place name through the server (never a provider
+      // key in the browser). A failed lookup leaves the name null and the UI
+      // offers manual entry; it never invents a name and never blocks upload.
+      if (state.status === 'CAPTURED' && state.latitude != null && state.longitude != null) {
+        setResolvingPlace(true);
+        try {
+          const res: any = await api.counselling.reverseGeocode(state.latitude, state.longitude);
+          const place = res?.data ?? res;
+          next = {
+            ...state,
+            placeName: typeof place?.placeName === 'string' ? place.placeName : null,
+            placeNameStatus: (place?.status as any) || 'ERROR',
+          };
+        } catch {
+          next = { ...state, placeName: null, placeNameStatus: 'ERROR' };
+        } finally {
+          setResolvingPlace(false);
+        }
+      }
+
+      onLocationChange?.(next);
     } finally {
       setLocating(false);
     }
+  };
+
+  /** The mentor's own label always wins over the provider lookup. */
+  const setManualPlaceName = (value: string) => {
+    if (!onLocationChange) return;
+    const trimmed = value.trim();
+    onLocationChange({
+      ...location,
+      placeName: value,
+      placeNameStatus: trimmed ? 'MANUAL' : 'NOT_ATTEMPTED',
+    });
   };
 
   const handleFiles = async (fileList: FileList | null) => {
@@ -162,7 +199,7 @@ export const EvidenceUploader: React.FC<EvidenceUploaderProps> = ({
           display: 'block',
           fontWeight: 700,
           fontSize: '0.85rem',
-          color: '#0F172A',
+          color: 'var(--text-primary)',
           marginBottom: '0.35rem',
         }}
       >
@@ -175,7 +212,7 @@ export const EvidenceUploader: React.FC<EvidenceUploaderProps> = ({
           alignItems: 'flex-start',
           gap: '0.45rem',
           fontSize: '0.75rem',
-          color: '#64748B',
+          color: 'var(--text-tertiary)',
           marginBottom: '0.6rem',
           lineHeight: 1.45,
         }}
@@ -212,9 +249,9 @@ export const EvidenceUploader: React.FC<EvidenceUploaderProps> = ({
           width: '100%',
           minHeight: '46px',
           borderRadius: '8px',
-          border: '1.5px dashed #94A3B8',
-          backgroundColor: '#F8FAFC',
-          color: '#334155',
+          border: '1.5px dashed var(--border-color-hover)',
+          backgroundColor: 'var(--surface-subtle)',
+          color: 'var(--text-secondary)',
           fontSize: '0.86rem',
           fontWeight: 600,
           cursor: disabled || busy ? 'not-allowed' : 'pointer',
@@ -243,9 +280,9 @@ export const EvidenceUploader: React.FC<EvidenceUploaderProps> = ({
             marginTop: '0.55rem',
             padding: '0.6rem 0.7rem',
             borderRadius: '8px',
-            backgroundColor: '#FEF2F2',
-            border: '1px solid #FECACA',
-            color: '#991B1B',
+            backgroundColor: 'var(--tone-danger-bg)',
+            border: '1px solid var(--tone-danger-border)',
+            color: 'var(--tone-danger-fg)',
             fontSize: '0.79rem',
             fontWeight: 600,
             lineHeight: 1.45,
@@ -258,61 +295,105 @@ export const EvidenceUploader: React.FC<EvidenceUploaderProps> = ({
 
       {/* Location status — shown only for a submission that has photos. */}
       {photos.length > 0 && (
-        <div
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            gap: '0.5rem',
-            marginTop: '0.6rem',
-            padding: '0.5rem 0.65rem',
-            borderRadius: '8px',
-            border: `1px solid ${captured ? '#BBF7D0' : '#FDE68A'}`,
-            backgroundColor: captured ? '#F0FDF4' : '#FFFBEB',
-            fontSize: '0.76rem',
-            color: captured ? '#166534' : '#92400E',
-            fontWeight: 600,
-          }}
-        >
-          {locating ? (
-            <Loader2 size={14} className="spin" />
-          ) : captured ? (
-            <CheckCircle2 size={14} />
-          ) : (
-            <MapPin size={14} />
-          )}
-          <span style={{ flex: 1 }}>
-            {locating ? 'Getting location...' : describeLocationStatus(location.status)}
-            {captured && !locating ? (
-              <span style={{ display: 'block', fontWeight: 500, fontSize: '0.71rem', marginTop: 1 }}>
-                {location.latitude!.toFixed(6)}, {location.longitude!.toFixed(6)}
-                {location.accuracy != null ? ` · ±${Math.round(location.accuracy)} m` : ''}
-              </span>
+        <>
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: '0.5rem',
+              marginTop: '0.6rem',
+              padding: '0.5rem 0.65rem',
+              borderRadius: '8px',
+              border: `1px solid ${captured ? '#BBF7D0' : '#FDE68A'}`,
+              backgroundColor: captured ? '#F0FDF4' : '#FFFBEB',
+              fontSize: '0.76rem',
+              color: captured ? '#166534' : '#92400E',
+              fontWeight: 600,
+            }}
+          >
+            {locating || resolvingPlace ? (
+              <Loader2 size={14} className="spin" />
+            ) : captured ? (
+              <CheckCircle2 size={14} />
+            ) : (
+              <MapPin size={14} />
+            )}
+            <span style={{ flex: 1 }}>
+              {locating
+                ? resolvingPlace
+                  ? 'Resolving place name...'
+                  : 'Getting location...'
+                : describeLocationStatus(location.status)}
+              {!locating && (captured || (location.placeName && location.placeName.trim())) ? (
+                <span style={{ display: 'block', fontWeight: 500, fontSize: '0.71rem', marginTop: 1 }}>
+                  {location.placeName && location.placeName.trim()
+                    ? location.placeName
+                    : describePlaceNameStatus(location.placeNameStatus)}
+                  {captured && location.accuracy != null
+                    ? ` · ±${Math.round(location.accuracy)} m`
+                    : ''}
+                </span>
+              ) : null}
+            </span>
+            {retryable && !locating ? (
+              <button
+                type="button"
+                onClick={requestLocation}
+                disabled={disabled}
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '0.25rem',
+                  background: 'transparent',
+                  border: '1px solid currentColor',
+                  borderRadius: '6px',
+                  padding: '0.2rem 0.45rem',
+                  color: 'inherit',
+                  fontSize: '0.71rem',
+                  fontWeight: 700,
+                  cursor: disabled ? 'not-allowed' : 'pointer',
+                }}
+              >
+                <RefreshCw size={11} />
+                Retry
+              </button>
             ) : null}
-          </span>
-          {retryable && !locating ? (
-            <button
-              type="button"
-              onClick={requestLocation}
-              disabled={disabled}
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: '0.25rem',
-                background: 'transparent',
-                border: '1px solid currentColor',
-                borderRadius: '6px',
-                padding: '0.2rem 0.45rem',
-                color: 'inherit',
-                fontSize: '0.71rem',
-                fontWeight: 700,
-                cursor: disabled ? 'not-allowed' : 'pointer',
-              }}
-            >
-              <RefreshCw size={11} />
-              Retry
-            </button>
+          </div>
+
+          {/* Manual fallback + correction. A resolved name is editable, and a
+              denied/unavailable fix can still carry a mentor-typed place name. */}
+          {!locating && location.status !== 'NOT_REQUESTED' ? (
+            <div style={{ marginTop: '0.5rem' }}>
+              <label
+                htmlFor="evidence-place-name"
+                style={{
+                  display: 'block',
+                  fontSize: '0.72rem',
+                  fontWeight: 700,
+                  color: 'var(--text-secondary)',
+                  marginBottom: '0.25rem',
+                }}
+              >
+                Place name
+              </label>
+              <input
+                id="evidence-place-name"
+                type="text"
+                className="form-control"
+                value={location.placeName || ''}
+                onChange={(e) => setManualPlaceName(e.target.value)}
+                disabled={disabled}
+                maxLength={160}
+                placeholder="e.g. K.S.R. College of Engineering, Tiruchengode"
+                style={{ fontSize: '0.82rem', minHeight: '38px' }}
+              />
+              <div style={{ fontSize: '0.68rem', color: 'var(--text-tertiary)', marginTop: '0.2rem', lineHeight: 1.4 }}>
+                Detected automatically from your location. Edit it if it is wrong, or type it yourself if
+                detection failed. This name — never the raw coordinates — is shown on the profile and in the PDF.
+              </div>
+            </div>
           ) : null}
-        </div>
+        </>
       )}
 
       {/* Photos already saved on the record */}
@@ -323,7 +404,7 @@ export const EvidenceUploader: React.FC<EvidenceUploaderProps> = ({
               fontSize: '0.72rem',
               fontWeight: 700,
               textTransform: 'uppercase',
-              color: '#64748B',
+              color: 'var(--text-tertiary)',
               marginBottom: '0.4rem',
             }}
           >
@@ -347,11 +428,11 @@ export const EvidenceUploader: React.FC<EvidenceUploaderProps> = ({
                   }}
                 >
                   <div style={{ flex: 1, minWidth: 0 }}>
-                    <div style={{ fontSize: '0.79rem', fontWeight: 600, color: '#1E293B' }}>
+                    <div style={{ fontSize: '0.79rem', fontWeight: 600, color: 'var(--text-primary)' }}>
                       {item.fileName || 'Evidence photo'}
                       {item.fileSize ? ` · ${formatBytes(item.fileSize)}` : ''}
                     </div>
-                    <div style={{ fontSize: '0.71rem', color: '#64748B', marginTop: 2 }}>
+                    <div style={{ fontSize: '0.71rem', color: 'var(--text-tertiary)', marginTop: 2 }}>
                       {item.context === 'SATURDAY_MEETING' ? (
                         <>
                           {' '}
@@ -388,7 +469,7 @@ export const EvidenceUploader: React.FC<EvidenceUploaderProps> = ({
                       style={{
                         background: 'transparent',
                         border: 'none',
-                        color: '#DC2626',
+                        color: 'var(--tone-danger-fg)',
                         cursor: disabled ? 'not-allowed' : 'pointer',
                         padding: '0.25rem',
                         display: 'flex',
@@ -413,7 +494,7 @@ export const EvidenceUploader: React.FC<EvidenceUploaderProps> = ({
               fontSize: '0.72rem',
               fontWeight: 700,
               textTransform: 'uppercase',
-              color: '#64748B',
+              color: 'var(--text-tertiary)',
               marginBottom: '0.4rem',
             }}
           >
@@ -428,8 +509,8 @@ export const EvidenceUploader: React.FC<EvidenceUploaderProps> = ({
                   width: '104px',
                   borderRadius: '8px',
                   overflow: 'hidden',
-                  border: '1px solid #E2E8F0',
-                  backgroundColor: '#ffffff',
+                  border: '1px solid var(--border-color)',
+                  backgroundColor: 'var(--surface)',
                 }}
               >
                 <img
@@ -438,10 +519,10 @@ export const EvidenceUploader: React.FC<EvidenceUploaderProps> = ({
                   style={{ width: '100%', height: '78px', objectFit: 'cover', display: 'block' }}
                 />
                 <div style={{ padding: '0.35rem 0.4rem' }}>
-                  <div style={{ fontSize: '0.66rem', fontWeight: 700, color: '#166534' }}>
+                  <div style={{ fontSize: '0.66rem', fontWeight: 700, color: 'var(--tone-success-fg)' }}>
                     {formatBytes(photo.file.size)} ✓
                   </div>
-                  <div style={{ fontSize: '0.62rem', color: '#64748B', marginTop: 1 }}>
+                  <div style={{ fontSize: '0.62rem', color: 'var(--text-tertiary)', marginTop: 1 }}>
                     from {formatBytes(photo.originalBytes)}
                   </div>
                   <div style={{ fontSize: '0.6rem', color: photo.captureTime ? '#334155' : '#94A3B8', marginTop: 1 }}>

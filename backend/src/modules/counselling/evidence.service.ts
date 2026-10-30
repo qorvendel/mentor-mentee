@@ -180,6 +180,55 @@ function coerceJsonObject(raw: any): any {
   return raw && typeof raw === 'object' ? raw : null;
 }
 
+/** Upper bound for a mentor-entered place name. */
+export const MAX_EVIDENCE_PLACE_NAME_LENGTH = 160;
+
+/**
+ * True when a string is really a coordinate pair (or an explicit
+ * "Latitude: … / Longitude: …" label) rather than a place name. The product
+ * rule is that raw coordinates are NEVER shown as the location label, so a
+ * hand-typed coordinate string is rejected instead of being stored verbatim.
+ */
+function looksLikeCoordinates(text: string): boolean {
+  if (/(?:lat(?:itude)?|lon(?:gitude)?)\s*[:=]/i.test(text)) return true;
+  return /^-?\d{1,3}(?:\.\d+)?\s*[,;/]\s*-?\d{1,3}(?:\.\d+)?$/.test(text);
+}
+
+/**
+ * Validate an optional, mentor-entered place name.
+ *
+ * Empty/absent is allowed (the provider lookup or a later manual edit can fill
+ * it). A present but invalid value is rejected with 400 so the API never stores
+ * a non-string, an oversized string, or a raw coordinate pair as a place name.
+ */
+export function parseManualPlaceName(raw: any): string | null {
+  if (raw === undefined || raw === null) return null;
+  if (typeof raw !== 'string') {
+    throw new EvidenceValidationError('Place name must be entered as text.', 'INVALID_PLACE_NAME', 400);
+  }
+  const text = raw
+    .replace(/[\u0000-\u001f\u007f]/g, ' ')
+    .replace(/[<>]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!text) return null;
+  if (text.length > MAX_EVIDENCE_PLACE_NAME_LENGTH) {
+    throw new EvidenceValidationError(
+      `Place name must be ${MAX_EVIDENCE_PLACE_NAME_LENGTH} characters or fewer.`,
+      'INVALID_PLACE_NAME',
+      400
+    );
+  }
+  if (looksLikeCoordinates(text)) {
+    throw new EvidenceValidationError(
+      'Enter a place name (for example the college, area, city and district), not latitude/longitude coordinates.',
+      'INVALID_PLACE_NAME',
+      400
+    );
+  }
+  return text;
+}
+
 /**
  * Validate the device-reported location for an evidence upload.
  *
@@ -187,21 +236,36 @@ function coerceJsonObject(raw: any): any {
  * Coordinates that ARE present are validated on the server: an out-of-range or
  * non-numeric latitude/longitude is REJECTED (400) rather than stored, because
  * silently keeping impossible coordinates would be a false claim.
+ *
+ * A mentor-supplied `placeName` is accepted with OR without a GPS fix (manual
+ * entry is the documented fallback when permission is denied or geocoding
+ * fails). It is stored as MANUAL and is never overwritten by a provider lookup.
  */
 export function parseEvidenceLocation(raw: any): EvidenceLocationInput {
   const value = coerceJsonObject(raw);
   if (!value || typeof value !== 'object') return emptyEvidenceLocation();
 
+  const manualPlaceName = parseManualPlaceName(value.placeName ?? value.place_name);
+  const withManualPlace = (location: EvidenceLocationInput): EvidenceLocationInput => {
+    if (!manualPlaceName) return location;
+    return {
+      ...location,
+      placeName: manualPlaceName,
+      placeNameStatus: EVIDENCE_PLACE_STATUS.MANUAL as EvidencePlaceStatus,
+      placeResolvedAt: new Date(),
+    };
+  };
+
   const rawStatus = String(value.status ?? '').trim().toUpperCase();
   if (!rawStatus || rawStatus === EVIDENCE_LOCATION_STATUS.NOT_REQUESTED) {
-    return emptyEvidenceLocation();
+    return withManualPlace(emptyEvidenceLocation());
   }
 
   if (rawStatus !== EVIDENCE_LOCATION_STATUS.CAPTURED) {
     const status = ALLOWED_LOCATION_STATUSES.has(rawStatus)
       ? (rawStatus as EvidenceLocationStatus)
       : (EVIDENCE_LOCATION_STATUS.UNAVAILABLE as EvidenceLocationStatus);
-    return { ...emptyEvidenceLocation(), status };
+    return withManualPlace({ ...emptyEvidenceLocation(), status });
   }
 
   const latitude = Number(value.latitude);
@@ -244,7 +308,7 @@ export function parseEvidenceLocation(raw: any): EvidenceLocationInput {
 
   const capturedAt = parseOptionalDate(value.capturedAt);
 
-  return {
+  return withManualPlace({
     status: EVIDENCE_LOCATION_STATUS.CAPTURED as EvidenceLocationStatus,
     latitude,
     longitude,
@@ -254,7 +318,7 @@ export function parseEvidenceLocation(raw: any): EvidenceLocationInput {
     placeNameStatus: EVIDENCE_PLACE_STATUS.NOT_ATTEMPTED as EvidencePlaceStatus,
     placeDetails: null,
     placeResolvedAt: null,
-  };
+  });
 }
 
 function parseOptionalDate(value: any): Date | null {

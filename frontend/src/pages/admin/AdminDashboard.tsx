@@ -31,6 +31,7 @@ import { SelectionCheckbox } from '../../components/bulk/SelectionCheckbox';
 import { facultyMatchesQuery } from '../../utils/facultySearch';
 import { studentMatchesQuery } from '../../utils/studentSearch';
 import { hasActiveMentor, mentorLabel } from '../../utils/studentMentor';
+import { renderBloodGroupOptions, normalizeBloodGroup } from '../../utils/bloodGroup';
 import {
   DashboardSkeleton,
   StudentsSkeleton,
@@ -1169,19 +1170,19 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
               <div style={{ padding: '0.5rem 0' }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '0.75rem' }}>
                   <span style={{ color: 'var(--color-slate-500)', fontSize: '0.9rem' }}>Configured Meeting Day:</span>
-                  <strong style={{ color: 'var(--color-navy-800)' }}>Every Saturday (Fixed)</strong>
+                  <strong style={{ color: 'var(--heading)' }}>Every Saturday (Fixed)</strong>
                 </div>
                 <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '0.75rem' }}>
                   <span style={{ color: 'var(--color-slate-500)', fontSize: '0.9rem' }}>Meeting Time:</span>
-                  <strong style={{ color: 'var(--color-navy-800)' }}>{settings.saturday_meeting_time || '10:30 AM'}</strong>
+                  <strong style={{ color: 'var(--heading)' }}>{settings.saturday_meeting_time || '10:30 AM'}</strong>
                 </div>
                 <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '0.75rem' }}>
                   <span style={{ color: 'var(--color-slate-500)', fontSize: '0.9rem' }}>Configured Venue:</span>
-                  <strong style={{ color: 'var(--color-navy-800)' }}>{settings.saturday_meeting_location || 'Faculty Cabin'}</strong>
+                  <strong style={{ color: 'var(--heading)' }}>{settings.saturday_meeting_location || 'Faculty Cabin'}</strong>
                 </div>
-                <div style={{ display: 'flex', justifyContent: 'space-between', paddingTop: '0.75rem', borderTop: '1px solid #F1F5F9' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', paddingTop: '0.75rem', borderTop: '1px solid var(--color-slate-100)' }}>
                   <span style={{ color: 'var(--color-slate-500)', fontSize: '0.9rem' }}>Completed Saturday Sessions:</span>
-                  <strong style={{ color: '#059669' }}>{stats?.totalMeetings || 0} Sessions</strong>
+                  <strong style={{ color: 'var(--tone-success-fg)' }}>{stats?.totalMeetings || 0} Sessions</strong>
                 </div>
               </div>
             </div>
@@ -1419,7 +1420,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
                           aria-label={`Select student ${s.full_name}`}
                         />
                       </td>
-                      <td style={{ fontWeight: 700, color: 'var(--color-navy-800)' }}>{s.register_number}</td>
+                      <td style={{ fontWeight: 700, color: 'var(--heading)' }}>{s.register_number}</td>
                       <td>
                         <strong>{s.full_name}</strong>
                         <div style={{ fontSize: '0.72rem', color: 'var(--color-slate-500)' }}>ID: {s.id}</div>
@@ -1469,7 +1470,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
                           <button
                             className="btn btn-secondary btn-sm"
                             title="Edit Student Profile"
-                            style={{ backgroundColor: '#EFF6FF', color: '#2563EB', border: '1px solid #BFDBFE' }}
+                            style={{ backgroundColor: 'var(--surface-tint)', color: 'var(--tone-info-fg)', border: '1px solid var(--tone-info-border)' }}
                             onClick={() => {
                               setEditStudentTarget(s);
                               setEditStudentForm({
@@ -1480,7 +1481,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
                                 mobileNumber: s.mobile_number || '',
                                 email: s.email || '',
                                 residentialType: s.residential_type || 'DAY_SCHOLAR',
-                                bloodGroup: s.blood_group || '',
+                                bloodGroup: normalizeBloodGroup(s.blood_group) || '',
                                 dob: s.dob ? s.dob.split('T')[0] : '',
                                 address: s.address || '',
                                 fatherName: s.father_name || '',
@@ -1520,9 +1521,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
                             className="btn btn-sm"
                             style={{
                               padding: '0.35rem 0.6rem',
-                              backgroundColor: 'var(--color-danger-50)',
-                              color: '#DC2626',
-                              border: '1px solid #FECACA',
+                              backgroundColor: 'var(--tone-danger-bg)',
+                              color: 'var(--tone-danger-fg)',
+                              border: '1px solid var(--tone-danger-border)',
                               borderRadius: '6px',
                               cursor: 'pointer',
                               display: 'flex',
@@ -1568,7 +1569,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
                         aria-label={`Select student ${s.full_name}`}
                       />
                       <div style={{ flex: 1, minWidth: 0 }}>
-                        <div style={{ fontSize: '0.85rem', fontWeight: 800, color: 'var(--color-navy-800)', letterSpacing: '0.5px' }}>
+                        <div style={{ fontSize: '0.85rem', fontWeight: 800, color: 'var(--heading)', letterSpacing: '0.5px' }}>
                           {s.register_number}
                         </div>
                         <div style={{ fontSize: '1.05rem', fontWeight: 700, color: 'var(--color-slate-800)', marginTop: '1px' }}>
@@ -1624,7 +1625,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
                             mobileNumber: s.mobile_number || '',
                             email: s.email || '',
                             residentialType: s.residential_type || 'DAY_SCHOLAR',
-                            bloodGroup: s.blood_group || '',
+                            bloodGroup: normalizeBloodGroup(s.blood_group) || '',
                             dob: s.dob ? s.dob.split('T')[0] : '',
                             address: s.address || '',
                             fatherName: s.father_name || '',
@@ -1635,7 +1636,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
                             newPassword: '',
                           });
                         }}
-                        style={{ minHeight: '44px', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.35rem', fontWeight: 600, backgroundColor: '#EFF6FF', color: '#2563EB', border: '1px solid #BFDBFE', borderRadius: '8px' }}
+                        style={{ minHeight: '44px', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.35rem', fontWeight: 600, backgroundColor: 'var(--surface-tint)', color: 'var(--tone-info-fg)', border: '1px solid var(--tone-info-border)', borderRadius: '8px' }}
                       >
                         <Edit size={15} /> Edit
                       </button>
@@ -1653,7 +1654,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
                           setTempNewPassword('Password@123');
                           setShowResetPasswordModal(true);
                         }}
-                        style={{ minHeight: '44px', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.35rem', fontWeight: 600, backgroundColor: 'var(--color-slate-50)', color: 'var(--color-slate-600)', border: '1px solid #E2E8F0', borderRadius: '8px' }}
+                        style={{ minHeight: '44px', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.35rem', fontWeight: 600, backgroundColor: 'var(--color-slate-50)', color: 'var(--color-slate-600)', border: '1px solid var(--border-color)', borderRadius: '8px' }}
                       >
                         <Key size={15} /> Reset Pwd
                       </button>
@@ -1671,8 +1672,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
                 justifyContent: 'space-between',
                 alignItems: 'center',
                 padding: '0.75rem 1rem',
-                borderTop: '1px solid #e2e8f0',
-                backgroundColor: '#f8fafc',
+                borderTop: '1px solid var(--border-color)',
+                backgroundColor: 'var(--surface-hover)',
                 flexWrap: 'wrap',
                 gap: '0.5rem',
               }}
@@ -1859,15 +1860,15 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
                             style={{ background: 'none', border: 'none', padding: 0, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '0.3rem' }}
                             title={`View mentees of ${f.full_name}`}
                           >
-                            <Eye size={13} style={{ color: '#1D4ED8' }} />
-                            <strong style={{ color: f.mentee_count > 0 ? '#0B2545' : '#94A3B8', fontSize: '0.875rem' }}>
+                            <Eye size={13} style={{ color: 'var(--primary)' }} />
+                            <strong style={{ color: f.mentee_count > 0 ? 'var(--text-primary)' : 'var(--text-muted)', fontSize: '0.875rem' }}>
                               {f.mentee_count || 0} Mentee{f.mentee_count !== 1 ? 's' : ''}
                             </strong>
                           </button>
                           {f.is_active === 1 && (
                             <button
                               className="btn btn-sm"
-                              style={{ fontSize: '0.72rem', padding: '0.25rem 0.6rem', background: '#EFF6FF', color: '#1D4ED8', border: '1px solid #BFDBFE', display: 'flex', alignItems: 'center', gap: '0.3rem' }}
+                              style={{ fontSize: '0.72rem', padding: '0.25rem 0.6rem', background: 'rgba(59, 130, 246, 0.12)', color: 'var(--primary)', border: '1px solid rgba(59, 130, 246, 0.28)', display: 'flex', alignItems: 'center', gap: '0.3rem' }}
                               onClick={() => setAssignMenteesTarget(f)}
                               title={`Assign students to ${f.full_name}`}
                             >
@@ -1894,9 +1895,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
                             style={{
                               fontSize: '0.72rem',
                               padding: '0.35rem 0.6rem',
-                              background: '#F5F3FF',
-                              color: '#6D28D9',
-                              border: '1px solid #DDD6FE',
+                              background: 'rgba(139, 92, 246, 0.12)',
+                              color: 'var(--tone-info-fg)',
+                              border: '1px solid rgba(139, 92, 246, 0.28)',
                               borderRadius: '6px',
                               cursor: 'pointer',
                               display: 'inline-flex',
@@ -1916,9 +1917,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
                             className="btn btn-sm"
                             style={{
                               padding: '0.35rem 0.6rem',
-                              backgroundColor: 'var(--color-danger-50)',
-                              color: '#DC2626',
-                              border: '1px solid #FECACA',
+                              backgroundColor: 'var(--tone-danger-bg)',
+                              color: 'var(--tone-danger-fg)',
+                              border: '1px solid var(--tone-danger-border)',
                               borderRadius: '6px',
                               cursor: 'pointer',
                               display: 'flex',
@@ -1969,7 +1970,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
                         <div style={{ fontSize: '0.72rem', fontWeight: 700, color: 'var(--color-slate-500)', letterSpacing: '0.5px' }}>
                           EMP: {f.employee_id}
                         </div>
-                        <div style={{ fontSize: '1.05rem', fontWeight: 700, color: 'var(--color-navy-800)', marginTop: '1px' }}>
+                        <div style={{ fontSize: '1.05rem', fontWeight: 700, color: 'var(--heading)', marginTop: '1px' }}>
                           {f.full_name}
                         </div>
                         <div style={{ fontSize: '0.76rem', color: 'var(--color-slate-500)' }}>{f.email}</div>
@@ -1998,7 +1999,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
                       </div>
                       <div style={{ gridColumn: '1 / -1', borderTop: '1px dashed #E2E8F0', paddingTop: '0.4rem', marginTop: '0.2rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                         <span style={{ color: 'var(--color-slate-500)', fontSize: '0.78rem' }}>Assigned Mentees</span>
-                        <strong style={{ color: '#1D4ED8', fontSize: '0.95rem' }}>{f.mentee_count || 0} Students</strong>
+                        <strong style={{ color: 'var(--tone-info-fg)', fontSize: '0.95rem' }}>{f.mentee_count || 0} Students</strong>
                       </div>
                     </div>
 
@@ -2037,8 +2038,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
                         justifyContent: 'center',
                         gap: '0.35rem',
                         fontWeight: 600,
-                        background: '#F5F3FF',
-                        color: '#6D28D9',
+                        background: 'var(--surface-tint)',
+                        color: 'var(--tone-info-fg)',
                         border: '1px solid #DDD6FE',
                       }}
                     >
@@ -2110,7 +2111,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
                   ) : (
                     departments.map((d) => (
                       <tr key={d.id}>
-                        <td style={{ fontWeight: 700, color: 'var(--color-navy-800)' }}>
+                        <td style={{ fontWeight: 700, color: 'var(--heading)' }}>
                           <span className="badge badge-primary">{d.code}</span>
                         </td>
                         <td><strong>{d.name}</strong></td>
@@ -2443,7 +2444,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
                     })
                     .map((s, idx) => (
                       <tr key={s._id || s.id || idx}>
-                        <td style={{ fontWeight: 700, color: 'var(--color-navy-800)' }}>SCH-{(idx + 1).toString().padStart(3, '0')}</td>
+                        <td style={{ fontWeight: 700, color: 'var(--heading)' }}>SCH-{(idx + 1).toString().padStart(3, '0')}</td>
                         <td style={{ fontWeight: 600 }}>{s.schoolName || s.name}</td>
                         <td>{s.city}</td>
                         <td>{s.district}</td>
@@ -2568,14 +2569,14 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
                     height: '32px',
                     borderRadius: '8px',
                     backgroundColor: 'var(--color-navy-50)',
-                    color: 'var(--color-navy-800)',
+                    color: 'var(--heading)',
                     flexShrink: 0,
                   }}
                 >
                   <School size={18} />
                 </span>
                 <span style={{ flex: 1 }}>
-                  <span style={{ display: 'block', fontWeight: 700, color: 'var(--color-navy-800)' }}>
+                  <span style={{ display: 'block', fontWeight: 700, color: 'var(--heading)' }}>
                     About Us
                   </span>
                   <span style={{ display: 'block', fontSize: '0.8rem', color: 'var(--color-slate-500)' }}>
@@ -2587,12 +2588,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
             </div>
           )}
 
-          <div className="card" style={{ padding: '1.25rem', marginBottom: '1.25rem', backgroundColor: '#EFF6FF', border: '1px solid #BFDBFE' }}>
+          <div className="card" style={{ padding: '1.25rem', marginBottom: '1.25rem', backgroundColor: 'var(--surface-tint)', border: '1px solid var(--tone-info-border)' }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
               <UserCheck size={24} color="#1D4ED8" />
               <div>
-                <h4 style={{ margin: 0, color: '#1E40AF', fontWeight: 700 }}>Faculty Mentoring Roster</h4>
-                <p style={{ margin: '4px 0 0', fontSize: '0.85rem', color: '#3B82F6' }}>
+                <h4 style={{ margin: 0, color: 'var(--tone-info-fg)', fontWeight: 700 }}>Faculty Mentoring Roster</h4>
+                <p style={{ margin: '4px 0 0', fontSize: '0.85rem', color: 'var(--tone-info-fg)' }}>
                   Assign students to faculty mentors. Total Faculty: <strong>{faculty.length}</strong> • Total Enrolled Students: <strong>{students.length}</strong>
                 </p>
               </div>
@@ -2746,7 +2747,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
                   ) : (
                     filteredStudents.map((s) => (
                       <tr key={s.id}>
-                        <td style={{ fontWeight: 700, color: 'var(--color-navy-800)' }}>{s.register_number}</td>
+                        <td style={{ fontWeight: 700, color: 'var(--heading)' }}>{s.register_number}</td>
                         <td style={{ fontWeight: 600 }}>{s.full_name}</td>
                         <td>{s.department_code || '—'}</td>
                         <td>{s.batch_name}</td>
@@ -2809,14 +2810,14 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
                 display: 'flex',
                 gap: '0.85rem',
                 alignItems: 'flex-start',
-                background: '#FEF2F2',
-                border: '1px solid #FECACA',
+                background: 'var(--tone-danger-bg)',
+                border: '1px solid var(--tone-danger-border)',
                 borderRadius: '8px',
                 padding: '1rem',
               }}
             >
               <AlertTriangle size={22} color="#DC2626" style={{ flexShrink: 0, marginTop: 2 }} />
-              <div style={{ fontSize: '0.9rem', color: '#7F1D1D', lineHeight: 1.5 }}>
+              <div style={{ fontSize: '0.9rem', color: 'var(--tone-danger-fg)', lineHeight: 1.5 }}>
                 <strong style={{ display: 'block', marginBottom: '0.35rem' }}>This action cannot be undone.</strong>
                 This will permanently delete <strong>every deletable student document record</strong> in
                 the system together with the corresponding files stored on the server. Students, staff
@@ -2844,13 +2845,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
 
           <div className="grid-cols-4" style={{ marginBottom: '1.5rem' }}>
             {[
-              { title: 'Academic Domain', desc: 'Arrears, internal marks, study habits', color: '#1D4ED8' },
-              { title: 'Attendance Domain', desc: 'Biometric tracking, Saturday sessions', color: '#D97706' },
-              { title: 'Career Guidance', desc: 'Skill upgrades, internships, placements', color: '#059669' },
-              { title: 'Emotional & Social', desc: 'Wellbeing, stress, discipline, personal', color: '#7C3AED' },
+              { title: 'Academic Domain', desc: 'Arrears, internal marks, study habits', color: 'var(--tone-info-fg)' },
+              { title: 'Attendance Domain', desc: 'Biometric tracking, Saturday sessions', color: 'var(--tone-warning-fg)' },
+              { title: 'Career Guidance', desc: 'Skill upgrades, internships, placements', color: 'var(--tone-success-fg)' },
+              { title: 'Emotional & Social', desc: 'Wellbeing, stress, discipline, personal', color: 'var(--tone-info-fg)' },
             ].map((d, i) => (
               <div key={i} className="card" style={{ padding: '1rem', borderTop: `3px solid ${d.color}` }}>
-                <h4 style={{ margin: '0 0 4px', fontSize: '0.95rem', color: 'var(--color-navy-800)' }}>{d.title}</h4>
+                <h4 style={{ margin: '0 0 4px', fontSize: '0.95rem', color: 'var(--heading)' }}>{d.title}</h4>
                 <p style={{ margin: 0, fontSize: '0.8rem', color: 'var(--color-slate-500)' }}>{d.desc}</p>
               </div>
             ))}
@@ -2987,8 +2988,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
                   justifyContent: 'space-between',
                   alignItems: 'center',
                   padding: '0.75rem 1rem',
-                  borderTop: '1px solid #e2e8f0',
-                  backgroundColor: '#f8fafc',
+                  borderTop: '1px solid var(--border-color)',
+                  backgroundColor: 'var(--surface-hover)',
                   flexWrap: 'wrap',
                   gap: '0.5rem',
                 }}
@@ -3066,7 +3067,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
           />
 
           {notifTriggerSuccess && (
-            <div style={{ backgroundColor: 'var(--color-success-100)', color: '#065F46', padding: '0.75rem 1rem', borderRadius: '8px', marginBottom: '1rem', border: '1px solid #6EE7B7' }}>
+            <div style={{ backgroundColor: 'var(--tone-success-bg)', color: 'var(--tone-success-fg)', padding: '0.75rem 1rem', borderRadius: '8px', marginBottom: '1rem', border: '1px solid #6EE7B7' }}>
               ✓ {notifTriggerSuccess}
             </div>
           )}
@@ -3124,11 +3125,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
             title="Monthly Student Progress & Action Plans"
           />
 
-          <div className="card" style={{ padding: '1.25rem', marginBottom: '1.25rem', backgroundColor: 'var(--color-slate-50)', border: '1px solid #E2E8F0' }}>
+          <div className="card" style={{ padding: '1.25rem', marginBottom: '1.25rem', backgroundColor: 'var(--color-slate-50)', border: '1px solid var(--border-color)' }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
               <Award size={24} color="#0B2545" />
               <div>
-                <h4 style={{ margin: 0, color: 'var(--color-navy-800)', fontWeight: 700 }}>Continuous Academic Monitoring</h4>
+                <h4 style={{ margin: 0, color: 'var(--heading)', fontWeight: 700 }}>Continuous Academic Monitoring</h4>
                 <p style={{ margin: '4px 0 0', fontSize: '0.85rem', color: 'var(--color-slate-500)' }}>
                   Evaluate monthly targets, arrears clearance commitments, and academic improvement plans across all batches.
                 </p>
@@ -3209,7 +3210,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
           />
 
           {notifTriggerSuccess && (
-            <div style={{ backgroundColor: 'var(--color-success-100)', color: '#065F46', padding: '0.75rem 1rem', borderRadius: '8px', marginBottom: '1rem', border: '1px solid #6EE7B7' }}>
+            <div style={{ backgroundColor: 'var(--tone-success-bg)', color: 'var(--tone-success-fg)', padding: '0.75rem 1rem', borderRadius: '8px', marginBottom: '1rem', border: '1px solid #6EE7B7' }}>
               ✓ {notifTriggerSuccess}
             </div>
           )}
@@ -3230,7 +3231,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
           />
 
           <div className="card" style={{ padding: '1.5rem', marginBottom: '1.5rem' }}>
-            <h3 style={{ fontSize: '1rem', fontWeight: 700, color: 'var(--color-navy-800)', marginBottom: '0.75rem' }}>
+            <h3 style={{ fontSize: '1rem', fontWeight: 700, color: 'var(--heading)', marginBottom: '0.75rem' }}>
               Download Autonomous KSRCE 6-Page Student Mentoring Dossier
             </h3>
             <p style={{ fontSize: '0.85rem', color: 'var(--color-slate-500)', marginBottom: '1.25rem' }}>
@@ -3413,7 +3414,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
                               {req.createdAt ? new Date(req.createdAt).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : 'N/A'}
                             </td>
                             <td>
-                              <div style={{ fontWeight: 700, color: 'var(--color-navy-800)' }}>{req.studentName}</div>
+                              <div style={{ fontWeight: 700, color: 'var(--heading)' }}>{req.studentName}</div>
                               <div style={{ fontSize: '0.78rem', color: 'var(--color-slate-500)' }}>{req.registerNumber}</div>
                             </td>
                             <td>
@@ -3422,28 +3423,28 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
                                   <div>
                                     <span style={{ color: 'var(--color-slate-500)' }}>Name:</span>{' '}
                                     <span style={{ textDecoration: 'line-through', color: 'var(--color-slate-400)' }}>{cv.fullName || '—'}</span>{' '}
-                                    <strong style={{ color: 'var(--color-navy-800)' }}>➔ {rf.fullName}</strong>
+                                    <strong style={{ color: 'var(--heading)' }}>➔ {rf.fullName}</strong>
                                   </div>
                                 )}
                                 {rf.registerNumber && (
                                   <div>
                                     <span style={{ color: 'var(--color-slate-500)' }}>Reg No:</span>{' '}
                                     <span style={{ textDecoration: 'line-through', color: 'var(--color-slate-400)' }}>{cv.registerNumber || '—'}</span>{' '}
-                                    <strong style={{ color: 'var(--color-navy-800)' }}>➔ {rf.registerNumber}</strong>
+                                    <strong style={{ color: 'var(--heading)' }}>➔ {rf.registerNumber}</strong>
                                   </div>
                                 )}
                                 {rf.departmentName && (
                                   <div>
                                     <span style={{ color: 'var(--color-slate-500)' }}>Dept:</span>{' '}
                                     <span style={{ textDecoration: 'line-through', color: 'var(--color-slate-400)' }}>{cv.departmentName || '—'}</span>{' '}
-                                    <strong style={{ color: 'var(--color-navy-800)' }}>➔ {rf.departmentName}</strong>
+                                    <strong style={{ color: 'var(--heading)' }}>➔ {rf.departmentName}</strong>
                                   </div>
                                 )}
                                 {rf.batchName && (
                                   <div>
                                     <span style={{ color: 'var(--color-slate-500)' }}>Batch:</span>{' '}
                                     <span style={{ textDecoration: 'line-through', color: 'var(--color-slate-400)' }}>{cv.batchName || '—'}</span>{' '}
-                                    <strong style={{ color: 'var(--color-navy-800)' }}>➔ {rf.batchName}</strong>
+                                    <strong style={{ color: 'var(--heading)' }}>➔ {rf.batchName}</strong>
                                   </div>
                                 )}
                               </div>
@@ -3531,7 +3532,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
         onClose={() => setShowAddStudentModal(false)}
         title="Create Student Login Account"
       >
-        <div style={{ backgroundColor: '#EFF6FF', border: '1px solid #BFDBFE', padding: '0.85rem', borderRadius: '6px', marginBottom: '1.25rem', fontSize: '0.85rem', color: '#1E40AF' }}>
+        <div style={{ backgroundColor: 'var(--surface-tint)', border: '1px solid var(--tone-info-border)', padding: '0.85rem', borderRadius: '6px', marginBottom: '1.25rem', fontSize: '0.85rem', color: 'var(--tone-info-fg)' }}>
           <strong>Admin Account Creation:</strong> Admin creates ONLY the student's login account and basic identity. The student will personally complete their personal, family, and academic details after logging in.
         </div>
 
@@ -3651,42 +3652,42 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
       >
         {createdStudentCredentials && (
           <div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '10px', backgroundColor: 'var(--color-success-50)', border: '1px solid #A7F3D0', padding: '1rem', borderRadius: '8px', color: '#065F46', marginBottom: '1.25rem' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '10px', backgroundColor: 'var(--tone-success-bg)', border: '1px solid var(--tone-success-border)', padding: '1rem', borderRadius: '8px', color: 'var(--tone-success-fg)', marginBottom: '1.25rem' }}>
               <CheckCircle2 size={24} color="#059669" />
               <div>
                 <strong style={{ fontSize: '0.95rem' }}>Account created successfully!</strong>
-                <div style={{ fontSize: '0.8rem', color: '#047857' }}>
+                <div style={{ fontSize: '0.8rem', color: 'var(--tone-success-fg)' }}>
                   Hand over these login credentials to the student. They will complete their profile upon first login.
                 </div>
               </div>
             </div>
 
-            <div style={{ backgroundColor: 'var(--color-slate-50)', border: '1px solid #E2E8F0', borderRadius: '8px', padding: '1.25rem', marginBottom: '1.25rem' }}>
+            <div style={{ backgroundColor: 'var(--color-slate-50)', border: '1px solid var(--border-color)', borderRadius: '8px', padding: '1.25rem', marginBottom: '1.25rem' }}>
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem', fontSize: '0.875rem' }}>
                 <div>
                   <span style={{ color: 'var(--color-slate-500)', display: 'block', fontSize: '0.75rem' }}>Student Name</span>
-                  <strong style={{ color: 'var(--color-navy-800)' }}>{createdStudentCredentials.fullName}</strong>
+                  <strong style={{ color: 'var(--heading)' }}>{createdStudentCredentials.fullName}</strong>
                 </div>
                 <div>
                   <span style={{ color: 'var(--color-slate-500)', display: 'block', fontSize: '0.75rem' }}>Register Number</span>
-                  <strong style={{ color: 'var(--color-navy-800)' }}>{createdStudentCredentials.registerNumber}</strong>
+                  <strong style={{ color: 'var(--heading)' }}>{createdStudentCredentials.registerNumber}</strong>
                 </div>
                 <div>
                   <span style={{ color: 'var(--color-slate-500)', display: 'block', fontSize: '0.75rem' }}>Permanent Student ID</span>
-                  <code style={{ color: 'var(--color-slate-800)', backgroundColor: '#EDF2F7', padding: '2px 6px', borderRadius: '4px' }}>{createdStudentCredentials.studentId}</code>
+                  <code style={{ color: 'var(--color-slate-800)', backgroundColor: 'var(--surface-sunken)', padding: '2px 6px', borderRadius: '4px' }}>{createdStudentCredentials.studentId}</code>
                 </div>
                 <div>
                   <span style={{ color: 'var(--color-slate-500)', display: 'block', fontSize: '0.75rem' }}>Department & Batch</span>
-                  <strong style={{ color: 'var(--color-navy-800)' }}>{createdStudentCredentials.department} • {createdStudentCredentials.batch}</strong>
+                  <strong style={{ color: 'var(--heading)' }}>{createdStudentCredentials.department} • {createdStudentCredentials.batch}</strong>
                 </div>
                 <div style={{ gridColumn: 'span 2', height: '1px', backgroundColor: 'var(--color-slate-200)', margin: '4px 0' }} />
                 <div>
                   <span style={{ color: 'var(--color-slate-500)', display: 'block', fontSize: '0.75rem' }}>Login Username</span>
-                  <strong style={{ color: '#1D4ED8', fontSize: '1rem' }}>{createdStudentCredentials.username}</strong>
+                  <strong style={{ color: 'var(--tone-info-fg)', fontSize: '1rem' }}>{createdStudentCredentials.username}</strong>
                 </div>
                 <div>
                   <span style={{ color: 'var(--color-slate-500)', display: 'block', fontSize: '0.75rem' }}>Temporary Password</span>
-                  <strong style={{ color: '#DC2626', fontSize: '1rem' }}>{createdStudentCredentials.temporaryPassword}</strong>
+                  <strong style={{ color: 'var(--tone-danger-fg)', fontSize: '1rem' }}>{createdStudentCredentials.temporaryPassword}</strong>
                 </div>
                 <div>
                   <span style={{ color: 'var(--color-slate-500)', display: 'block', fontSize: '0.75rem' }}>Account Status</span>
@@ -3862,10 +3863,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
                   value={editStudentForm.bloodGroup}
                   onChange={(e) => setEditStudentForm({ ...editStudentForm, bloodGroup: e.target.value })}
                 >
-                  <option value="">-- Select --</option>
-                  {['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-'].map((bg) => (
-                    <option key={bg} value={bg}>{bg}</option>
-                  ))}
+                  {renderBloodGroupOptions(editStudentForm.bloodGroup, true, '-- Select --')}
                 </select>
               </div>
               <div className="form-group">
@@ -4188,13 +4186,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
                     display: 'flex',
                     gap: '0.6rem',
                     alignItems: 'flex-start',
-                    background: '#EFF6FF',
-                    border: '1px solid #BFDBFE',
+                    background: 'var(--surface-tint)',
+                    border: '1px solid var(--tone-info-border)',
                     borderRadius: '8px',
                     padding: '0.85rem 1rem',
                     marginTop: '0.85rem',
                     fontSize: '0.88rem',
-                    color: '#1E3A8A',
+                    color: 'var(--tone-info-fg)',
                     lineHeight: 1.5,
                   }}
                 >
@@ -4232,7 +4230,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
               </>
             ) : (
               <>
-                <p style={{ margin: 0, fontSize: '1.05rem', fontWeight: 700, color: '#7C2D12' }}>
+                <p style={{ margin: 0, fontSize: '1.05rem', fontWeight: 700, color: 'var(--tone-warning-fg)' }}>
                   Reassign Faculty?
                 </p>
                 <p style={{ margin: '0.6rem 0 0', color: 'var(--color-slate-600)', lineHeight: 1.6 }}>
@@ -4250,13 +4248,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
                     display: 'flex',
                     gap: '0.6rem',
                     alignItems: 'flex-start',
-                    background: '#FFFBEB',
-                    border: '1px solid #FDE68A',
+                    background: 'var(--tone-warning-bg)',
+                    border: '1px solid var(--tone-warning-border)',
                     borderRadius: '8px',
                     padding: '0.85rem 1rem',
                     marginTop: '0.85rem',
                     fontSize: '0.9rem',
-                    color: '#78350F',
+                    color: 'var(--tone-warning-fg)',
                     lineHeight: 1.5,
                   }}
                 >
@@ -4357,8 +4355,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
           <div>
             <div
               style={{
-                backgroundColor: 'var(--color-danger-50)',
-                border: '1px solid #FECACA',
+                backgroundColor: 'var(--tone-danger-bg)',
+                border: '1px solid var(--tone-danger-border)',
                 padding: '1rem',
                 borderRadius: '8px',
                 marginBottom: '1.25rem',
@@ -4369,17 +4367,17 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
             >
               <AlertCircle size={24} color="#DC2626" style={{ flexShrink: 0, marginTop: '2px' }} />
               <div>
-                <strong style={{ color: '#991B1B', fontSize: '0.95rem' }}>Irreversible Administrative Action</strong>
-                <p style={{ color: '#B91C1C', fontSize: '0.85rem', margin: '4px 0 0' }}>
+                <strong style={{ color: 'var(--tone-danger-fg)', fontSize: '0.95rem' }}>Irreversible Administrative Action</strong>
+                <p style={{ color: 'var(--tone-danger-fg)', fontSize: '0.85rem', margin: '4px 0 0' }}>
                   Are you sure you want to permanently delete this student record? This will delete the student profile, academic semester ledger, mentoring history, meeting records, and portal login account.
                 </p>
               </div>
             </div>
 
-            <div style={{ backgroundColor: 'var(--color-slate-50)', padding: '1rem', borderRadius: '8px', marginBottom: '1.5rem', border: '1px solid #E2E8F0', fontSize: '0.875rem' }}>
+            <div style={{ backgroundColor: 'var(--color-slate-50)', padding: '1rem', borderRadius: '8px', marginBottom: '1.5rem', border: '1px solid var(--border-color)', fontSize: '0.875rem' }}>
               <div style={{ marginBottom: '6px' }}>
                 <span style={{ color: 'var(--color-slate-500)' }}>Student Name: </span>
-                <strong style={{ color: 'var(--color-navy-800)' }}>{deleteStudentTarget.full_name}</strong>
+                <strong style={{ color: 'var(--heading)' }}>{deleteStudentTarget.full_name}</strong>
               </div>
               <div style={{ marginBottom: '6px' }}>
                 <span style={{ color: 'var(--color-slate-500)' }}>Register Number: </span>
@@ -4430,8 +4428,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
           <div>
             <div
               style={{
-                backgroundColor: 'var(--color-danger-50)',
-                border: '1px solid #FECACA',
+                backgroundColor: 'var(--tone-danger-bg)',
+                border: '1px solid var(--tone-danger-border)',
                 padding: '1rem',
                 borderRadius: '8px',
                 marginBottom: '1.25rem',
@@ -4442,17 +4440,17 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
             >
               <AlertCircle size={24} color="#DC2626" style={{ flexShrink: 0, marginTop: '2px' }} />
               <div>
-                <strong style={{ color: '#991B1B', fontSize: '0.95rem' }}>Irreversible Administrative Action</strong>
-                <p style={{ color: '#B91C1C', fontSize: '0.85rem', margin: '4px 0 0' }}>
+                <strong style={{ color: 'var(--tone-danger-fg)', fontSize: '0.95rem' }}>Irreversible Administrative Action</strong>
+                <p style={{ color: 'var(--tone-danger-fg)', fontSize: '0.85rem', margin: '4px 0 0' }}>
                   Are you sure you want to permanently delete this faculty profile? Their login account will be deleted and any currently assigned mentees will be safely released to 'Unassigned' status for reallocation.
                 </p>
               </div>
             </div>
 
-            <div style={{ backgroundColor: 'var(--color-slate-50)', padding: '1rem', borderRadius: '8px', marginBottom: '1.5rem', border: '1px solid #E2E8F0', fontSize: '0.875rem' }}>
+            <div style={{ backgroundColor: 'var(--color-slate-50)', padding: '1rem', borderRadius: '8px', marginBottom: '1.5rem', border: '1px solid var(--border-color)', fontSize: '0.875rem' }}>
               <div style={{ marginBottom: '6px' }}>
                 <span style={{ color: 'var(--color-slate-500)' }}>Faculty Name: </span>
-                <strong style={{ color: 'var(--color-navy-800)' }}>{deleteFacultyTarget.full_name}</strong>
+                <strong style={{ color: 'var(--heading)' }}>{deleteFacultyTarget.full_name}</strong>
               </div>
               <div style={{ marginBottom: '6px' }}>
                 <span style={{ color: 'var(--color-slate-500)' }}>Employee ID: </span>
@@ -4500,15 +4498,15 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
       >
         {selectedEditRequest && (
           <div>
-            <div style={{ backgroundColor: 'var(--color-slate-50)', border: '1px solid #E2E8F0', padding: '1rem', borderRadius: '8px', marginBottom: '1.25rem' }}>
+            <div style={{ backgroundColor: 'var(--color-slate-50)', border: '1px solid var(--border-color)', padding: '1rem', borderRadius: '8px', marginBottom: '1.25rem' }}>
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem', fontSize: '0.85rem' }}>
                 <div>
                   <span style={{ color: 'var(--color-slate-500)', display: 'block' }}>Student Name</span>
-                  <strong style={{ color: 'var(--color-navy-800)', fontSize: '0.95rem' }}>{selectedEditRequest.studentName}</strong>
+                  <strong style={{ color: 'var(--heading)', fontSize: '0.95rem' }}>{selectedEditRequest.studentName}</strong>
                 </div>
                 <div>
                   <span style={{ color: 'var(--color-slate-500)', display: 'block' }}>Register Number</span>
-                  <strong style={{ color: 'var(--color-navy-800)', fontSize: '0.95rem' }}>{selectedEditRequest.registerNumber}</strong>
+                  <strong style={{ color: 'var(--heading)', fontSize: '0.95rem' }}>{selectedEditRequest.registerNumber}</strong>
                 </div>
                 <div>
                   <span style={{ color: 'var(--color-slate-500)', display: 'block' }}>Requested On</span>
@@ -4527,10 +4525,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
               <label style={{ fontSize: '0.85rem', fontWeight: 700, color: 'var(--color-slate-700)', display: 'block', marginBottom: '0.5rem' }}>
                 Requested Modifications:
               </label>
-              <div style={{ border: '1px solid #E2E8F0', borderRadius: '8px', overflow: 'hidden' }}>
+              <div style={{ border: '1px solid var(--border-color)', borderRadius: '8px', overflow: 'hidden' }}>
                 <table className="table" style={{ margin: 0, fontSize: '0.85rem' }}>
                   <thead>
-                    <tr style={{ background: '#F1F5F9' }}>
+                    <tr style={{ background: 'var(--surface-sunken)' }}>
                       <th>Field</th>
                       <th>Current Value</th>
                       <th>Requested Value</th>
@@ -4541,28 +4539,28 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
                       <tr>
                         <td style={{ fontWeight: 600 }}>Full Name</td>
                         <td style={{ color: 'var(--color-slate-500)' }}>{selectedEditRequest.currentValues?.fullName || '—'}</td>
-                        <td><strong style={{ color: '#059669' }}>{selectedEditRequest.requestedFields.fullName}</strong></td>
+                        <td><strong style={{ color: 'var(--tone-success-fg)' }}>{selectedEditRequest.requestedFields.fullName}</strong></td>
                       </tr>
                     )}
                     {selectedEditRequest.requestedFields?.registerNumber && (
                       <tr>
                         <td style={{ fontWeight: 600 }}>Register Number</td>
                         <td style={{ color: 'var(--color-slate-500)' }}>{selectedEditRequest.currentValues?.registerNumber || '—'}</td>
-                        <td><strong style={{ color: '#059669' }}>{selectedEditRequest.requestedFields.registerNumber}</strong></td>
+                        <td><strong style={{ color: 'var(--tone-success-fg)' }}>{selectedEditRequest.requestedFields.registerNumber}</strong></td>
                       </tr>
                     )}
                     {selectedEditRequest.requestedFields?.departmentName && (
                       <tr>
                         <td style={{ fontWeight: 600 }}>Department</td>
                         <td style={{ color: 'var(--color-slate-500)' }}>{selectedEditRequest.currentValues?.departmentName || '—'}</td>
-                        <td><strong style={{ color: '#059669' }}>{selectedEditRequest.requestedFields.departmentName}</strong></td>
+                        <td><strong style={{ color: 'var(--tone-success-fg)' }}>{selectedEditRequest.requestedFields.departmentName}</strong></td>
                       </tr>
                     )}
                     {selectedEditRequest.requestedFields?.batchName && (
                       <tr>
                         <td style={{ fontWeight: 600 }}>Academic Batch</td>
                         <td style={{ color: 'var(--color-slate-500)' }}>{selectedEditRequest.currentValues?.batchName || '—'}</td>
-                        <td><strong style={{ color: '#059669' }}>{selectedEditRequest.requestedFields.batchName}</strong></td>
+                        <td><strong style={{ color: 'var(--tone-success-fg)' }}>{selectedEditRequest.requestedFields.batchName}</strong></td>
                       </tr>
                     )}
                   </tbody>
@@ -4574,7 +4572,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
               <label style={{ fontSize: '0.85rem', fontWeight: 700, color: 'var(--color-slate-700)', display: 'block', marginBottom: '0.35rem' }}>
                 Student's Reason / Justification:
               </label>
-              <div style={{ background: 'var(--color-slate-50)', padding: '0.75rem', borderRadius: '6px', border: '1px solid #E2E8F0', fontSize: '0.85rem', color: 'var(--color-slate-800)' }}>
+              <div style={{ background: 'var(--color-slate-50)', padding: '0.75rem', borderRadius: '6px', border: '1px solid var(--border-color)', fontSize: '0.85rem', color: 'var(--color-slate-800)' }}>
                 {selectedEditRequest.reason || 'No written explanation provided.'}
               </div>
             </div>
@@ -4625,7 +4623,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
 
                 <div className="form-group" style={{ marginBottom: '1.25rem' }}>
                   <label className="form-label">
-                    Administrator Review Notes / Resolution Remark {reviewAction === 'REJECTED' && <span style={{ color: '#DC2626' }}>*</span>}
+                    Administrator Review Notes / Resolution Remark {reviewAction === 'REJECTED' && <span style={{ color: 'var(--tone-danger-fg)' }}>*</span>}
                   </label>
                   <textarea
                     className="form-control"
@@ -4669,7 +4667,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
               </form>
             ) : (
               <div>
-                <div style={{ backgroundColor: 'var(--color-slate-50)', padding: '0.85rem', borderRadius: '6px', border: '1px solid #E2E8F0', marginBottom: '1rem', fontSize: '0.85rem' }}>
+                <div style={{ backgroundColor: 'var(--color-slate-50)', padding: '0.85rem', borderRadius: '6px', border: '1px solid var(--border-color)', marginBottom: '1rem', fontSize: '0.85rem' }}>
                   <div style={{ fontWeight: 600, color: 'var(--color-slate-700)', marginBottom: '4px' }}>Review Record:</div>
                   <div>Reviewed By: <strong>{selectedEditRequest.reviewerName || 'Administrator'}</strong></div>
                   <div>Decision Date: {selectedEditRequest.reviewedAt ? new Date(selectedEditRequest.reviewedAt).toLocaleString('en-IN') : 'N/A'}</div>
@@ -4802,7 +4800,7 @@ const AssignMenteesModal: React.FC<AssignMenteesModalProps> = ({
   return (
     <div className="school-mobile-overlay" style={{ alignItems: 'center' }}>
       <div style={{
-        background: '#fff', borderRadius: '16px', width: '100%', maxWidth: '700px',
+        background: 'var(--surface)', borderRadius: '16px', width: '100%', maxWidth: '700px',
         maxHeight: '92vh', display: 'flex', flexDirection: 'column',
         boxShadow: '0 20px 40px rgba(0,0,0,0.18)', animation: 'scaleUp 0.18s ease',
         margin: '0 1rem',
@@ -4810,7 +4808,7 @@ const AssignMenteesModal: React.FC<AssignMenteesModalProps> = ({
         {/* Header */}
         <div style={{ padding: '1.25rem 1.5rem', borderBottom: '1px solid #E2E8F0', background: 'var(--color-slate-50)', borderRadius: '16px 16px 0 0', display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
           <div>
-            <h3 style={{ fontWeight: 800, color: 'var(--color-navy-800)', fontSize: '1.1rem', marginBottom: '2px' }}>Assign Mentees</h3>
+            <h3 style={{ fontWeight: 800, color: 'var(--heading)', fontSize: '1.1rem', marginBottom: '2px' }}>Assign Mentees</h3>
             <div style={{ fontSize: '0.82rem', color: 'var(--color-slate-600)' }}>
               <strong>{faculty.full_name}</strong> — {faculty.department_name} ({faculty.department_code})
               <span style={{ marginLeft: '0.75rem', color: 'var(--color-slate-500)' }}>Currently: {faculty.mentee_count || 0} mentees</span>
@@ -4820,7 +4818,7 @@ const AssignMenteesModal: React.FC<AssignMenteesModalProps> = ({
         </div>
 
         {/* Filters */}
-        <div style={{ padding: '0.875rem 1.5rem', borderBottom: '1px solid #F1F5F9', background: '#FAFAFA', display: 'flex', flexWrap: 'wrap', gap: '0.5rem', alignItems: 'center' }}>
+        <div style={{ padding: '0.875rem 1.5rem', borderBottom: '1px solid var(--color-slate-100)', background: 'var(--surface-subtle)', display: 'flex', flexWrap: 'wrap', gap: '0.5rem', alignItems: 'center' }}>
           <div style={{ position: 'relative', flex: '1 1 200px' }}>
             <Search size={14} style={{ position: 'absolute', left: '0.6rem', top: '50%', transform: 'translateY(-50%)', color: 'var(--color-slate-400)' }} />
             <input
@@ -4828,18 +4826,18 @@ const AssignMenteesModal: React.FC<AssignMenteesModalProps> = ({
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Search name or register number..."
-              style={{ width: '100%', padding: '0.5rem 0.5rem 0.5rem 2rem', border: '1px solid #CBD5E1', borderRadius: '8px', fontSize: '0.85rem', outline: 'none' }}
+              style={{ width: '100%', padding: '0.5rem 0.5rem 0.5rem 2rem', border: '1px solid var(--border-color-hover)', borderRadius: '8px', fontSize: '0.85rem', outline: 'none' }}
             />
           </div>
-          <select value={deptFilter} onChange={(e) => setDeptFilter(e.target.value)} style={{ padding: '0.5rem 0.6rem', border: '1px solid #CBD5E1', borderRadius: '8px', fontSize: '0.82rem', flex: '0 0 auto' }}>
+          <select value={deptFilter} onChange={(e) => setDeptFilter(e.target.value)} style={{ padding: '0.5rem 0.6rem', border: '1px solid var(--border-color-hover)', borderRadius: '8px', fontSize: '0.82rem', flex: '0 0 auto' }}>
             <option value="">All Depts</option>
             {departments.map((d) => <option key={d.id} value={d.id}>{d.code}</option>)}
           </select>
-          <select value={batchFilter} onChange={(e) => setBatchFilter(e.target.value)} style={{ padding: '0.5rem 0.6rem', border: '1px solid #CBD5E1', borderRadius: '8px', fontSize: '0.82rem', flex: '0 0 auto' }}>
+          <select value={batchFilter} onChange={(e) => setBatchFilter(e.target.value)} style={{ padding: '0.5rem 0.6rem', border: '1px solid var(--border-color-hover)', borderRadius: '8px', fontSize: '0.82rem', flex: '0 0 auto' }}>
             <option value="">All Batches</option>
             {batches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
           </select>
-          <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} style={{ padding: '0.5rem 0.6rem', border: '1px solid #CBD5E1', borderRadius: '8px', fontSize: '0.82rem', flex: '0 0 auto' }}>
+          <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} style={{ padding: '0.5rem 0.6rem', border: '1px solid var(--border-color-hover)', borderRadius: '8px', fontSize: '0.82rem', flex: '0 0 auto' }}>
             <option value="">All Status</option>
             <option value="unassigned">Unassigned Only</option>
             <option value="assigned">Already Assigned</option>
@@ -4864,7 +4862,7 @@ const AssignMenteesModal: React.FC<AssignMenteesModalProps> = ({
           ) : (
             <>
               {/* Select All */}
-              <div style={{ padding: '0.5rem 1.5rem', display: 'flex', alignItems: 'center', gap: '0.6rem', borderBottom: '1px solid #F1F5F9' }}>
+              <div style={{ padding: '0.5rem 1.5rem', display: 'flex', alignItems: 'center', gap: '0.6rem', borderBottom: '1px solid var(--color-slate-100)' }}>
                 <input
                   type="checkbox"
                   checked={students.filter((s) => !s.has_active_mentor).length > 0 && students.filter((s) => !s.has_active_mentor).every((s) => selected.has(s.student_id))}
@@ -4906,18 +4904,18 @@ const AssignMenteesModal: React.FC<AssignMenteesModalProps> = ({
                     <div style={{ flex: 1, minWidth: 0 }}>
                       <div style={{ fontWeight: 700, color: 'var(--color-slate-800)', fontSize: '0.875rem' }}>{s.full_name}</div>
                       <div style={{ fontSize: '0.78rem', color: 'var(--color-slate-500)', display: 'flex', flexWrap: 'wrap', gap: '0.4rem', marginTop: '2px' }}>
-                        <span style={{ background: '#F1F5F9', borderRadius: '4px', padding: '1px 6px', fontWeight: 600 }}>{s.register_number}</span>
+                        <span style={{ background: 'var(--surface-sunken)', borderRadius: '4px', padding: '1px 6px', fontWeight: 600 }}>{s.register_number}</span>
                         <span>{s.department_code} • Year {s.year_of_study}</span>
                         <span>Batch: {s.batch_name}</span>
                       </div>
                     </div>
                     <div style={{ flexShrink: 0, textAlign: 'right' }}>
                       {hasOtherMentor ? (
-                        <span style={{ fontSize: '0.72rem', background: '#FEF3C7', color: '#92400E', padding: '2px 8px', borderRadius: '4px', fontWeight: 600, whiteSpace: 'nowrap' }}>
+                        <span style={{ fontSize: '0.72rem', background: 'var(--tone-warning-bg)', color: 'var(--tone-warning-fg)', padding: '2px 8px', borderRadius: '4px', fontWeight: 600, whiteSpace: 'nowrap' }}>
                           ✓ Assigned: {s.current_mentor_name || 'Another mentor'}
                         </span>
                       ) : (
-                        <span style={{ fontSize: '0.72rem', background: '#F0FDF4', color: '#166534', padding: '2px 8px', borderRadius: '4px', fontWeight: 600 }}>
+                        <span style={{ fontSize: '0.72rem', background: 'var(--tone-success-bg)', color: 'var(--tone-success-fg)', padding: '2px 8px', borderRadius: '4px', fontWeight: 600 }}>
                           Unassigned
                         </span>
                       )}
@@ -4945,7 +4943,7 @@ const AssignMenteesModal: React.FC<AssignMenteesModalProps> = ({
             </>
           ) : (
             <div style={{ width: '100%' }}>
-              <div style={{ background: '#FEF3C7', borderRadius: '8px', padding: '0.75rem 1rem', marginBottom: '0.75rem', fontSize: '0.88rem', color: '#92400E', fontWeight: 600 }}>
+              <div style={{ background: 'var(--tone-warning-bg)', borderRadius: '8px', padding: '0.75rem 1rem', marginBottom: '0.75rem', fontSize: '0.88rem', color: 'var(--tone-warning-fg)', fontWeight: 600 }}>
                 ⚠ Assign <strong>{selected.size} student(s)</strong> to <strong>{faculty.full_name}</strong>?
               </div>
               <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.75rem' }}>
@@ -4980,6 +4978,7 @@ const ViewMenteesModal: React.FC<ViewMenteesModalProps> = ({ faculty, onClose, o
   const [removeTarget, setRemoveTarget] = useState<any | null>(null);
   const [removing, setRemoving] = useState(false);
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const isFirstRender = useRef(true);
 
   const fetchMentees = useCallback(async (q = '') => {
     setLoading(true);
@@ -4992,9 +4991,12 @@ const ViewMenteesModal: React.FC<ViewMenteesModalProps> = ({ faculty, onClose, o
     finally { setLoading(false); }
   }, [faculty.id]);
 
-  useEffect(() => { fetchMentees(); }, [fetchMentees]);
-
   useEffect(() => {
+    if (isFirstRender.current) {
+      isFirstRender.current = false;
+      fetchMentees('');
+      return;
+    }
     if (debounceRef.current) clearTimeout(debounceRef.current);
     debounceRef.current = setTimeout(() => fetchMentees(search), 350);
     return () => { if (debounceRef.current) clearTimeout(debounceRef.current); };
@@ -5022,7 +5024,7 @@ const ViewMenteesModal: React.FC<ViewMenteesModalProps> = ({ faculty, onClose, o
   return (
     <div className="school-mobile-overlay" style={{ alignItems: 'center' }}>
       <div style={{
-        background: '#fff', borderRadius: '16px', width: '100%', maxWidth: '680px',
+        background: 'var(--surface)', borderRadius: '16px', width: '100%', maxWidth: '680px',
         maxHeight: '90vh', display: 'flex', flexDirection: 'column',
         boxShadow: '0 20px 40px rgba(0,0,0,0.18)', animation: 'scaleUp 0.18s ease',
         margin: '0 1rem',
@@ -5030,7 +5032,7 @@ const ViewMenteesModal: React.FC<ViewMenteesModalProps> = ({ faculty, onClose, o
         {/* Header */}
         <div style={{ padding: '1.25rem 1.5rem', borderBottom: '1px solid #E2E8F0', background: 'var(--color-slate-50)', borderRadius: '16px 16px 0 0', display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
           <div>
-            <h3 style={{ fontWeight: 800, color: 'var(--color-navy-800)', fontSize: '1.1rem', marginBottom: '2px' }}>
+            <h3 style={{ fontWeight: 800, color: 'var(--heading)', fontSize: '1.1rem', marginBottom: '2px' }}>
               {faculty.full_name}'s Mentees
             </h3>
             <div style={{ fontSize: '0.82rem', color: 'var(--color-slate-600)' }}>
@@ -5041,23 +5043,23 @@ const ViewMenteesModal: React.FC<ViewMenteesModalProps> = ({ faculty, onClose, o
         </div>
 
         {/* Search */}
-        <div style={{ padding: '0.75rem 1.5rem', borderBottom: '1px solid #F1F5F9' }}>
+        <div style={{ padding: '0.75rem 1.5rem', borderBottom: '1px solid var(--color-slate-100)' }}>
           <div style={{ position: 'relative' }}>
             <Search size={14} style={{ position: 'absolute', left: '0.6rem', top: '50%', transform: 'translateY(-50%)', color: 'var(--color-slate-400)' }} />
             <input
               type="text" value={search} onChange={(e) => setSearch(e.target.value)}
               placeholder="Search mentee name or register number..."
-              style={{ width: '100%', padding: '0.5rem 0.5rem 0.5rem 2rem', border: '1px solid #CBD5E1', borderRadius: '8px', fontSize: '0.85rem', outline: 'none' }}
+              style={{ width: '100%', padding: '0.5rem 0.5rem 0.5rem 2rem', border: '1px solid var(--border-color-hover)', borderRadius: '8px', fontSize: '0.85rem', outline: 'none' }}
             />
           </div>
         </div>
 
         {/* Removal confirmation banner */}
         {removeTarget && (
-          <div style={{ padding: '0.875rem 1.5rem', background: '#FEF2F2', borderBottom: '1px solid #FECACA' }}>
-            <p style={{ fontSize: '0.88rem', fontWeight: 600, color: '#991B1B', marginBottom: '0.6rem' }}>
+          <div style={{ padding: '0.875rem 1.5rem', background: 'var(--tone-danger-bg)', borderBottom: '1px solid #FECACA' }}>
+            <p style={{ fontSize: '0.88rem', fontWeight: 600, color: 'var(--tone-danger-fg)', marginBottom: '0.6rem' }}>
               Remove <strong>{removeTarget.full_name}</strong> ({removeTarget.register_number}) from {faculty.full_name}?<br />
-              <span style={{ fontWeight: 400, color: '#B91C1C', fontSize: '0.8rem' }}>Student data, meetings, mentoring records remain intact.</span>
+              <span style={{ fontWeight: 400, color: 'var(--tone-danger-fg)', fontSize: '0.8rem' }}>Student data, meetings, mentoring records remain intact.</span>
             </p>
             <div style={{ display: 'flex', gap: '0.5rem' }}>
               <button className="btn btn-secondary btn-sm" onClick={() => setRemoveTarget(null)} disabled={removing}>Cancel</button>
@@ -5080,12 +5082,12 @@ const ViewMenteesModal: React.FC<ViewMenteesModalProps> = ({ faculty, onClose, o
             mentees.map((m) => (
               <div
                 key={m.student_id}
-                style={{ padding: '0.875rem 1.5rem', borderBottom: '1px solid #F1F5F9', display: 'flex', alignItems: 'center', gap: '1rem', flexWrap: 'wrap' }}
+                style={{ padding: '0.875rem 1.5rem', borderBottom: '1px solid var(--color-slate-100)', display: 'flex', alignItems: 'center', gap: '1rem', flexWrap: 'wrap' }}
               >
                 <div style={{ flex: 1, minWidth: '180px' }}>
                   <div style={{ fontWeight: 700, color: 'var(--color-slate-800)', fontSize: '0.875rem' }}>{m.full_name}</div>
                   <div style={{ fontSize: '0.78rem', color: 'var(--color-slate-500)', display: 'flex', flexWrap: 'wrap', gap: '0.4rem', marginTop: '2px' }}>
-                    <span style={{ background: '#F1F5F9', padding: '1px 6px', borderRadius: '4px', fontWeight: 600 }}>{m.register_number}</span>
+                    <span style={{ background: 'var(--surface-sunken)', padding: '1px 6px', borderRadius: '4px', fontWeight: 600 }}>{m.register_number}</span>
                     <span>{m.department_code} • Yr {m.year_of_study}</span>
                     <span>{m.batch_name}</span>
                   </div>
@@ -5097,7 +5099,7 @@ const ViewMenteesModal: React.FC<ViewMenteesModalProps> = ({ faculty, onClose, o
                     </span>
                   )}
                   {m.total_arrears > 0 && (
-                    <span style={{ fontSize: '0.72rem', background: '#FEE2E2', color: '#DC2626', padding: '1px 6px', borderRadius: '4px', fontWeight: 700 }}>
+                    <span style={{ fontSize: '0.72rem', background: 'var(--tone-danger-bg)', color: 'var(--tone-danger-fg)', padding: '1px 6px', borderRadius: '4px', fontWeight: 700 }}>
                       {m.total_arrears} Arrear{m.total_arrears !== 1 ? 's' : ''}
                     </span>
                   )}
@@ -5113,7 +5115,7 @@ const ViewMenteesModal: React.FC<ViewMenteesModalProps> = ({ faculty, onClose, o
                   </button>
                   <button
                     className="btn btn-sm"
-                    style={{ fontSize: '0.72rem', padding: '0.25rem 0.6rem', background: '#FEF2F2', color: '#DC2626', border: '1px solid #FECACA' }}
+                    style={{ fontSize: '0.72rem', padding: '0.25rem 0.6rem', background: 'var(--tone-danger-bg)', color: 'var(--tone-danger-fg)', border: '1px solid var(--tone-danger-border)' }}
                     onClick={() => setRemoveTarget(m)}
                     title="Remove assignment (data preserved)"
                     disabled={!!removeTarget && removeTarget.student_id !== m.student_id}

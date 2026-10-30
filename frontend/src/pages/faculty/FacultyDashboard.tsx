@@ -431,7 +431,7 @@ export const FacultyDashboard: React.FC<FacultyDashboardProps> = ({ currentTab, 
               flexWrap: 'wrap',
               gap: '0.65rem',
               marginBottom: '1.5rem',
-              background: '#ffffff',
+              background: 'var(--surface)',
               padding: '0.85rem 1.25rem',
               borderRadius: '12px',
               border: '1px solid var(--color-slate-200)',
@@ -439,7 +439,7 @@ export const FacultyDashboard: React.FC<FacultyDashboardProps> = ({ currentTab, 
               alignItems: 'center',
             }}
           >
-            <span style={{ fontSize: '0.8rem', fontWeight: 800, color: 'var(--color-navy-800)', textTransform: 'uppercase', letterSpacing: '0.5px', marginRight: '0.35rem' }}>
+            <span style={{ fontSize: '0.8rem', fontWeight: 800, color: 'var(--heading)', textTransform: 'uppercase', letterSpacing: '0.5px', marginRight: '0.35rem' }}>
               Quick Actions:
             </span>
             <button
@@ -546,7 +546,7 @@ export const FacultyDashboard: React.FC<FacultyDashboardProps> = ({ currentTab, 
           {/* Stat Cards - 7 Key Mentor Metrics (Section 7) */}
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '1.25rem', marginBottom: '1.5rem' }}>
             <div className="stat-card">
-              <div className="stat-icon" style={{ backgroundColor: 'var(--color-navy-50)', color: 'var(--color-navy-800)' }}>
+              <div className="stat-icon" style={{ backgroundColor: 'var(--color-navy-50)', color: 'var(--heading)' }}>
                 <Users size={22} />
               </div>
               <div className="stat-info">
@@ -556,7 +556,7 @@ export const FacultyDashboard: React.FC<FacultyDashboardProps> = ({ currentTab, 
             </div>
 
             <div className="stat-card">
-              <div className="stat-icon" style={{ backgroundColor: '#EFF6FF', color: 'var(--color-navy-500)' }}>
+              <div className="stat-icon" style={{ backgroundColor: 'var(--surface-tint)', color: 'var(--color-navy-500)' }}>
                 <CalendarCheck2 size={22} />
               </div>
               <div className="stat-info">
@@ -578,7 +578,7 @@ export const FacultyDashboard: React.FC<FacultyDashboardProps> = ({ currentTab, 
             </div>
 
             <div className="stat-card">
-              <div className="stat-icon" style={{ backgroundColor: '#F5F3FF', color: '#7C3AED' }}>
+              <div className="stat-icon" style={{ backgroundColor: 'var(--surface-tint)', color: 'var(--tone-info-fg)' }}>
                 <BookOpen size={22} />
               </div>
               <div className="stat-info">
@@ -588,7 +588,7 @@ export const FacultyDashboard: React.FC<FacultyDashboardProps> = ({ currentTab, 
             </div>
 
             <div className="stat-card">
-              <div className="stat-icon" style={{ backgroundColor: 'var(--color-danger-50)', color: 'var(--color-danger-600)' }}>
+              <div className="stat-icon" style={{ backgroundColor: 'var(--tone-danger-bg)', color: 'var(--color-danger-600)' }}>
                 <AlertCircle size={22} />
               </div>
               <div className="stat-info">
@@ -598,7 +598,7 @@ export const FacultyDashboard: React.FC<FacultyDashboardProps> = ({ currentTab, 
             </div>
 
             <div className="stat-card">
-              <div className="stat-icon" style={{ backgroundColor: 'var(--color-gold-100)', color: '#B45309' }}>
+              <div className="stat-icon" style={{ backgroundColor: 'var(--tone-warning-bg)', color: 'var(--tone-warning-fg)' }}>
                 <FileText size={22} />
               </div>
               <div className="stat-info">
@@ -608,7 +608,7 @@ export const FacultyDashboard: React.FC<FacultyDashboardProps> = ({ currentTab, 
             </div>
 
             <div className="stat-card">
-              <div className="stat-icon" style={{ backgroundColor: 'var(--color-success-50)', color: 'var(--color-success-600)' }}>
+              <div className="stat-icon" style={{ backgroundColor: 'var(--tone-success-bg)', color: 'var(--color-success-600)' }}>
                 <Award size={22} />
               </div>
               <div className="stat-info">
@@ -696,7 +696,7 @@ export const FacultyDashboard: React.FC<FacultyDashboardProps> = ({ currentTab, 
                       const insight = mentorInsightById.get(m.id || m._id);
                       return (
                       <tr key={m.id}>
-                        <td style={{ fontWeight: 700, color: 'var(--color-navy-800)' }}>{m.register_number}</td>
+                        <td style={{ fontWeight: 700, color: 'var(--heading)' }}>{m.register_number}</td>
                         <td>
                           <strong>{m.full_name}</strong>
                           <div style={{ fontSize: '0.72rem', color: 'var(--color-slate-500)' }}>{m.mobile_number || 'No phone'}</div>
@@ -762,12 +762,12 @@ export const FacultyDashboard: React.FC<FacultyDashboardProps> = ({ currentTab, 
                       borderRadius: '12px',
                       border: '1px solid var(--color-slate-200)',
                       boxShadow: '0 2px 6px rgba(0,0,0,0.04)',
-                      background: '#ffffff',
+                      background: 'var(--surface)',
                     }}
                   >
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '0.5rem' }}>
                       <div>
-                        <div style={{ fontSize: '0.82rem', fontWeight: 800, color: 'var(--color-navy-800)', letterSpacing: '0.5px' }}>
+                        <div style={{ fontSize: '0.82rem', fontWeight: 800, color: 'var(--heading)', letterSpacing: '0.5px' }}>
                           {m.register_number}
                         </div>
                         <div style={{ fontSize: '1.05rem', fontWeight: 700, color: 'var(--color-slate-800)', marginTop: '1px' }}>
@@ -898,7 +898,7 @@ export const FacultyDashboard: React.FC<FacultyDashboardProps> = ({ currentTab, 
             style={{
               padding: '1rem',
               marginBottom: '1.25rem',
-              background: '#ffffff',
+              background: 'var(--surface)',
               borderRadius: '12px',
               border: '1px solid var(--color-slate-200)',
             }}
@@ -1086,7 +1086,7 @@ export const FacultyDashboard: React.FC<FacultyDashboardProps> = ({ currentTab, 
                           style={{
                             fontSize: '1.05rem',
                             fontWeight: 800,
-                            color: 'var(--color-navy-800)',
+                            color: 'var(--heading)',
                             margin: 0,
                             whiteSpace: 'nowrap',
                             overflow: 'hidden',
@@ -1101,8 +1101,8 @@ export const FacultyDashboard: React.FC<FacultyDashboardProps> = ({ currentTab, 
                             style={{
                               fontSize: '0.78rem',
                               fontWeight: 700,
-                              color: '#B45309',
-                              backgroundColor: 'var(--color-gold-100)',
+                              color: 'var(--tone-warning-fg)',
+                              backgroundColor: 'var(--tone-warning-bg)',
                               padding: '1px 6px',
                               borderRadius: '4px',
                             }}
@@ -1141,7 +1141,7 @@ export const FacultyDashboard: React.FC<FacultyDashboardProps> = ({ currentTab, 
                         <div style={{ fontSize: '0.68rem', color: 'var(--color-slate-500)', fontWeight: 600, textTransform: 'uppercase' }}>
                           Current CGPA
                         </div>
-                        <div style={{ fontSize: '1.05rem', fontWeight: 800, color: 'var(--color-navy-800)', marginTop: '2px' }}>
+                        <div style={{ fontSize: '1.05rem', fontWeight: 800, color: 'var(--heading)', marginTop: '2px' }}>
                           {cgpaVal}
                         </div>
                       </div>
@@ -1515,7 +1515,7 @@ export const FacultyDashboard: React.FC<FacultyDashboardProps> = ({ currentTab, 
                   <tbody>
                     {mentees.map((m) => (
                       <tr key={m.id || m._id}>
-                        <td style={{ fontWeight: 700, color: 'var(--color-navy-800)' }}>{m.register_number}</td>
+                        <td style={{ fontWeight: 700, color: 'var(--heading)' }}>{m.register_number}</td>
                         <td>
                           <strong>{m.full_name}</strong>
                           <div style={{ fontSize: '0.75rem', color: 'var(--color-slate-500)' }}>{m.email}</div>
@@ -1617,7 +1617,7 @@ export const FacultyDashboard: React.FC<FacultyDashboardProps> = ({ currentTab, 
 
           {/* Sample Prompts Grid */}
           <div className="card" style={{ padding: '1.5rem' }}>
-            <h3 style={{ fontSize: '1rem', fontWeight: 700, color: 'var(--color-navy-800)', marginBottom: '1rem' }}>
+            <h3 style={{ fontSize: '1rem', fontWeight: 700, color: 'var(--heading)', marginBottom: '1rem' }}>
               Frequently Asked Guidance Prompts
             </h3>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '0.75rem' }}>
@@ -1646,7 +1646,7 @@ export const FacultyDashboard: React.FC<FacultyDashboardProps> = ({ currentTab, 
                   onClick={() => setIsAiBotOpen(true)}
                 >
                   <span>"{prompt}"</span>
-                  <ArrowRight size={14} style={{ color: 'var(--color-navy-800)', flexShrink: 0, marginLeft: '0.5rem' }} />
+                  <ArrowRight size={14} style={{ color: 'var(--heading)', flexShrink: 0, marginLeft: '0.5rem' }} />
                 </div>
               ))}
             </div>
@@ -1936,8 +1936,8 @@ export const FacultyDashboard: React.FC<FacultyDashboardProps> = ({ currentTab, 
                 alignItems: 'flex-start',
                 gap: '1rem',
                 padding: '1rem',
-                background: '#F0FDF4',
-                border: '1px solid #BBF7D0',
+                background: 'var(--tone-success-bg)',
+                border: '1px solid var(--tone-success-border)',
                 borderRadius: '8px',
                 marginBottom: '1.25rem',
               }}
@@ -1958,10 +1958,10 @@ export const FacultyDashboard: React.FC<FacultyDashboardProps> = ({ currentTab, 
                 <FileSpreadsheet size={22} />
               </div>
               <div>
-                <h4 style={{ margin: '0 0 4px', fontSize: '0.95rem', fontWeight: 700, color: '#065F46' }}>
+                <h4 style={{ margin: '0 0 4px', fontSize: '0.95rem', fontWeight: 700, color: 'var(--tone-success-fg)' }}>
                   K.S.R. College of Engineering — Domain-Wise Mentee Ledger
                 </h4>
-                <p style={{ margin: 0, fontSize: '0.825rem', color: '#047857', lineHeight: 1.4 }}>
+                <p style={{ margin: 0, fontSize: '0.825rem', color: 'var(--tone-success-fg)', lineHeight: 1.4 }}>
                   Generates an institutional spreadsheet (.xlsx) for all <strong>{mentees.length}</strong> assigned mentees formatted to exact reference specifications.
                 </p>
               </div>
@@ -2003,7 +2003,7 @@ export const FacultyDashboard: React.FC<FacultyDashboardProps> = ({ currentTab, 
                 color: 'var(--color-slate-600)',
               }}
             >
-              <div style={{ fontWeight: 600, color: 'var(--color-navy-800)', marginBottom: '6px' }}>
+              <div style={{ fontWeight: 600, color: 'var(--heading)', marginBottom: '6px' }}>
                 16 Institutional Columns Included:
               </div>
               <ol style={{ margin: 0, paddingLeft: '1.25rem', lineHeight: 1.5 }}>

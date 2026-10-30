@@ -607,7 +607,7 @@ export const HodMarksManagement: React.FC = () => {
                     const isEdited = hasEdits(student.id);
 
                     return (
-                      <tr key={student.id} style={{ backgroundColor: isEdited ? '#FEF3C7' : undefined }}>
+                      <tr key={student.id} style={{ backgroundColor: isEdited ? 'var(--tone-warning-bg)' : undefined }}>
                         <td style={{ fontSize: '0.75rem', color: 'var(--color-slate-500)' }}>{index + 1}</td>
                         <td style={{ fontWeight: 700 }}>{student.registerNumber}</td>
                         <td><strong>{student.fullName}</strong></td>

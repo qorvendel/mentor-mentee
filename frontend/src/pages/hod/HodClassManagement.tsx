@@ -453,6 +453,9 @@ export const HodClassManagement: React.FC = () => {
     [classes]
   );
 
+  /** Classes the server could not map to a study year (year 0 bucket). */
+  const unresolvedClasses = classes.filter((c) => c.year === 0 || c.yearUnknown === true);
+
   const hasPendingEdits = Object.keys(editedMarks).length > 0;
 
   // -------------------------------------------------------------------------
@@ -654,15 +657,26 @@ export const HodClassManagement: React.FC = () => {
           description="No students with an assigned year and section were found in your department."
         />
       ) : (
-        YEAR_ORDER.map((year) => (
-          <ClassManagementYearSection
-            key={year}
-            year={year}
-            classes={classesForYear(year)}
-            onViewClass={handleViewClass}
-            onManageMarks={handleManageMarks}
-          />
-        ))
+        <>
+          {YEAR_ORDER.map((year) => (
+            <ClassManagementYearSection
+              key={year}
+              year={year}
+              classes={classesForYear(year)}
+              onViewClass={handleViewClass}
+              onManageMarks={handleManageMarks}
+            />
+          ))}
+          {unresolvedClasses.length > 0 ? (
+            <ClassManagementYearSection
+              key="unknown"
+              year={0}
+              classes={unresolvedClasses}
+              onViewClass={handleViewClass}
+              onManageMarks={handleManageMarks}
+            />
+          ) : null}
+        </>
       )}
     </div>
   );

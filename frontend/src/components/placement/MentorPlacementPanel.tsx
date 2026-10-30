@@ -141,12 +141,12 @@ export const MentorPlacementPanel: React.FC<{ studentId: string }> = ({ studentI
         </div>
         <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center', flexWrap: 'wrap' }}>
           {placed && (
-            <span className="badge" style={{ background: 'var(--good-100, #dcfce7)', color: 'var(--good-600, #15803d)' }}>
+            <span className="badge" style={{ background: 'var(--tone-success-bg)', color: 'var(--tone-success-fg)' }}>
               <CheckCircle2 size={14} /> PLACED
             </span>
           )}
           {notPlaced && (
-            <span className="badge" style={{ background: 'var(--danger-100, #fee2e2)', color: 'var(--danger-600, #b91c1c)' }}>
+            <span className="badge" style={{ background: 'var(--tone-danger-bg)', color: 'var(--tone-danger-fg)' }}>
               <XCircle size={14} /> NOT PLACED
             </span>
           )}
@@ -165,8 +165,8 @@ export const MentorPlacementPanel: React.FC<{ studentId: string }> = ({ studentI
             padding: '0.75rem 1rem',
             marginBottom: '1rem',
             borderRadius: 'var(--radius-md)',
-            background: 'var(--good-100, #dcfce7)',
-            color: 'var(--good-700, #15803d)',
+            background: 'var(--tone-success-bg)',
+            color: 'var(--tone-success-fg)',
             fontWeight: 600,
           }}
         >
@@ -180,8 +180,8 @@ export const MentorPlacementPanel: React.FC<{ studentId: string }> = ({ studentI
             padding: '0.75rem 1rem',
             marginBottom: '1rem',
             borderRadius: 'var(--radius-md)',
-            background: 'var(--danger-100, #fee2e2)',
-            color: 'var(--danger-700, #b91c1c)',
+            background: 'var(--tone-danger-bg)',
+            color: 'var(--tone-danger-fg)',
             fontWeight: 600,
           }}
         >

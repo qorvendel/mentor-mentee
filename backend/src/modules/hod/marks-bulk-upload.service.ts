@@ -11,6 +11,7 @@ import { logAudit } from '../../middleware/audit.middleware.js';
 import { MARK_TYPES, MARK_TYPE_MAX, MARK_TYPE_LABEL, MARK_TYPE_FIELD, type InternalMarkType, isMarkType } from '../../models/InternalMark.model.js';
 import { subjectAcademicYears, subjectDepartments, subjectSemesters } from '../../models/Subject.model.js';
 import { parseStrictNumber } from '../../utils/validation.util.js';
+import { studentMatchesBatchYear, getStudyYear, currentAcademicYear } from '../../utils/academicYear.util.js';
 import { toLocalId } from '../../services/localId.js';
 
 /**
@@ -229,11 +230,11 @@ export async function generateMarksTemplate(params: {
     .lean();
 
   const filteredStudents = students.filter((s: any) => {
-    const batchName = s.batch?.name || '';
-    return s.year === params.year && 
-           s.section === params.section && 
-           batchName.includes(params.academicYear) &&
-           String(s.department?._id || s.department) === params.departmentId;
+    return studentMatchesBatchYear(s, {
+      year: params.year,
+      section: params.section,
+      academicYear: params.academicYear,
+    }) && String(s.department?._id || s.department) === params.departmentId;
   });
 
   // Sheet 1: Instructions
@@ -328,12 +329,19 @@ export async function generateMarksTemplate(params: {
   styleHeaderRow(sheet.getRow(1));
 
   for (const s of filteredStudents) {
+    // The written year must be the SAME batch-derived study year the filter used,
+    // never the stale stored `Student.year` (otherwise the template contradicts
+    // the class it was generated for).
+    const rowYear = getStudyYear(
+      { batch: s.batch ? { name: s.batch.name, startYear: s.batch.startYear, endYear: s.batch.endYear } : null, storedYear: s.year },
+      { currentAcademicYear: currentAcademicYear() }
+    ).year;
     sheet.addRow({
       regNo: s.registerNumber,
       studentName: s.fullName,
       department: s.department?.name || '',
-      year: s.year,
-      classSection: `${s.year}${s.section}`,
+      year: rowYear ?? '—',
+      classSection: `${rowYear ?? '—'}${s.section || ''}`,
       subjectCode: params.subjectCode,
       subjectName: params.subjectName,
       semester: params.semesterNumber,
@@ -438,11 +446,11 @@ export async function validateMarksExcel(
     .lean();
 
   const filteredStudents = students.filter((s: any) => {
-    const batchName = s.batch?.name || '';
-    return s.year === params.year && 
-           s.section === params.section && 
-           batchName.includes(params.academicYear) &&
-           String(s.department?._id || s.department) === params.hodDepartmentId;
+    return studentMatchesBatchYear(s, {
+      year: params.year,
+      section: params.section,
+      academicYear: params.academicYear,
+    }) && String(s.department?._id || s.department) === params.hodDepartmentId;
   });
 
   const studentMap = new Map<string, any>();
@@ -950,7 +958,7 @@ export async function exportMarksExcel(
     registerNumber: string;
     studentName: string;
     department: string;
-    year: number;
+    year: number | null;
     section: string;
     batch: string;
     semesterNumber: number;
@@ -1023,8 +1031,8 @@ export async function exportMarksExcel(
           regNo: mark.registerNumber,
           studentName: mark.studentName,
           department: mark.department,
-          year: mark.year,
-          classSection: `${mark.year}${mark.section}`,
+          year: mark.year ?? '—',
+          classSection: `${mark.year ?? '—'}${mark.section}`,
           batch: mark.batch,
           semester: mark.semesterNumber,
           subjectCode: mark.subjectCode,

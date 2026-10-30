@@ -457,24 +457,29 @@ export const InstitutionAnalytics: React.FC<{
       <PageHeader
         eyebrow="Institution Analytics"
         title="Analytics dashboard"
-        subtitle={
-          scope
-            ? `${scope.description} Every figure is computed from stored records for your role only.`
-            : 'Server-computed institutional analytics.'
-        }
+        subtitle="Every figure below is computed from stored records for your role only."
         actions={
-          <button type="button" className="btn btn-secondary btn-sm" onClick={() => void load()} disabled={loading}>
+          <button
+            type="button"
+            className="btn btn-secondary btn-sm"
+            onClick={() => void load()}
+            disabled={loading}
+            title="Reload the server-computed analytics"
+          >
             <RefreshCw size={15} className={loading ? 'aa-spin' : undefined} /> Refresh
           </button>
         }
       />
 
-      {/* Scope banner — makes the enforced, server-side scope explicit. */}
+      {/* Scope banner — makes the enforced, server-side scope explicit. The
+          scope's own description lives here (the server's wording, verbatim)
+          so the header stays a single, calm line and the banner carries the
+          full permission statement. */}
       {scope && (
         <div className={`aa-scope ${scope.canOpenStudentProfile ? '' : 'aa-scope-readonly'}`}>
           <Building2 size={16} aria-hidden="true" />
           <span>
-            <strong>{scope.label}.</strong>{' '}
+            <strong>{scope.label}.</strong> {scope.description}{' '}
             {scope.canOpenStudentProfile
               ? 'You can open a student profile from the detail lists.'
               : 'This view is read-only — student profile access is not granted for your role.'}
@@ -483,87 +488,128 @@ export const InstitutionAnalytics: React.FC<{
       )}
 
       {/* ---- Filters ------------------------------------------------------ */}
-      <div className="aa-filters" role="group" aria-label="Analytics filters">
-        {isHod ? (
-          <span className="aa-filter-fixed">
-            <Building2 size={14} aria-hidden="true" /> {scope?.departmentName || 'Your department'}
-          </span>
-        ) : (
+      {/* The filter bar is a GRID of five equally sized fields (Department,
+          Semester, Academic year, From, To). Its column count follows the
+          CONTENT width of the bar, not the viewport, because the 264px admin
+          rail changes the available width long before the viewport shrinks —
+          so a viewport query would put five fields in a row inside a 696px
+          column. The wrapper is the query container; the bar itself cannot
+          query itself. */}
+      <div className="aa-filters-wrap">
+        <div className="aa-filters" role="group" aria-label="Analytics filters">
+          {isHod ? (
+            <div className="aa-field">
+              <span className="aa-field-label">Department</span>
+              <span className="aa-filter-fixed" title={scope?.departmentName || 'Your department'}>
+                <Building2 size={14} aria-hidden="true" /> {scope?.departmentName || 'Your department'}
+              </span>
+            </div>
+          ) : (
+            <label className="aa-field">
+              <span className="aa-field-label">Department</span>
+              <select
+                className="aa-select"
+                value={filters.departmentId}
+                onChange={(e) => updateFilter('departmentId', e.target.value)}
+              >
+                <option value="">All departments</option>
+                {(available?.departments || []).map((d) => (
+                  <option key={d.id} value={d.id}>
+                    {d.code} — {d.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+
           <label className="aa-field">
-            <span className="aa-field-label">Department</span>
+            <span className="aa-field-label">Semester</span>
             <select
               className="aa-select"
-              value={filters.departmentId}
-              onChange={(e) => updateFilter('departmentId', e.target.value)}
+              value={filters.semester}
+              onChange={(e) => updateFilter('semester', e.target.value)}
             >
-              <option value="">All departments</option>
-              {(available?.departments || []).map((d) => (
-                <option key={d.id} value={d.id}>
-                  {d.code} — {d.name}
+              <option value="">All semesters</option>
+              {(available?.semesters || []).map((s) => (
+                <option key={s} value={s}>
+                  Semester {s}
                 </option>
               ))}
             </select>
           </label>
-        )}
 
-        <label className="aa-field">
-          <span className="aa-field-label">Semester</span>
-          <select
-            className="aa-select"
-            value={filters.semester}
-            onChange={(e) => updateFilter('semester', e.target.value)}
-          >
-            <option value="">All semesters</option>
-            {(available?.semesters || []).map((s) => (
-              <option key={s} value={s}>
-                Semester {s}
-              </option>
-            ))}
-          </select>
-        </label>
+          <label className="aa-field">
+            <span className="aa-field-label">Academic year</span>
+            <select
+              className="aa-select"
+              value={filters.academicYear}
+              onChange={(e) => updateFilter('academicYear', e.target.value)}
+              title={available?.academicYear?.note}
+            >
+              <option value="">All time</option>
+              {(available?.academicYears || []).map((y) => (
+                <option key={y} value={y}>
+                  {y}
+                </option>
+              ))}
+            </select>
+          </label>
 
-        <label className="aa-field">
-          <span className="aa-field-label">Academic year</span>
-          <select
-            className="aa-select"
-            value={filters.academicYear}
-            onChange={(e) => updateFilter('academicYear', e.target.value)}
-            title={available?.academicYear?.note}
-          >
-            <option value="">All time</option>
-            {(available?.academicYears || []).map((y) => (
-              <option key={y} value={y}>
-                {y}
-              </option>
-            ))}
-          </select>
-        </label>
+          <label className="aa-field">
+            <span className="aa-field-label">From</span>
+            <input
+              type="date"
+              className="aa-input"
+              value={filters.from}
+              min={available?.minDate || undefined}
+              max={filters.to || available?.maxDate || undefined}
+              onChange={(e) => updateFilter('from', e.target.value)}
+            />
+          </label>
 
-        <label className="aa-field">
-          <span className="aa-field-label">From</span>
-          <input
-            type="date"
-            className="aa-input"
-            value={filters.from}
-            min={available?.minDate || undefined}
-            max={filters.to || available?.maxDate || undefined}
-            onChange={(e) => updateFilter('from', e.target.value)}
-          />
-        </label>
+          <label className="aa-field">
+            <span className="aa-field-label">To</span>
+            <input
+              type="date"
+              className="aa-input"
+              value={filters.to}
+              min={filters.from || available?.minDate || undefined}
+              max={available?.maxDate || undefined}
+              onChange={(e) => updateFilter('to', e.target.value)}
+            />
+          </label>
+        </div>
+      </div>
 
-        <label className="aa-field">
-          <span className="aa-field-label">To</span>
-          <input
-            type="date"
-            className="aa-input"
-            value={filters.to}
-            min={filters.from || available?.minDate || undefined}
-            max={available?.maxDate || undefined}
-            onChange={(e) => updateFilter('to', e.target.value)}
-          />
-        </label>
-
-        {hasFilters && (
+      {/* Active-filter chips + the clear action. The clear button lives with
+          the chips (not inside the five-field grid) so the filter grid never
+          grows a ragged sixth cell, and "what is active" and "clear it" stay
+          in one place. */}
+      {hasFilters && (
+        <div className="aa-chips">
+          <div className="aa-chip-list" aria-live="polite">
+            {filters.departmentId && (
+              <span className="aa-chip">
+                <Building2 size={12} aria-hidden="true" />
+                {available?.departments.find((d) => d.id === filters.departmentId)?.name || 'Department'}
+              </span>
+            )}
+            {filters.semester && (
+              <span className="aa-chip">
+                <GraduationCap size={12} aria-hidden="true" /> Semester {filters.semester}
+              </span>
+            )}
+            {filters.academicYear && (
+              <span className="aa-chip">
+                <Info size={12} aria-hidden="true" /> A.Y. {filters.academicYear}
+              </span>
+            )}
+            {(filters.from || filters.to) && (
+              <span className="aa-chip">
+                <Info size={12} aria-hidden="true" /> {filters.from || '…'} → {filters.to || '…'}
+              </span>
+            )}
+          </div>
           <button
             type="button"
             className="btn btn-secondary btn-sm aa-clear"
@@ -571,187 +617,169 @@ export const InstitutionAnalytics: React.FC<{
           >
             <X size={14} /> Clear filters
           </button>
-        )}
-      </div>
-
-      {/* Active-filter chips — make it obvious which filters change a metric. */}
-      {hasFilters && (
-        <div className="aa-chips" aria-live="polite">
-          {filters.departmentId && (
-            <span className="aa-chip">
-              <Building2 size={12} aria-hidden="true" />
-              {available?.departments.find((d) => d.id === filters.departmentId)?.name || 'Department'}
-            </span>
-          )}
-          {filters.semester && (
-            <span className="aa-chip">
-              <GraduationCap size={12} aria-hidden="true" /> Semester {filters.semester}
-            </span>
-          )}
-          {filters.academicYear && (
-            <span className="aa-chip">
-              <Info size={12} aria-hidden="true" /> A.Y. {filters.academicYear}
-            </span>
-          )}
-          {(filters.from || filters.to) && (
-            <span className="aa-chip">
-              <Info size={12} aria-hidden="true" /> {filters.from || '…'} → {filters.to || '…'}
-            </span>
-          )}
         </div>
       )}
 
       {/* ---- KPI grid ------------------------------------------------------ */}
-      <div className="aa-kpis">
-        <div className="aa-kpi">
-          <span className="aa-kpi-label">
-            <Users size={14} aria-hidden="true" /> Students
-          </span>
-          <MetricValue block={overview.students} value={overview.students.totalStudents} drillKey="students" onDrill={setDrill} />
-          <span className="aa-kpi-hint">
-            {overview.students.available
-              ? `${overview.students.inactiveStudents} inactive · ${overview.students.departmentsCovered} departments`
-              : overview.students.unavailableReason}
-          </span>
-        </div>
+      {/* The grid's column count follows the CONTENT width of the block, not
+          the viewport: the 264px admin rail means a 1440px screen only leaves
+          ~1110px of column, while a 1024px screen (rail still open) leaves
+          ~700px. A fixed `repeat(4, …)` therefore produced a 4/4/2 wrap with
+          two dead tracks and pushed the last two cards against the right
+          edge. `.aa-kpis-wrap` is the query container so the track count can
+          react to the width the cards actually get. */}
+      <div className="aa-kpis-wrap">
+        <div className="aa-kpis">
+          <div className="aa-kpi">
+            <span className="aa-kpi-label">
+              <Users size={14} aria-hidden="true" /> Students
+            </span>
+            <MetricValue block={overview.students} value={overview.students.totalStudents} drillKey="students" onDrill={setDrill} />
+            <span className="aa-kpi-hint">
+              {overview.students.available
+                ? `${overview.students.inactiveStudents} inactive · ${overview.students.departmentsCovered} departments`
+                : overview.students.unavailableReason}
+            </span>
+          </div>
 
-        <div className="aa-kpi">
-          <span className="aa-kpi-label">
-            <UserCheck size={14} aria-hidden="true" /> Mentor coverage
-          </span>
-          <MetricValue
-            block={overview.mentorCoverage}
-            value={overview.mentorCoverage.coveragePercent}
-            suffix="%"
-            drillKey={overview.mentorCoverage.unassignedStudents > 0 ? 'unassigned' : undefined}
-            onDrill={setDrill}
-          />
-          <span className="aa-kpi-hint">
-            {overview.mentorCoverage.available
-              ? `${overview.mentorCoverage.assignedMentees} assigned · ${overview.mentorCoverage.unassignedStudents} unassigned`
-              : overview.mentorCoverage.unavailableReason}
-          </span>
-        </div>
+          <div className="aa-kpi">
+            <span className="aa-kpi-label">
+              <UserCheck size={14} aria-hidden="true" /> Mentor coverage
+            </span>
+            <MetricValue
+              block={overview.mentorCoverage}
+              value={overview.mentorCoverage.coveragePercent}
+              suffix="%"
+              drillKey={overview.mentorCoverage.unassignedStudents > 0 ? 'unassigned' : undefined}
+              onDrill={setDrill}
+            />
+            <span className="aa-kpi-hint">
+              {overview.mentorCoverage.available
+                ? `${overview.mentorCoverage.assignedMentees} assigned · ${overview.mentorCoverage.unassignedStudents} unassigned`
+                : overview.mentorCoverage.unavailableReason}
+            </span>
+          </div>
 
-        <div className="aa-kpi">
-          <span className="aa-kpi-label">
-            <TrendingDown size={14} aria-hidden="true" /> Marks decline
-          </span>
-          <MetricValue
-            block={overview.warnings.marksDecline}
-            value={overview.warnings.marksDecline.alerts}
-            drillKey={overview.warnings.marksDecline.alerts > 0 ? 'marks-decline' : undefined}
-            onDrill={setDrill}
-          />
-          <span className="aa-kpi-hint">
-            {overview.warnings.marksDecline.available
-              ? `${overview.warnings.marksDecline.studentsAffected} students · IA1 → IA2`
-              : overview.warnings.marksDecline.unavailableReason}
-          </span>
-        </div>
+          <div className="aa-kpi">
+            <span className="aa-kpi-label">
+              <TrendingDown size={14} aria-hidden="true" /> Marks decline
+            </span>
+            <MetricValue
+              block={overview.warnings.marksDecline}
+              value={overview.warnings.marksDecline.alerts}
+              drillKey={overview.warnings.marksDecline.alerts > 0 ? 'marks-decline' : undefined}
+              onDrill={setDrill}
+            />
+            <span className="aa-kpi-hint">
+              {overview.warnings.marksDecline.available
+                ? `${overview.warnings.marksDecline.studentsAffected} students · IA1 → IA2`
+                : overview.warnings.marksDecline.unavailableReason}
+            </span>
+          </div>
 
-        <div className="aa-kpi">
-          <span className="aa-kpi-label">
-            <AlertTriangle size={14} aria-hidden="true" /> Active arrears
-          </span>
-          <MetricValue
-            block={overview.arrears}
-            value={overview.arrears.activeArrears}
-            drillKey={overview.arrears.studentsWithActiveArrears > 0 ? 'active-arrears' : undefined}
-            onDrill={setDrill}
-          />
-          <span className="aa-kpi-hint">
-            {overview.arrears.available
-              ? `${overview.arrears.studentsWithActiveArrears} students${overview.arrears.semesterScoped ? ' · semester-scoped' : ''}`
-              : overview.arrears.unavailableReason}
-          </span>
-        </div>
+          <div className="aa-kpi">
+            <span className="aa-kpi-label">
+              <AlertTriangle size={14} aria-hidden="true" /> Active arrears
+            </span>
+            <MetricValue
+              block={overview.arrears}
+              value={overview.arrears.activeArrears}
+              drillKey={overview.arrears.studentsWithActiveArrears > 0 ? 'active-arrears' : undefined}
+              onDrill={setDrill}
+            />
+            <span className="aa-kpi-hint">
+              {overview.arrears.available
+                ? `${overview.arrears.studentsWithActiveArrears} students${overview.arrears.semesterScoped ? ' · semester-scoped' : ''}`
+                : overview.arrears.unavailableReason}
+            </span>
+          </div>
 
-        <div className="aa-kpi">
-          <span className="aa-kpi-label">
-            <Activity size={14} aria-hidden="true" /> Warnings
-          </span>
-          <MetricValue block={overview.warnings} value={overview.warnings.totalWarnings} />
-          <span className="aa-kpi-hint">
-            {overview.warnings.available
-              ? `${overview.warnings.studentsAtRisk} at risk · ${overview.warnings.pendingFollowUps} pending follow-ups`
-              : overview.warnings.unavailableReason}
-          </span>
-        </div>
+          <div className="aa-kpi">
+            <span className="aa-kpi-label">
+              <Activity size={14} aria-hidden="true" /> Warnings
+            </span>
+            <MetricValue block={overview.warnings} value={overview.warnings.totalWarnings} />
+            <span className="aa-kpi-hint">
+              {overview.warnings.available
+                ? `${overview.warnings.studentsAtRisk} at risk · ${overview.warnings.pendingFollowUps} pending follow-ups`
+                : overview.warnings.unavailableReason}
+            </span>
+          </div>
 
-        <div className="aa-kpi">
-          <span className="aa-kpi-label">
-            <BookOpen size={14} aria-hidden="true" /> Mentoring sessions
-          </span>
-          <MetricValue
-            block={overview.counselling}
-            value={overview.counselling.sessions}
-            drillKey={overview.counselling.studentsWithSessions > 0 ? 'counselling' : undefined}
-            onDrill={setDrill}
-          />
-          <span className="aa-kpi-hint">
-            {overview.counselling.available
-              ? `${overview.counselling.counsellingSessions} counselling · ${overview.counselling.meetings} meetings`
-              : overview.counselling.unavailableReason}
-          </span>
-        </div>
+          <div className="aa-kpi">
+            <span className="aa-kpi-label">
+              <BookOpen size={14} aria-hidden="true" /> Mentoring sessions
+            </span>
+            <MetricValue
+              block={overview.counselling}
+              value={overview.counselling.sessions}
+              drillKey={overview.counselling.studentsWithSessions > 0 ? 'counselling' : undefined}
+              onDrill={setDrill}
+            />
+            <span className="aa-kpi-hint">
+              {overview.counselling.available
+                ? `${overview.counselling.counsellingSessions} counselling · ${overview.counselling.meetings} meetings`
+                : overview.counselling.unavailableReason}
+            </span>
+          </div>
 
-        <div className="aa-kpi">
-          <span className="aa-kpi-label">
-            <Award size={14} aria-hidden="true" /> Verified achievements
-          </span>
-          <MetricValue
-            block={overview.achievements}
-            value={overview.achievements.verified}
-            drillKey={overview.achievements.verified > 0 ? 'achievements' : undefined}
-            onDrill={setDrill}
-          />
-          <span className="aa-kpi-hint">
-            {overview.achievements.available
-              ? `${overview.achievements.pending} pending · ${overview.achievements.studentsWith} students`
-              : overview.achievements.unavailableReason}
-          </span>
-        </div>
+          <div className="aa-kpi">
+            <span className="aa-kpi-label">
+              <Award size={14} aria-hidden="true" /> Verified achievements
+            </span>
+            <MetricValue
+              block={overview.achievements}
+              value={overview.achievements.verified}
+              drillKey={overview.achievements.verified > 0 ? 'achievements' : undefined}
+              onDrill={setDrill}
+            />
+            <span className="aa-kpi-hint">
+              {overview.achievements.available
+                ? `${overview.achievements.pending} pending · ${overview.achievements.studentsWith} students`
+                : overview.achievements.unavailableReason}
+            </span>
+          </div>
 
-        <div className="aa-kpi">
-          <span className="aa-kpi-label">
-            <GraduationCap size={14} aria-hidden="true" /> Certificates
-          </span>
-          <MetricValue block={overview.certificates} value={overview.certificates.total} />
-          <span className="aa-kpi-hint">
-            {overview.certificates.available
-              ? `${overview.certificates.verified} verified · ${overview.certificates.studentsWith} students`
-              : overview.certificates.unavailableReason}
-          </span>
-        </div>
+          <div className="aa-kpi">
+            <span className="aa-kpi-label">
+              <GraduationCap size={14} aria-hidden="true" /> Certificates
+            </span>
+            <MetricValue block={overview.certificates} value={overview.certificates.total} />
+            <span className="aa-kpi-hint">
+              {overview.certificates.available
+                ? `${overview.certificates.verified} verified · ${overview.certificates.studentsWith} students`
+                : overview.certificates.unavailableReason}
+            </span>
+          </div>
 
-        {/* Step 14 — growth goals and early-warning follow-ups. Both are CURRENT
-            STATE and COUNT-ONLY; a department with no records reads as
-            "unavailable" with the reason shown, never as a silent 0. */}
-        <div className="aa-kpi">
-          <span className="aa-kpi-label">
-            <Target size={14} aria-hidden="true" /> Growth goals
-          </span>
-          <MetricValue block={overview.growthPlans} value={overview.growthPlans.total} />
-          <span className="aa-kpi-hint">
-            {overview.growthPlans.available
-              ? `${overview.growthPlans.active} active · ${overview.growthPlans.completed} completed · ` +
-                `${overview.growthPlans.studentsWithGoals} students`
-              : overview.growthPlans.unavailableReason}
-          </span>
-        </div>
+          {/* Step 14 — growth goals and early-warning follow-ups. Both are CURRENT
+              STATE and COUNT-ONLY; a department with no records reads as
+              "unavailable" with the reason shown, never as a silent 0. */}
+          <div className="aa-kpi">
+            <span className="aa-kpi-label">
+              <Target size={14} aria-hidden="true" /> Growth goals
+            </span>
+            <MetricValue block={overview.growthPlans} value={overview.growthPlans.total} />
+            <span className="aa-kpi-hint">
+              {overview.growthPlans.available
+                ? `${overview.growthPlans.active} active · ${overview.growthPlans.completed} completed · ` +
+                  `${overview.growthPlans.studentsWithGoals} students`
+                : overview.growthPlans.unavailableReason}
+            </span>
+          </div>
 
-        <div className="aa-kpi">
-          <span className="aa-kpi-label">
-            <ListChecks size={14} aria-hidden="true" /> Follow-up records
-          </span>
-          <MetricValue block={overview.followUps} value={overview.followUps.total} />
-          <span className="aa-kpi-hint">
-            {overview.followUps.available
-              ? `${overview.followUps.active} active · ${overview.followUps.studentsAffected} students · ` +
-                `${overview.warnings.pendingFollowUps} pending on current alerts`
-              : overview.followUps.unavailableReason}
-          </span>
+          <div className="aa-kpi">
+            <span className="aa-kpi-label">
+              <ListChecks size={14} aria-hidden="true" /> Follow-up records
+            </span>
+            <MetricValue block={overview.followUps} value={overview.followUps.total} />
+            <span className="aa-kpi-hint">
+              {overview.followUps.available
+                ? `${overview.followUps.active} active · ${overview.followUps.studentsAffected} students · ` +
+                  `${overview.warnings.pendingFollowUps} pending on current alerts`
+                : overview.followUps.unavailableReason}
+            </span>
+          </div>
         </div>
       </div>
 
@@ -772,7 +800,7 @@ export const InstitutionAnalytics: React.FC<{
             />
           ) : (
             <div className="table-responsive">
-              <table className="table">
+              <table className="table aa-dept-table">
                 <thead>
                   <tr>
                     <th>Department</th>
@@ -886,7 +914,13 @@ export const InstitutionAnalytics: React.FC<{
             </p>
           </div>
           <div className="aa-card-body">
-            <div className="aa-trend">
+            {/* `--aa-trend-cols` lets the CSS give every semester an equal
+                column without guessing how many semesters the server
+                returned (it varies with the recorded data). */}
+            <div
+              className="aa-trend"
+              style={{ '--aa-trend-cols': overview.academic.trend.length } as React.CSSProperties}
+            >
               {overview.academic.trend.map((point) => {
                 // `internalPercentage` is Step 1's mean of every RECORDED
                 // internal component for the semester; null means nothing was

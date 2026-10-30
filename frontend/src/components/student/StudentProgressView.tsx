@@ -233,19 +233,19 @@ export const StudentProgressView: React.FC = () => {
   const getCategoryColor = (cat: string) => {
     switch (cat) {
       case 'Hackathon Certificate':
-        return { bg: '#EFF6FF', text: '#1D4ED8', border: '#BFDBFE' };
+        return { bg: '#EFF6FF', text: '#1D4ED8', border: 'var(--tone-info-border)' };
       case 'NPTEL Certificate':
         return { bg: '#FDF2F8', text: '#BE185D', border: '#FBCFE8' };
       case 'Global Certification':
-        return { bg: '#ECFDF5', text: '#047857', border: '#A7F3D0' };
+        return { bg: '#ECFDF5', text: '#047857', border: 'var(--tone-success-border)' };
       case 'Symposium Certificate':
         return { bg: '#F5F3FF', text: '#6D28D9', border: '#DDD6FE' };
       case 'Award Certificate':
-        return { bg: '#FFFBEB', text: '#B45309', border: '#FDE68A' };
+        return { bg: '#FFFBEB', text: '#B45309', border: 'var(--tone-warning-border)' };
       case 'Event Certificate':
-        return { bg: '#F0F9FF', text: '#0284C7', border: '#BAE6FD' };
+        return { bg: '#F0F9FF', text: '#0284C7', border: 'var(--tone-info-border)' };
       default:
-        return { bg: '#F8FAFC', text: '#475569', border: '#E2E8F0' };
+        return { bg: '#F8FAFC', text: '#475569', border: 'var(--border-color)' };
     }
   };
 
@@ -283,7 +283,8 @@ export const StudentProgressView: React.FC = () => {
             style={{
               backgroundColor: '#F59E0B',
               borderColor: '#F59E0B',
-              color: '#ffffff',
+              /* Amber is a fixed brand accent: deep navy ink stays legible. */
+              color: 'var(--color-navy-900)',
               fontWeight: 700,
               fontSize: '0.85rem',
               padding: '0.6rem 1.25rem',
@@ -310,55 +311,55 @@ export const StudentProgressView: React.FC = () => {
         }}
       >
         <div className="card" style={{ padding: '1rem', borderRadius: '10px', borderLeft: '4px solid #3B82F6' }}>
-          <div style={{ fontSize: '0.74rem', color: '#64748B', fontWeight: 700, textTransform: 'uppercase' }}>
+          <div style={{ fontSize: '0.74rem', color: 'var(--text-tertiary)', fontWeight: 700, textTransform: 'uppercase' }}>
             Hackathons
           </div>
-          <div style={{ fontSize: '1.6rem', fontWeight: 800, color: '#1E3A8A', marginTop: '0.25rem' }}>
+          <div style={{ fontSize: '1.6rem', fontWeight: 800, color: 'var(--tone-info-fg)', marginTop: '0.25rem' }}>
             {categoryCounts['Hackathon Certificate'] || 0}
           </div>
         </div>
 
         <div className="card" style={{ padding: '1rem', borderRadius: '10px', borderLeft: '4px solid #EC4899' }}>
-          <div style={{ fontSize: '0.74rem', color: '#64748B', fontWeight: 700, textTransform: 'uppercase' }}>
+          <div style={{ fontSize: '0.74rem', color: 'var(--text-tertiary)', fontWeight: 700, textTransform: 'uppercase' }}>
             NPTEL Certs
           </div>
-          <div style={{ fontSize: '1.6rem', fontWeight: 800, color: '#831843', marginTop: '0.25rem' }}>
+          <div style={{ fontSize: '1.6rem', fontWeight: 800, color: 'var(--tone-danger-fg)', marginTop: '0.25rem' }}>
             {categoryCounts['NPTEL Certificate'] || 0}
           </div>
         </div>
 
         <div className="card" style={{ padding: '1rem', borderRadius: '10px', borderLeft: '4px solid #10B981' }}>
-          <div style={{ fontSize: '0.74rem', color: '#64748B', fontWeight: 700, textTransform: 'uppercase' }}>
+          <div style={{ fontSize: '0.74rem', color: 'var(--text-tertiary)', fontWeight: 700, textTransform: 'uppercase' }}>
             Global Certs
           </div>
-          <div style={{ fontSize: '1.6rem', fontWeight: 800, color: '#064E3B', marginTop: '0.25rem' }}>
+          <div style={{ fontSize: '1.6rem', fontWeight: 800, color: 'var(--tone-success-fg)', marginTop: '0.25rem' }}>
             {categoryCounts['Global Certification'] || 0}
           </div>
         </div>
 
         <div className="card" style={{ padding: '1rem', borderRadius: '10px', borderLeft: '4px solid #8B5CF6' }}>
-          <div style={{ fontSize: '0.74rem', color: '#64748B', fontWeight: 700, textTransform: 'uppercase' }}>
+          <div style={{ fontSize: '0.74rem', color: 'var(--text-tertiary)', fontWeight: 700, textTransform: 'uppercase' }}>
             Symposiums
           </div>
-          <div style={{ fontSize: '1.6rem', fontWeight: 800, color: '#4C1D95', marginTop: '0.25rem' }}>
+          <div style={{ fontSize: '1.6rem', fontWeight: 800, color: 'var(--tone-info-fg)', marginTop: '0.25rem' }}>
             {categoryCounts['Symposium Certificate'] || 0}
           </div>
         </div>
 
         <div className="card" style={{ padding: '1rem', borderRadius: '10px', borderLeft: '4px solid #F59E0B' }}>
-          <div style={{ fontSize: '0.74rem', color: '#64748B', fontWeight: 700, textTransform: 'uppercase' }}>
+          <div style={{ fontSize: '0.74rem', color: 'var(--text-tertiary)', fontWeight: 700, textTransform: 'uppercase' }}>
             Awards & Prizes
           </div>
-          <div style={{ fontSize: '1.6rem', fontWeight: 800, color: '#78350F', marginTop: '0.25rem' }}>
+          <div style={{ fontSize: '1.6rem', fontWeight: 800, color: 'var(--tone-warning-fg)', marginTop: '0.25rem' }}>
             {categoryCounts['Award Certificate'] || 0}
           </div>
         </div>
 
         <div className="card" style={{ padding: '1rem', borderRadius: '10px', borderLeft: '4px solid #0284C7' }}>
-          <div style={{ fontSize: '0.74rem', color: '#64748B', fontWeight: 700, textTransform: 'uppercase' }}>
+          <div style={{ fontSize: '0.74rem', color: 'var(--text-tertiary)', fontWeight: 700, textTransform: 'uppercase' }}>
             Event Certs
           </div>
-          <div style={{ fontSize: '1.6rem', fontWeight: 800, color: '#0C4A6E', marginTop: '0.25rem' }}>
+          <div style={{ fontSize: '1.6rem', fontWeight: 800, color: 'var(--tone-info-fg)', marginTop: '0.25rem' }}>
             {categoryCounts['Event Certificate'] || 0}
           </div>
         </div>
@@ -403,7 +404,7 @@ export const StudentProgressView: React.FC = () => {
 
       {/* Records Section */}
       {loading ? (
-        <div style={{ textAlign: 'center', padding: '3rem 1rem', color: '#64748B' }}>
+        <div style={{ textAlign: 'center', padding: '3rem 1rem', color: 'var(--text-tertiary)' }}>
           <RefreshCw size={24} className="spin" style={{ marginBottom: '0.5rem' }} />
           <div>Loading your achievements...</div>
         </div>
@@ -414,15 +415,15 @@ export const StudentProgressView: React.FC = () => {
             textAlign: 'center',
             padding: '3rem 1.5rem',
             borderRadius: '12px',
-            backgroundColor: '#F8FAFC',
-            border: '2px dashed #CBD5E1',
+            backgroundColor: 'var(--surface-subtle)',
+            border: '2px dashed var(--border-color-hover)',
           }}
         >
           <Award size={40} color="#94A3B8" style={{ margin: '0 auto 0.75rem' }} />
-          <h4 style={{ margin: '0 0 0.4rem 0', color: '#1E293B', fontWeight: 700 }}>
+          <h4 style={{ margin: '0 0 0.4rem 0', color: 'var(--text-primary)', fontWeight: 700 }}>
             No Achievements Recorded Yet
           </h4>
-          <p style={{ margin: '0 auto 1.25rem', color: '#64748B', fontSize: '0.85rem', maxWidth: '450px' }}>
+          <p style={{ margin: '0 auto 1.25rem', color: 'var(--text-tertiary)', fontSize: '0.85rem', maxWidth: '450px' }}>
             Click "+ Add Achievement" to register your hackathons, NPTEL certificates, symposiums, or awards.
           </p>
           <button
@@ -449,7 +450,7 @@ export const StudentProgressView: React.FC = () => {
                 style={{
                   padding: '1.1rem 1.25rem',
                   borderRadius: '10px',
-                  border: '1px solid #E2E8F0',
+                  border: '1px solid var(--border-color)',
                   boxShadow: '0 1px 3px rgba(0,0,0,0.05)',
                   transition: 'transform 0.15s ease, box-shadow 0.15s ease',
                 }}
@@ -473,17 +474,17 @@ export const StudentProgressView: React.FC = () => {
                       </span>
                       {getStatusBadge(r)}
                       {r.level && (
-                        <span style={{ fontSize: '0.72rem', color: '#64748B', fontWeight: 600 }}>
+                        <span style={{ fontSize: '0.72rem', color: 'var(--text-tertiary)', fontWeight: 600 }}>
                           • {r.level} Level
                         </span>
                       )}
                     </div>
 
-                    <h3 style={{ margin: '0 0 0.35rem 0', fontSize: '1.05rem', fontWeight: 800, color: '#0F172A' }}>
+                    <h3 style={{ margin: '0 0 0.35rem 0', fontSize: '1.05rem', fontWeight: 800, color: 'var(--text-primary)' }}>
                       {r.activityName}
                     </h3>
 
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '1.25rem', flexWrap: 'wrap', fontSize: '0.82rem', color: '#475569' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '1.25rem', flexWrap: 'wrap', fontSize: '0.82rem', color: 'var(--text-secondary)' }}>
                       {(r.eventName || r.organization) && (
                         <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}>
                           <Building size={14} color="#64748B" />
@@ -499,7 +500,7 @@ export const StudentProgressView: React.FC = () => {
                     </div>
 
                     {r.description && (
-                      <p style={{ margin: '0.5rem 0 0 0', fontSize: '0.82rem', color: '#475569', fontStyle: 'italic' }}>
+                      <p style={{ margin: '0.5rem 0 0 0', fontSize: '0.82rem', color: 'var(--text-secondary)', fontStyle: 'italic' }}>
                         "{r.description}"
                       </p>
                     )}
@@ -509,11 +510,11 @@ export const StudentProgressView: React.FC = () => {
                         style={{
                           marginTop: '0.5rem',
                           padding: '0.5rem 0.75rem',
-                          backgroundColor: '#FEF2F2',
-                          border: '1px solid #FECACA',
+                          backgroundColor: 'var(--tone-danger-bg)',
+                          border: '1px solid var(--tone-danger-border)',
                           borderRadius: '6px',
                           fontSize: '0.8rem',
-                          color: '#991B1B',
+                          color: 'var(--tone-danger-fg)',
                         }}
                       >
                         <strong>Review Feedback:</strong> {r.rejectionReason}
@@ -537,15 +538,15 @@ export const StudentProgressView: React.FC = () => {
                           display: 'inline-flex',
                           alignItems: 'center',
                           gap: '0.3rem',
-                          color: '#0284C7',
-                          borderColor: '#BAE6FD',
-                          backgroundColor: '#F0F9FF',
+                          color: 'var(--tone-info-fg)',
+                          borderColor: 'var(--tone-info-border)',
+                          backgroundColor: 'var(--surface-tint)',
                         }}
                       >
                         <Eye size={13} /> View Certificate
                       </a>
                     ) : (
-                      <span style={{ fontSize: '0.74rem', color: '#94A3B8', fontStyle: 'italic' }}>
+                      <span style={{ fontSize: '0.74rem', color: 'var(--text-tertiary)', fontStyle: 'italic' }}>
                         No file uploaded
                       </span>
                     )}
@@ -606,9 +607,9 @@ export const StudentProgressView: React.FC = () => {
                           fontSize: '0.78rem',
                           padding: '0.3rem 0.6rem',
                           borderRadius: '6px',
-                          backgroundColor: '#FEE2E2',
-                          color: '#DC2626',
-                          borderColor: '#FECACA',
+                          backgroundColor: 'var(--tone-danger-bg)',
+                          color: 'var(--tone-danger-fg)',
+                          borderColor: 'var(--tone-danger-border)',
                         }}
                         title="Delete Achievement"
                       >
@@ -658,14 +659,14 @@ export const StudentProgressView: React.FC = () => {
           }
         >
           <form id="student-progress-form" onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
-            <p style={{ fontSize: '0.8rem', color: '#64748B', margin: 0 }}>
+            <p style={{ fontSize: '0.8rem', color: 'var(--text-tertiary)', margin: 0 }}>
               Enter your verified activity details below. This will immediately be available to your mentor and reflected in official reports.
             </p>
 
             {/* Category * */}
             <div className="form-group" style={{ margin: 0 }}>
               <label className="form-label" style={{ fontWeight: 700, fontSize: '0.85rem' }}>
-                Category <span style={{ color: '#DC2626' }}>*</span>
+                Category <span style={{ color: 'var(--tone-danger-fg)' }}>*</span>
               </label>
               <select
                 className="form-control"
@@ -681,7 +682,7 @@ export const StudentProgressView: React.FC = () => {
                 ))}
               </select>
               {errors.category && (
-                <div style={{ color: '#DC2626', fontSize: '0.76rem', marginTop: '3px' }}>
+                <div style={{ color: 'var(--tone-danger-fg)', fontSize: '0.76rem', marginTop: '3px' }}>
                   {errors.category}
                 </div>
               )}
@@ -690,7 +691,7 @@ export const StudentProgressView: React.FC = () => {
             {/* Activity / Certificate Name * */}
             <div className="form-group" style={{ margin: 0 }}>
               <label className="form-label" style={{ fontWeight: 700, fontSize: '0.85rem' }}>
-                Activity / Certificate Name <span style={{ color: '#DC2626' }}>*</span>
+                Activity / Certificate Name <span style={{ color: 'var(--tone-danger-fg)' }}>*</span>
               </label>
               <input
                 type="text"
@@ -702,7 +703,7 @@ export const StudentProgressView: React.FC = () => {
                 style={{ fontSize: '0.88rem', minHeight: '42px' }}
               />
               {errors.activityName && (
-                <div style={{ color: '#DC2626', fontSize: '0.76rem', marginTop: '3px' }}>
+                <div style={{ color: 'var(--tone-danger-fg)', fontSize: '0.76rem', marginTop: '3px' }}>
                   {errors.activityName}
                 </div>
               )}
@@ -795,19 +796,19 @@ export const StudentProgressView: React.FC = () => {
               </label>
               <div
                 style={{
-                  border: '2px dashed #CBD5E1',
+                  border: '2px dashed var(--border-color-hover)',
                   borderRadius: '8px',
                   padding: '1.25rem',
                   textAlign: 'center',
-                  backgroundColor: '#F8FAFC',
+                  backgroundColor: 'var(--surface-subtle)',
                 }}
               >
                 <Upload size={24} color="#64748B" style={{ margin: '0 auto 0.5rem' }} />
-                <div style={{ fontSize: '0.85rem', color: '#1E293B', fontWeight: 600 }}>
+                <div style={{ fontSize: '0.85rem', color: 'var(--text-primary)', fontWeight: 600 }}>
                   {selectedFile ? selectedFile.name : editingRecord?.fileName || 'Select certificate file from your device'}
                 </div>
                 {selectedFile && (
-                  <div style={{ fontSize: '0.74rem', color: '#64748B', marginTop: '2px' }}>
+                  <div style={{ fontSize: '0.74rem', color: 'var(--text-tertiary)', marginTop: '2px' }}>
                     {(selectedFile.size / (1024 * 1024)).toFixed(2)} MB
                   </div>
                 )}

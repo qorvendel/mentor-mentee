@@ -1,6 +1,9 @@
+import assert from 'node:assert';
 
 async function testApi() {
-  const BASE_URL = 'http://localhost:5050/api';
+  // Default matches local development. Override it to run this destructive
+  // integration test against an isolated temporary store instead of live data.
+  const BASE_URL = process.env.ARREAR_API_BASE_URL || 'http://localhost:5050/api';
   console.log('Testing Arrear API against', BASE_URL);
 
   // 1. Login as Admin
@@ -69,7 +72,7 @@ async function testApi() {
     }),
   });
   const updateAcademicsData: any = await updateAcademicsRes.json();
-  console.assert(updateAcademicsData.success, 'Failed to update semester 4');
+  assert(updateAcademicsData.success, 'Failed to update semester 4');
   console.log('✓ Recorded Semester 04 Arrear: 1, Subject: CS8301');
 
   // Verify before clearance
@@ -77,9 +80,9 @@ async function testApi() {
   const beforeData: any = await beforeRes.json();
   const beforeStudent = beforeData.data;
 
-  console.assert(beforeStudent.active_arrears_count === 1, `Expected active 1, got ${beforeStudent.active_arrears_count}`);
-  console.assert(beforeStudent.historical_arrears_count === 1, `Expected historical 1, got ${beforeStudent.historical_arrears_count}`);
-  console.assert(beforeStudent.total_arrears === 1, `Expected total 1, got ${beforeStudent.total_arrears}`);
+  assert(beforeStudent.active_arrears_count === 1, `Expected active 1, got ${beforeStudent.active_arrears_count}`);
+  assert(beforeStudent.historical_arrears_count === 1, `Expected historical 1, got ${beforeStudent.historical_arrears_count}`);
+  assert(beforeStudent.total_arrears === 1, `Expected total 1, got ${beforeStudent.total_arrears}`);
   console.log('✓ Verified before clearance: Active Arrears = 1, Status:', beforeStudent.arrear_status_label);
 
   // 4. Student clears CS8301 in Semester 05!
@@ -95,7 +98,7 @@ async function testApi() {
     }),
   });
   const clearData: any = await clearRes.json();
-  console.assert(clearData.success, 'Clear arrear request failed');
+  assert(clearData.success, 'Clear arrear request failed');
   console.log('✓ Arrear clearance response:', clearData.message);
 
   // 5. Fetch profile after clearance and verify strict compliance
@@ -110,22 +113,25 @@ async function testApi() {
   console.log('Status Label:', afterStudent.arrear_status_label);
 
   // Verification:
-  console.assert(afterStudent.active_arrears_count === 0, `Active arrears must be 0, got ${afterStudent.active_arrears_count}`);
-  console.assert(afterStudent.total_arrears === 0, `Total arrears must be 0, got ${afterStudent.total_arrears}`);
-  console.assert(afterStudent.historical_arrears_count === 1, `Historical arrears must be 1, got ${afterStudent.historical_arrears_count}`);
-  console.assert(afterStudent.arrear_status_label === '🟢 No Active Arrears', `Label must be 🟢 No Active Arrears, got ${afterStudent.arrear_status_label}`);
+  assert(afterStudent.active_arrears_count === 0, `Active arrears must be 0, got ${afterStudent.active_arrears_count}`);
+  assert(afterStudent.total_arrears === 0, `Total arrears must be 0, got ${afterStudent.total_arrears}`);
+  assert(afterStudent.historical_arrears_count === 1, `Historical arrears must be 1, got ${afterStudent.historical_arrears_count}`);
+  assert(afterStudent.arrear_status_label === 'Clear', `Label must be Clear, got ${afterStudent.arrear_status_label}`);
 
   const sem4 = afterStudent.semesters.find((s: any) => s.semester_number === 4);
-  console.assert(sem4 !== undefined, 'Sem 4 not found');
-  console.assert(sem4.arrears_count === 1, `Sem 4 arrears_count must NOT change, must be 1, got ${sem4.arrears_count}`);
-  console.assert(sem4.arrears_subjects === 'CS8301', `Sem 4 arrears_subjects must remain CS8301, got ${sem4.arrears_subjects}`);
-  console.assert(sem4.cleared_in_later_semesters.length === 1, 'Sem 4 must indicate cleared in later semester');
-  console.assert(sem4.cleared_in_later_semesters[0].clearedInSemester === 5, 'Cleared in Sem 5');
+  assert(sem4 !== undefined, 'Sem 4 not found');
+  // Semester 4 now has 0 ACTIVE arrears (it was cleared later), while the
+  // historical count and clearance trail preserve what was originally incurred.
+  assert(sem4.arrears_count === 0, `Sem 4 active arrears must be 0 after clearance, got ${sem4.arrears_count}`);
+  assert(sem4.historical_arrears_count === 1, `Sem 4 historical arrears must remain 1, got ${sem4.historical_arrears_count}`);
+  assert(sem4.arrears_subjects === '—', `Sem 4 active subjects must be "—", got ${sem4.arrears_subjects}`);
+  assert(sem4.cleared_in_later_semesters.length === 1, 'Sem 4 must indicate cleared in later semester');
+  assert(sem4.cleared_in_later_semesters[0].clearedInSemester === 5, 'Cleared in Sem 5');
 
   const sem5 = afterStudent.semesters.find((s: any) => s.semester_number === 5);
-  console.assert(sem5 !== undefined, 'Sem 5 not found');
-  console.assert(sem5.arrears_count === 0, `Sem 5 arrears_count must be 0, got ${sem5.arrears_count}`);
-  console.assert(sem5.remarks.includes('CS8301 Cleared'), `Sem 5 remarks must include CS8301 Cleared, got ${sem5.remarks}`);
+  assert(sem5 !== undefined, 'Sem 5 not found');
+  assert(sem5.arrears_count === 0, `Sem 5 arrears_count must be 0, got ${sem5.arrears_count}`);
+  assert(sem5.remarks.includes('CS8301 Cleared'), `Sem 5 remarks must include CS8301 Cleared, got ${sem5.remarks}`);
 
   console.log('✓ Sem 4 preserved: Arrears =', sem4.arrears_count, ', Subject =', sem4.arrears_subjects);
   console.log('✓ Sem 5 recorded: Arrears =', sem5.arrears_count, ', Remarks =', sem5.remarks);
@@ -133,9 +139,9 @@ async function testApi() {
 
   // 6. Test PDF generation endpoint
   const pdfRes = await fetch(`${BASE_URL}/pdf/student/${studentId}`, { headers: { Authorization: `Bearer ${token}` } });
-  console.assert(pdfRes.status === 200, `PDF generation failed with status ${pdfRes.status}`);
+  assert(pdfRes.status === 200, `PDF generation failed with status ${pdfRes.status}`);
   const pdfBuffer = await pdfRes.arrayBuffer();
-  console.assert(pdfBuffer.byteLength > 1000, `PDF buffer too small: ${pdfBuffer.byteLength} bytes`);
+  assert(pdfBuffer.byteLength > 1000, `PDF buffer too small: ${pdfBuffer.byteLength} bytes`);
   console.log(`✓ PDF successfully generated (${pdfBuffer.byteLength} bytes) containing accurate historical & cleared records!`);
 
   console.log('\n======================================================');

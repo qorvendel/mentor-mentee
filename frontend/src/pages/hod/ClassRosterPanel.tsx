@@ -1,13 +1,16 @@
 import React, { useMemo, useState } from 'react';
 import { Search, Users } from 'lucide-react';
 import { EmptyState } from '../../components/common/EmptyState';
+import { studyYearLabel } from '../../utils/academicYear';
 
 export interface ClassRosterStudent {
   id: string;
   registerNumber: string;
   fullName: string;
   batch: string;
-  year: number;
+  year: number | null;
+  /** Set by the server for the "Not recorded" bucket (year could not be resolved). */
+  yearUnknown?: boolean;
   section: string;
 }
 
@@ -89,8 +92,14 @@ export const ClassRosterPanel: React.FC<ClassRosterPanelProps> = ({ students, lo
                   <td>
                     <strong>{student.fullName}</strong>
                   </td>
-                  <td>{student.batch}</td>
-                  <td style={{ textAlign: 'center' }}>{student.year}</td>
+                  <td>{student.batch || 'Not recorded'}</td>
+                  <td style={{ textAlign: 'center' }}>
+                    {student.yearUnknown || student.year == null ? (
+                      <span style={{ color: 'var(--color-slate-500)' }}>Not recorded</span>
+                    ) : (
+                      studyYearLabel(student.year)
+                    )}
+                  </td>
                   <td style={{ textAlign: 'center' }}>{student.section}</td>
                 </tr>
               ))}

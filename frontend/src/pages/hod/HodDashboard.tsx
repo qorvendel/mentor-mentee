@@ -174,7 +174,7 @@ const CoverageBar: React.FC<{ percent: number }> = ({ percent }) => (
         }}
       />
     </div>
-    <span style={{ fontSize: '0.75rem', fontWeight: 700, color: 'var(--color-navy-800)', minWidth: '34px' }}>
+    <span style={{ fontSize: '0.75rem', fontWeight: 700, color: 'var(--heading)', minWidth: '34px' }}>
       {percent}%
     </span>
   </div>
@@ -629,6 +629,15 @@ export const HodDashboard: React.FC<HodDashboardProps> = ({ currentTab, onSelect
   const summary = dashboard?.summary;
   const pie = dashboard?.pie;
   const weekly = dashboard?.weeklyProgress || [];
+  const mentorShare =
+    dashboard?.mentorPercentage ?? dashboard?.summary?.mentorPercentage ?? 0;
+  const assignedMentors =
+    dashboard?.assignedMentors ?? dashboard?.summary?.assignedMentors ?? summary?.totalMentors ?? 0;
+  const collegeAssignedMentors =
+    dashboard?.collegeAssignedMentors ?? dashboard?.summary?.collegeAssignedMentors ?? 0;
+  const mentorRatio =
+    dashboard?.studentMentorRatio ?? dashboard?.summary?.studentMentorRatio ?? null;
+  const mentorShareLabel = `${Number.isInteger(mentorShare) ? mentorShare : mentorShare.toFixed(1)}%`;
 
   const filteredStudents = students.filter(
     (s) =>
@@ -754,6 +763,21 @@ export const HodDashboard: React.FC<HodDashboardProps> = ({ currentTab, onSelect
                 ? 'No students'
                 : `${summary?.overallMentoringCoverage ?? 0}%`
             )}
+          </div>
+
+          <div className="hod-mentor-share">
+            <span>
+              Mentor share of college:{' '}
+              <strong title={`${assignedMentors} assigned mentor${assignedMentors === 1 ? '' : 's'}`}>
+                {mentorShareLabel}
+              </strong>
+              {collegeAssignedMentors > 0
+                ? ` (${assignedMentors} of ${collegeAssignedMentors} college assigned mentors)`
+                : null}
+            </span>
+            <span>
+              Mentor–student ratio: <strong>{mentorRatio || 'N/A'}</strong>
+            </span>
           </div>
 
           {(summary?.totalStudents ?? 0) === 0 && (
@@ -1442,7 +1466,7 @@ export const HodDashboard: React.FC<HodDashboardProps> = ({ currentTab, onSelect
                 <div className="section-heading" style={{ marginTop: '1.5rem' }}>
                   Students still pending in this period ({report.pendingStudents.length})
                 </div>
-                <div className="table-responsive">
+                <div className="table-responsive report-pending-table">
                   <table className="table">
                     <thead>
                       <tr>
@@ -1455,17 +1479,17 @@ export const HodDashboard: React.FC<HodDashboardProps> = ({ currentTab, onSelect
                     <tbody>
                       {report.pendingStudents.length === 0 ? (
                         <tr>
-                          <td colSpan={4} style={{ textAlign: 'center', padding: '1.5rem', color: '#047857' }}>
+                          <td colSpan={4} style={{ textAlign: 'center', padding: '1.5rem', color: 'var(--tone-success-fg)' }}>
                             Every student in your department was mentored in the last 30 days.
                           </td>
                         </tr>
                       ) : (
                         report.pendingStudents.map((p) => (
                           <tr key={p.id}>
-                            <td style={{ fontWeight: 700 }}>{p.registerNumber}</td>
-                            <td>{p.fullName}</td>
+                            <td style={{ fontWeight: 700, whiteSpace: 'nowrap' }}>{p.registerNumber}</td>
+                            <td style={{ minWidth: 160 }}>{p.fullName}</td>
                             <td>{p.batch || '—'}</td>
-                            <td>{p.mentorName || <span className="badge badge-warning">Unassigned</span>}</td>
+                            <td style={{ minWidth: 160 }}>{p.mentorName || <span className="badge badge-warning">Unassigned</span>}</td>
                           </tr>
                         ))
                       )}
@@ -1495,7 +1519,7 @@ export const HodDashboard: React.FC<HodDashboardProps> = ({ currentTab, onSelect
               </h3>
               <span className="badge badge-secondary">{mentorRows.length} mentor(s) with mentees</span>
             </div>
-            <div className="table-responsive">
+            <div className="table-responsive report-pending-table">
               <table className="table">
                 <thead>
                   <tr>
@@ -1603,7 +1627,7 @@ export const HodDashboard: React.FC<HodDashboardProps> = ({ currentTab, onSelect
                   </thead>
                   <tbody>
                     {deptNotes!.notifications.map((n) => (
-                      <tr key={n.id} style={{ background: n.is_read ? undefined : 'var(--color-warning-100)' }}>
+                      <tr key={n.id} style={{ background: n.is_read ? undefined : 'var(--tone-warning-bg)' }}>
                         <td style={{ fontWeight: 700 }}>{n.title}</td>
                         <td>{n.faculty_name || '—'}</td>
                         <td>{n.department_name || deptNotes?.department?.name || '—'}</td>

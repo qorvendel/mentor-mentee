@@ -68,6 +68,11 @@ export const EVIDENCE_PLACE_STATUS = {
   ERROR: 'ERROR',
   UNAVAILABLE: 'UNAVAILABLE',
   DISABLED: 'DISABLED',
+  /**
+   * The mentor typed/edited the place name themselves. This is never overwritten
+   * by a later provider lookup, so a manually corrected name always wins.
+   */
+  MANUAL: 'MANUAL',
 } as const;
 
 export type EvidencePlaceStatus = (typeof EVIDENCE_PLACE_STATUS)[keyof typeof EVIDENCE_PLACE_STATUS];

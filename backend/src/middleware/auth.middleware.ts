@@ -3,6 +3,7 @@ import jwt from 'jsonwebtoken';
 import crypto from 'crypto';
 import { sendError } from '../utils/response.js';
 import { Role } from '../config/constants.js';
+import { isProduction } from '../config/security.js';
 
 /**
  * Resolve the shared JWT signing secret.
@@ -20,7 +21,7 @@ import { Role } from '../config/constants.js';
 function resolveJwtSecret(): string {
   const configured = (process.env.JWT_SECRET || '').trim();
   if (configured) return configured;
-  if (process.env.NODE_ENV === 'production') {
+  if (isProduction()) {
     throw new Error(
       'JWT_SECRET is required in production. Set it to a strong random value before starting the server.'
     );
@@ -47,11 +48,17 @@ export interface AuthUser {
    * choose a new password. Absent/false means the account is fully usable.
    */
   mustChangePassword?: boolean;
+  /**
+   * Token version for revocation. If present, must match the user's current tokenVersion.
+   */
+  tokenVersion?: number;
 }
 
 export interface AuthRequest extends Request {
   user?: AuthUser;
 }
+
+import { User } from '../models/index.js';
 
 export function authenticate(req: AuthRequest, res: Response, next: NextFunction) {
   const authHeader = req.headers.authorization;
@@ -62,8 +69,28 @@ export function authenticate(req: AuthRequest, res: Response, next: NextFunction
   const token = authHeader.split(' ')[1];
   try {
     const decoded = jwt.verify(token, JWT_SECRET) as AuthUser;
-    req.user = decoded;
-    next();
+    // Enforce server-side revocation/versioning against current user state
+    void (async () => {
+      try {
+        const user: any = await User.findById(decoded.id);
+        if (!user) {
+          return sendError(res, 'Session expired or invalid authentication token.', 401);
+        }
+        if (!user.isActive) {
+          return sendError(res, 'Your institutional account has been deactivated. Please contact administrator.', 403);
+        }
+        const currentVersion = typeof user.tokenVersion === 'number' ? user.tokenVersion : 0;
+        const tokenVersion = typeof decoded.tokenVersion === 'number' ? decoded.tokenVersion : 0;
+        if (tokenVersion !== currentVersion) {
+          return sendError(res, 'Session expired or invalid authentication token.', 401);
+        }
+        req.user = decoded;
+        return next();
+      } catch (err: any) {
+        return sendError(res, 'Session expired or invalid authentication token.', 401);
+      }
+    })();
+    return;
   } catch (err: any) {
     return sendError(res, 'Session expired or invalid authentication token.', 401);
   }
@@ -78,7 +105,24 @@ export function optionalAuthenticate(req: AuthRequest, _res: Response, next: Nex
   const token = authHeader.split(' ')[1];
   try {
     const decoded = jwt.verify(token, JWT_SECRET) as AuthUser;
-    req.user = decoded;
+    void (async () => {
+      try {
+        const user: any = await User.findById(decoded.id);
+        if (!user || !user.isActive) {
+          return next();
+        }
+        const currentVersion = typeof user.tokenVersion === 'number' ? user.tokenVersion : 0;
+        const tokenVersion = typeof decoded.tokenVersion === 'number' ? decoded.tokenVersion : 0;
+        if (tokenVersion !== currentVersion) {
+          return next();
+        }
+        req.user = decoded;
+        return next();
+      } catch (err: any) {
+        return next();
+      }
+    })();
+    return;
   } catch {
     // Proceed without user attached if token is invalid or expired
   }

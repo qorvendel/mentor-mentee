@@ -262,10 +262,10 @@ Important: answers are for your reference only and are never written to a studen
         <div
           style={{
             padding: 'var(--space-3) var(--space-6)',
-            backgroundColor: 'var(--gold-50)',
-            borderBottom: '1px solid var(--gold-100)',
+            backgroundColor: 'var(--tone-warning-bg)',
+            borderBottom: '1px solid var(--tone-warning-border)',
             fontSize: 'var(--text-sm)',
-            color: '#92400E',
+            color: 'var(--tone-warning-fg)',
             display: 'flex',
             alignItems: 'flex-start',
             gap: 'var(--space-2)',
@@ -282,7 +282,7 @@ Important: answers are for your reference only and are never written to a studen
         <div
           style={{
             padding: 'var(--space-3) var(--space-6)',
-            backgroundColor: '#ffffff',
+            backgroundColor: 'var(--surface)',
             borderBottom: '1px solid var(--slate-200)',
             overflowX: 'auto',
             display: 'flex',
@@ -300,7 +300,7 @@ Important: answers are for your reference only and are never written to a studen
               className="btn btn-sm"
               style={{
                 whiteSpace: 'nowrap',
-                backgroundColor: '#ffffff',
+                backgroundColor: 'var(--surface)',
                 border: '1px solid var(--slate-300)',
                 borderRadius: '9999px',
                 padding: '0.35rem 0.85rem',
@@ -425,7 +425,7 @@ Important: answers are for your reference only and are never written to a studen
           }}
           style={{
             padding: 'var(--space-4) var(--space-6)',
-            backgroundColor: '#ffffff',
+            backgroundColor: 'var(--surface)',
             borderTop: '1px solid var(--slate-200)',
             display: 'flex',
             gap: 'var(--space-3)',

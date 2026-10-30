@@ -22,6 +22,16 @@ import { Download, FileSpreadsheet, FileText, Info, RefreshCw, ShieldCheck } fro
  * performs no calculation, invents no row and, on an empty scope, still produces
  * a valid file with its headers (the server returns an honest empty workbook,
  * never a fabricated placeholder row).
+ *
+ * LAYOUT
+ * ------
+ * The surface owns a dedicated `ec-*` namespace (see `index.css`) instead of
+ * borrowing the shared `ew-*` panel classes, because the Early Warning,
+ * Follow-up and Growth surfaces share those and need them left alone. Each card
+ * is a flex column — header, description, metadata, column list, actions — with
+ * the action row anchored to the bottom, so the Excel / CSV buttons line up
+ * across a row of cards. The grid is a responsive CSS grid, so four columns
+ * appear only when the cards genuinely have room for their text.
  */
 
 interface ExportCentreProps {
@@ -32,10 +42,41 @@ interface ExportCentreProps {
   onExport?: (reportId: string, format: string, filename: string) => void;
 }
 
+/** The exact format name, used for the tooltip and the accessible name. */
 const FORMAT_LABEL: Record<string, string> = {
   xlsx: 'Excel (.xlsx)',
   csv: 'CSV (.csv)',
 };
+
+/**
+ * The compact label shown on the button itself. The full format name stays in
+ * the tooltip / accessible name, so nothing is lost — the button only has to fit
+ * inside a card that may be a quarter of a laptop screen wide.
+ */
+const FORMAT_SHORT: Record<string, string> = {
+  xlsx: 'Excel',
+  csv: 'CSV',
+};
+
+const FORMAT_ICON: Record<string, React.ReactNode> = {
+  xlsx: <FileSpreadsheet size={14} />,
+  csv: <FileText size={14} />,
+};
+
+/**
+ * `Step 12 — Placement Readiness` -> step `Step 12`, name `Placement Readiness`.
+ * The report's own `source` string is kept verbatim in the tooltip, so the
+ * server field and its meaning are preserved exactly.
+ */
+function splitSource(source: string): { step: string | null; name: string } {
+  const raw = (source || '').trim();
+  const cut = raw.search(/\s+[—–-]\s+/);
+  if (cut === -1) return { step: null, name: raw };
+  return {
+    step: raw.slice(0, cut).trim(),
+    name: raw.slice(cut).replace(/^[\s—–-]+/, '').trim(),
+  };
+}
 
 export const ExportCentre: React.FC<ExportCentreProps> = ({
   eyebrow = 'Reports',
@@ -87,122 +128,125 @@ export const ExportCentre: React.FC<ExportCentreProps> = ({
   );
 
   return (
-    <div className="ew-card" style={{ marginBottom: '1.25rem' }}>
-      <div className="ew-card-head">
-        <div>
-          <div className="ew-eyebrow">{eyebrow}</div>
-          <h3 className="ew-card-title">
-            <Download size={18} /> {title}
+    <section className="ec-root" aria-label={title}>
+      <header className="ec-head">
+        <div className="ec-head-main">
+          <div className="ec-eyebrow">{eyebrow}</div>
+          <h3 className="ec-title">
+            <Download size={18} aria-hidden="true" />
+            {title}
           </h3>
-          <p className="ew-panel-more" style={{ marginTop: '0.25rem' }}>
-            {subtitle}
-          </p>
+          <p className="ec-subtitle">{subtitle}</p>
         </div>
-        <button
-          type="button"
-          className="btn btn-secondary"
-          onClick={() => void load()}
-          disabled={loading}
-        >
-          <RefreshCw size={16} /> {loading ? 'Loading…' : 'Refresh'}
-        </button>
-      </div>
-
-      {loading && !data && (
-        <div className="ew-panel-more" style={{ padding: '1rem 0' }}>
-          Loading the report catalogue…
-        </div>
-      )}
-
-      {error && !loading && (
-        <div className="ew-panel-more" style={{ padding: '1rem 0', color: '#b91c1c' }}>
-          {error}{' '}
-          <button type="button" className="btn btn-secondary btn-sm" onClick={() => void load()}>
-            Try again
+        <div className="ec-head-actions">
+          <button
+            type="button"
+            className="btn btn-secondary"
+            onClick={() => void load()}
+            disabled={loading}
+          >
+            <RefreshCw size={16} aria-hidden="true" /> {loading ? 'Loading…' : 'Refresh'}
           </button>
         </div>
-      )}
+      </header>
 
-      {data && (
-        <>
-          <div className="ew-scope" style={{ marginBottom: '0.85rem' }}>
-            <ShieldCheck size={16} />
-            <div>
-              <strong>{data.scope.label}</strong>
-              <div>{data.scope.description}</div>
+      <div className="ec-body">
+        {loading && !data && <p className="ec-status">Loading the report catalogue…</p>}
+
+        {error && !loading && (
+          <div className="ec-status ec-status-error" role="alert">
+            <span>{error}</span>
+            <button type="button" className="btn btn-secondary btn-sm" onClick={() => void load()}>
+              Try again
+            </button>
+          </div>
+        )}
+
+        {data && (
+          <>
+            <div className="ec-scope">
+              <ShieldCheck size={16} aria-hidden="true" />
+              <div>
+                <strong className="ec-scope-label">{data.scope.label}</strong>
+                <div className="ec-scope-text">{data.scope.description}</div>
+              </div>
             </div>
-          </div>
 
-          {data.items.length === 0 ? (
-            <EmptyState
-              icon={<FileText size={22} />}
-              title="No exports are available for your role"
-              description="Exports follow the same role scope as the dashboards. There is nothing you are authorised to download here."
-              compact
-            />
-          ) : (
-            <div
-              style={{
-                display: 'grid',
-                gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))',
-                gap: '0.85rem',
-              }}
-            >
-              {data.items.map((item) => (
-                <div
-                  key={item.id}
-                  className="ew-panel"
-                  style={{ display: 'flex', flexDirection: 'column', gap: '0.55rem' }}
-                >
-                  <div style={{ display: 'flex', alignItems: 'flex-start', gap: '0.5rem' }}>
-                    <FileSpreadsheet size={18} style={{ flexShrink: 0, marginTop: 2 }} />
-                    <div style={{ minWidth: 0 }}>
-                      <div style={{ fontWeight: 700 }}>{item.title}</div>
-                      <div className="ew-panel-more">{item.description}</div>
-                    </div>
-                  </div>
+            {data.items.length === 0 ? (
+              <EmptyState
+                icon={<FileText size={22} />}
+                title="No exports are available for your role"
+                description="Exports follow the same role scope as the dashboards. There is nothing you are authorised to download here."
+                compact
+              />
+            ) : (
+              <div className="ec-grid">
+                {data.items.map((item) => {
+                  const { step, name } = splitSource(item.source);
+                  return (
+                    <article className="ec-card" key={item.id}>
+                      <div className="ec-card-head">
+                        <span className="ec-card-icon" aria-hidden="true">
+                          <FileSpreadsheet size={17} />
+                        </span>
+                        <h4 className="ec-card-title">{item.title}</h4>
+                      </div>
 
-                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.35rem' }}>
-                    <span className="ew-chip">{item.source}</span>
-                    <span className="ew-chip">{item.rowUnit} per row</span>
-                  </div>
+                      <p className="ec-card-desc">{item.description}</p>
 
-                  {item.columns.length > 0 && (
-                    <div className="ew-panel-more" style={{ fontSize: '0.78rem' }}>
-                      Columns: {item.columns.join(' · ')}
-                    </div>
-                  )}
+                      <div className="ec-meta" title={item.source}>
+                        {step && <span className="ec-chip-step">{step}</span>}
+                        {name && <span className="ec-chip-name">{name}</span>}
+                      </div>
 
-                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem', marginTop: 'auto' }}>
-                    {item.formats.map((format) => (
-                      <button
-                        key={format}
-                        type="button"
-                        className={format === 'xlsx' ? 'btn btn-primary btn-sm' : 'btn btn-secondary btn-sm'}
-                        disabled={busy === `${item.id}:${format}`}
-                        onClick={() => void handleDownload(item, format)}
-                      >
-                        <Download size={14} />{' '}
-                        {busy === `${item.id}:${format}` ? 'Preparing…' : FORMAT_LABEL[format] || format}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              ))}
+                      <p className="ec-rowunit">One {item.rowUnit} per row</p>
+
+                      {item.columns.length > 0 && (
+                        <div className="ec-cols">
+                          <span className="ec-cols-label">Columns ({item.columns.length})</span>
+                          <span className="ec-cols-list">{item.columns.join(' · ')}</span>
+                        </div>
+                      )}
+
+                      <div className="ec-actions">
+                        {item.formats.map((format) => {
+                          const fullLabel = FORMAT_LABEL[format] || format;
+                          return (
+                            <button
+                              key={format}
+                              type="button"
+                              className={`btn btn-sm ${format === 'xlsx' ? 'btn-primary' : 'btn-secondary'}`}
+                              title={fullLabel}
+                              aria-label={`${item.title} — ${fullLabel}`}
+                              disabled={busy === `${item.id}:${format}`}
+                              onClick={() => void handleDownload(item, format)}
+                            >
+                              {FORMAT_ICON[format] || <Download size={14} />}
+                              {busy === `${item.id}:${format}` ? 'Working…' : FORMAT_SHORT[format] || format}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </article>
+                  );
+                })}
+              </div>
+            )}
+
+            <div className="ec-policy">
+              <p className="ec-policy-line">
+                <Info size={14} aria-hidden="true" />
+                <span>{data.policy.narrative}</span>
+              </p>
+              <p className="ec-policy-line">
+                <Info size={14} aria-hidden="true" />
+                <span>{data.policy.emptyData}</span>
+              </p>
             </div>
-          )}
-
-          <div className="ew-panel-more" style={{ marginTop: '0.85rem', display: 'flex', gap: '0.4rem' }}>
-            <Info size={14} style={{ flexShrink: 0, marginTop: 2 }} />
-            <span>{data.policy.narrative}</span>
-          </div>
-          <div className="ew-panel-more" style={{ marginTop: '0.3rem', display: 'flex', gap: '0.4rem' }}>
-            <Info size={14} style={{ flexShrink: 0, marginTop: 2 }} />
-            <span>{data.policy.emptyData}</span>
-          </div>
-        </>
-      )}
-    </div>
+          </>
+        )}
+      </div>
+    </section>
   );
 };
 

@@ -359,6 +359,74 @@ async function main() {
     return `students ${sum('students')}, faculty ${sum('faculty')}, mentors ${sum('mentors')}, pending ${sum('pendingStudents')}, sessions ${sum('totalMentoringSessions')} — all match the college totals`;
   });
 
+  // ── 4b. Mentor share and mentor-student ratio ─────────────────────────────
+  await check('Mentor share uses the college-wide distinct assigned mentors', async () => {
+    const r = await http('GET', '/api/admin/overview/departments', { token: adminToken });
+    assert(r.status === 200, `GET /api/admin/overview/departments -> ${r.status}`);
+    const list = r.body.data.departments as any[];
+    const cseRow = list.find((d) => d.departmentCode === 'CSE')!;
+    const eceRow = list.find((d) => d.departmentCode === 'ECE')!;
+    const zeroRow = list.find((d) => d.departmentCode === 'ZZZ')!;
+
+    // Seed: CSE 2 distinct mentors, ECE 1, college total 3.
+    assert(r.body.data.totalAssignedMentors === 3, `college assigned mentors ${r.body.data.totalAssignedMentors}, expected 3`);
+    assert(cseRow.assignedMentors === 2, `CSE assigned mentors ${cseRow.assignedMentors}, expected 2`);
+    assert(cseRow.mentorPercentage === 66.7, `CSE mentor share ${cseRow.mentorPercentage}, expected 66.7`);
+    assert(eceRow.assignedMentors === 1, `ECE assigned mentors ${eceRow.assignedMentors}, expected 1`);
+    assert(eceRow.mentorPercentage === 33.3, `ECE mentor share ${eceRow.mentorPercentage}, expected 33.3`);
+    assert(zeroRow.assignedMentors === 0 && zeroRow.mentorPercentage === 0, 'the empty department did not report 0 assigned mentors / 0%');
+
+    // Students per assigned mentor: 3/2 and 2/1; no mentors is N/A (null).
+    assert(cseRow.studentMentorRatio === '1.5:1', `CSE ratio ${cseRow.studentMentorRatio}, expected 1.5:1`);
+    assert(eceRow.studentMentorRatio === '2:1', `ECE ratio ${eceRow.studentMentorRatio}, expected 2:1`);
+    assert(zeroRow.studentMentorRatio === null, `empty department ratio ${zeroRow.studentMentorRatio}, expected null`);
+    return `CSE 2/3 = 66.7% (1.5:1), ECE 1/3 = 33.3% (2:1), empty 0% / N/A`;
+  });
+
+  await check('Duplicate assignment rows do not inflate mentor counts or shares', async () => {
+    const before = await http('GET', '/api/admin/overview/departments', { token: adminToken });
+    const beforeCse = (before.body.data.departments as any[]).find((d) => d.departmentCode === 'CSE')!;
+
+    // A second ACTIVE row for the same student/mentor pair. Distinct counting
+    // must ignore it: the mentor is already counted, and the student already
+    // has a mentor.
+    const duplicate: any = await MentorAssignment.create({
+      student: cseS1.student._id,
+      mentor: cseMentorA.faculty._id,
+      department: cse._id,
+      assignedFrom: dayOffset(-30),
+      status: 'ACTIVE',
+      assignedBy: hodCse.user._id,
+      changeReason: 'Duplicate de-dupe verification',
+    } as any);
+
+    try {
+      const after = await http('GET', '/api/admin/overview/departments', { token: adminToken });
+      const afterCse = (after.body.data.departments as any[]).find((d) => d.departmentCode === 'CSE')!;
+      assert(afterCse.assignedMentors === beforeCse.assignedMentors, 'a duplicate assignment inflated the mentor count');
+      assert(afterCse.mentorPercentage === beforeCse.mentorPercentage, 'a duplicate assignment inflated the mentor share');
+      assert(afterCse.studentMentorRatio === beforeCse.studentMentorRatio, 'a duplicate assignment changed the ratio');
+      assert(
+        after.body.data.totalAssignedMentors === before.body.data.totalAssignedMentors,
+        'a duplicate assignment inflated the college mentor total'
+      );
+    } finally {
+      await MentorAssignment.deleteOne({ _id: duplicate._id });
+    }
+    return 'duplicate ACTIVE row left CSE and college mentor counts, share and ratio unchanged';
+  });
+
+  await check('Comparison exposes the same mentor share and ratio', async () => {
+    const r = await http('GET', '/api/admin/overview/department-comparison', { token: adminToken });
+    assert(r.status === 200, `GET comparison -> ${r.status}`);
+    const cseRow = (r.body.data.departments as any[]).find((d) => d.departmentCode === 'CSE')!;
+    assert(cseRow.faculty === 2, `CSE comparison faculty ${cseRow.faculty}, expected 2`);
+    assert(cseRow.mentorPercentage === 66.7, `CSE comparison share ${cseRow.mentorPercentage}, expected 66.7`);
+    assert(cseRow.studentMentorRatio === '1.5:1', `CSE comparison ratio ${cseRow.studentMentorRatio}`);
+    assert(r.body.data.totalAssignedMentors === 3, 'comparison did not expose the college mentor denominator');
+    return `comparison: CSE 2 faculty, 66.7% share, 1.5:1 ratio`;
+  });
+
   // ── 5. College figure agrees with the department-scoped HOD figure ────────
   await check('The college figure agrees with each department own HOD view', async () => {
     const [cseAdmin, eceAdmin, cseHod, eceHod] = await Promise.all([
@@ -380,7 +448,18 @@ async function main() {
     assert(eceRow.students === eceH.totalStudents, 'ECE student count differs between Admin and HOD');
     assert(eceRow.mentoringCoverage === eceH.overallMentoringCoverage, 'ECE coverage differs between Admin and HOD');
     assert(eceAdmin.status === 200, 'ECE comparison read failed');
-    return `CSE ${cseRow.students} students/${cseRow.mentoringCoverage}% and ECE ${eceRow.students} students/${eceRow.mentoringCoverage}% are identical in both portals — the shared arithmetic holds`;
+
+    // HOD sees only its own department, but the mentor share denominator is
+    // still the college-wide distinct assigned mentor count (3 in this seed).
+    assert(cseH.mentorPercentage === cseRow.mentorPercentage, `CSE HOD share ${cseH.mentorPercentage} != Admin ${cseRow.mentorPercentage}`);
+    assert(cseH.collegeAssignedMentors === 3, `CSE HOD college mentor total ${cseH.collegeAssignedMentors}, expected 3`);
+    assert(cseH.studentMentorRatio === cseRow.studentMentorRatio, 'CSE ratio differs between Admin and HOD');
+    assert(eceH.mentorPercentage === eceRow.mentorPercentage, 'ECE mentor share differs between Admin and HOD');
+    assert(
+      !JSON.stringify(cseHod.body.data).includes(ece.name),
+      'the CSE HOD response leaked the ECE department'
+    );
+    return `CSE ${cseRow.students} students/${cseRow.mentoringCoverage}% (${cseH.mentorPercentage}% share) and ECE ${eceRow.students} students/${eceRow.mentoringCoverage}% — shared arithmetic, department-scoped payload`;
   });
 
   // ── 6. Department comparison ──────────────────────────────────────────────

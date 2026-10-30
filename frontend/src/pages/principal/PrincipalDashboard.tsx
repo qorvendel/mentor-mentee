@@ -950,8 +950,11 @@ export const PrincipalDashboard: React.FC<PrincipalDashboardProps> = ({
                   label: d.departmentName,
                   students: d.students,
                   faculty: d.faculty,
-                  mentors: d.mentors,
+                  mentorPercentage: d.mentorPercentage ?? 0,
+                  assignedMentors: d.assignedMentors ?? d.mentors,
+                  studentMentorRatio: d.studentMentorRatio ?? d.mentorStudentRatio ?? null,
                 }))}
+                collegeAssignedMentors={departments?.totalAssignedMentors}
               />
             </div>
           </div>
@@ -1030,7 +1033,7 @@ export const PrincipalDashboard: React.FC<PrincipalDashboardProps> = ({
               cursor: 'pointer',
               padding: '1rem 1.25rem',
               fontWeight: 700,
-              color: 'var(--color-navy-800)',
+              color: 'var(--heading)',
               fontSize: 'var(--text-sm)',
             }}
           >
@@ -1291,7 +1294,7 @@ function renderMentorDetail(detail: AdminMentorDetailData) {
               height: 56,
               borderRadius: 'var(--radius-lg)',
               background: 'var(--color-navy-50)',
-              color: 'var(--color-navy-700)',
+              color: 'var(--heading)',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
@@ -1301,7 +1304,7 @@ function renderMentorDetail(detail: AdminMentorDetailData) {
             <UserCheck size={26} />
           </div>
           <div style={{ flex: 1, minWidth: 220 }}>
-            <div style={{ fontSize: 'var(--text-xl)', fontWeight: 800, color: 'var(--color-navy-800)' }}>
+            <div style={{ fontSize: 'var(--text-xl)', fontWeight: 800, color: 'var(--heading)' }}>
               {m.fullName}
             </div>
             <div style={{ fontSize: 'var(--text-sm)', color: 'var(--color-slate-500)', marginTop: 2 }}>

@@ -880,7 +880,7 @@ function geoTaggedEvidenceHtml(data: RecordBookData): string {
     e.fileName || '-',
     `${(e.fileSize / 1024).toFixed(1)} KB`,
     e.capturedAt ? new Date(e.capturedAt).toISOString().slice(0, 19).replace('T', ' ') : '-',
-    e.locationVerified ? `${e.latitudeLabel}, ${e.longitudeLabel}` : 'NOT AVAILABLE',
+    typeof e.placeName === 'string' ? e.placeName.trim() : '',
     e.accuracy != null ? `+/- ${Number(e.accuracy).toFixed(0)} m` : '-',
     e.capturedBy || '-',
   ]);

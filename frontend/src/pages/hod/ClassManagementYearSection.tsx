@@ -1,12 +1,6 @@
 import React from 'react';
 import { ClassManagementClassCard, type ClassInfo } from './ClassManagementClassCard';
-
-const YEAR_LABELS: Record<number, string> = {
-  1: 'I Year',
-  2: 'II Year',
-  3: 'III Year',
-  4: 'IV Year',
-};
+import { studyYearLabel } from '../../utils/academicYear';
 
 interface ClassManagementYearSectionProps {
   year: number;
@@ -18,6 +12,11 @@ interface ClassManagementYearSectionProps {
 /**
  * One academic year block: a heading with the section count and a responsive
  * grid of the sections that belong to that year.
+ *
+ * `year === 0` is the reserved "Not recorded" bucket the server returns when a
+ * student's study year cannot be resolved from their admission batch. It is
+ * labelled honestly and its cards do not offer marks entry (no year = no
+ * semester mapping).
  */
 export const ClassManagementYearSection: React.FC<ClassManagementYearSectionProps> = ({
   year,
@@ -25,11 +24,12 @@ export const ClassManagementYearSection: React.FC<ClassManagementYearSectionProp
   onViewClass,
   onManageMarks,
 }) => {
-  const label = YEAR_LABELS[year] || `Year ${year}`;
+  const isUnknown = year === 0;
+  const label = isUnknown ? 'Not recorded' : studyYearLabel(year);
   const sectionCount = classes.length;
 
   return (
-    <section className="card" style={{ marginBottom: '1.5rem' }}>
+    <section className="card class-year-section" style={{ marginBottom: '1.5rem' }}>
       <div className="card-header">
         <h3 className="card-title" style={{ margin: 0 }}>
           {label}
@@ -38,6 +38,13 @@ export const ClassManagementYearSection: React.FC<ClassManagementYearSectionProp
           </span>
         </h3>
       </div>
+
+      {isUnknown ? (
+        <div className="alert alert-info" style={{ margin: '1rem' }}>
+          These students could not be mapped to a study year because their admission batch is
+          missing or unrecognised. Year is shown as <strong>Not recorded</strong> rather than guessed.
+        </div>
+      ) : null}
 
       {sectionCount === 0 ? (
         <div className="alert alert-info" style={{ margin: '1rem' }}>
@@ -57,6 +64,7 @@ export const ClassManagementYearSection: React.FC<ClassManagementYearSectionProp
               cls={cls}
               onViewClass={onViewClass}
               onManageMarks={onManageMarks}
+              yearUnknown={isUnknown}
             />
           ))}
         </div>

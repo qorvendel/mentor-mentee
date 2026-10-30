@@ -113,6 +113,7 @@ import {
 
 router.get('/identity-edit-requests', authorize(ROLES.ADMIN), getAdminIdentityEditRequests);
 router.put('/identity-edit-requests/:id/review', authorize(ROLES.ADMIN), reviewIdentityEditRequest);
+router.patch('/identity-edit-requests/:id/review', authorize(ROLES.ADMIN), reviewIdentityEditRequest);
 
 // Bulk Upload (Excel .xlsx only, Admin only)
 import {
@@ -140,5 +141,6 @@ router.post('/bulk-upload/faculty/validate', authorize(ROLES.ADMIN), bulkUploadF
 router.post('/bulk-upload/students/import', authorize(ROLES.ADMIN), bulkUploadFileMiddleware, importStudentsHandler);
 router.post('/bulk-upload/faculty/import', authorize(ROLES.ADMIN), bulkUploadFileMiddleware, importFacultyHandler);
 router.post('/bulk-upload/error-report', authorize(ROLES.ADMIN), downloadErrorReportHandler);
+router.post('/bulk-upload/invalid-report', authorize(ROLES.ADMIN), downloadErrorReportHandler);
 
 export default router;

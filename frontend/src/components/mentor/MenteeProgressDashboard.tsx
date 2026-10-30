@@ -187,7 +187,7 @@ export const MenteeProgressDashboard: React.FC<MenteeProgressDashboardProps> = (
           <div style={{ fontSize: '0.75rem', fontWeight: 700, color: 'var(--color-slate-500)', textTransform: 'uppercase' }}>
             Event Certificates
           </div>
-          <div style={{ fontSize: '1.75rem', fontWeight: 800, color: 'var(--color-navy-800)', marginTop: '4px' }}>
+          <div style={{ fontSize: '1.75rem', fontWeight: 800, color: 'var(--heading)', marginTop: '4px' }}>
             {summary.eventCertificates || 0}
           </div>
         </div>
@@ -205,7 +205,7 @@ export const MenteeProgressDashboard: React.FC<MenteeProgressDashboardProps> = (
           <div style={{ fontSize: '0.75rem', fontWeight: 700, color: 'var(--color-slate-500)', textTransform: 'uppercase' }}>
             NPTEL Certificates
           </div>
-          <div style={{ fontSize: '1.75rem', fontWeight: 800, color: 'var(--color-navy-800)', marginTop: '4px' }}>
+          <div style={{ fontSize: '1.75rem', fontWeight: 800, color: 'var(--heading)', marginTop: '4px' }}>
             {summary.nptelCertificates || 0}
           </div>
         </div>
@@ -223,7 +223,7 @@ export const MenteeProgressDashboard: React.FC<MenteeProgressDashboardProps> = (
           <div style={{ fontSize: '0.75rem', fontWeight: 700, color: 'var(--color-slate-500)', textTransform: 'uppercase' }}>
             Global Certifications
           </div>
-          <div style={{ fontSize: '1.75rem', fontWeight: 800, color: 'var(--color-navy-800)', marginTop: '4px' }}>
+          <div style={{ fontSize: '1.75rem', fontWeight: 800, color: 'var(--heading)', marginTop: '4px' }}>
             {summary.globalCertificates || 0}
           </div>
         </div>
@@ -241,7 +241,7 @@ export const MenteeProgressDashboard: React.FC<MenteeProgressDashboardProps> = (
           <div style={{ fontSize: '0.75rem', fontWeight: 700, color: 'var(--color-slate-500)', textTransform: 'uppercase' }}>
             Hackathons
           </div>
-          <div style={{ fontSize: '1.75rem', fontWeight: 800, color: 'var(--color-navy-800)', marginTop: '4px' }}>
+          <div style={{ fontSize: '1.75rem', fontWeight: 800, color: 'var(--heading)', marginTop: '4px' }}>
             {summary.hackathons || 0}
           </div>
         </div>
@@ -259,7 +259,7 @@ export const MenteeProgressDashboard: React.FC<MenteeProgressDashboardProps> = (
           <div style={{ fontSize: '0.75rem', fontWeight: 700, color: 'var(--color-slate-500)', textTransform: 'uppercase' }}>
             Symposiums
           </div>
-          <div style={{ fontSize: '1.75rem', fontWeight: 800, color: 'var(--color-navy-800)', marginTop: '4px' }}>
+          <div style={{ fontSize: '1.75rem', fontWeight: 800, color: 'var(--heading)', marginTop: '4px' }}>
             {summary.symposiums || 0}
           </div>
         </div>
@@ -277,7 +277,7 @@ export const MenteeProgressDashboard: React.FC<MenteeProgressDashboardProps> = (
           <div style={{ fontSize: '0.75rem', fontWeight: 700, color: 'var(--color-slate-500)', textTransform: 'uppercase' }}>
             Awards
           </div>
-          <div style={{ fontSize: '1.75rem', fontWeight: 800, color: 'var(--color-navy-800)', marginTop: '4px' }}>
+          <div style={{ fontSize: '1.75rem', fontWeight: 800, color: 'var(--heading)', marginTop: '4px' }}>
             {summary.awards || 0}
           </div>
         </div>
@@ -290,7 +290,7 @@ export const MenteeProgressDashboard: React.FC<MenteeProgressDashboardProps> = (
         className="card"
         style={{
           padding: '1.25rem',
-          backgroundColor: '#ffffff',
+          backgroundColor: 'var(--surface)',
           borderRadius: '12px',
           border: '1px solid var(--color-slate-200)',
         }}
@@ -306,7 +306,7 @@ export const MenteeProgressDashboard: React.FC<MenteeProgressDashboardProps> = (
           }}
         >
           <div>
-            <h3 style={{ fontSize: '1.1rem', fontWeight: 800, color: 'var(--color-navy-800)', margin: 0 }}>
+            <h3 style={{ fontSize: '1.1rem', fontWeight: 800, color: 'var(--heading)', margin: 0 }}>
               Student Progress & Certificate Verifications
             </h3>
             <p style={{ fontSize: '0.8rem', color: 'var(--color-slate-500)', margin: '2px 0 0 0' }}>
@@ -394,13 +394,13 @@ export const MenteeProgressDashboard: React.FC<MenteeProgressDashboardProps> = (
           style={{
             padding: '3rem 2rem',
             textAlign: 'center',
-            backgroundColor: '#ffffff',
+            backgroundColor: 'var(--surface)',
             borderRadius: '12px',
             border: '1px dashed var(--color-slate-300)',
           }}
         >
           <Award size={44} color="#94A3B8" style={{ margin: '0 auto 0.75rem auto' }} />
-          <h4 style={{ fontSize: '1.05rem', fontWeight: 700, color: 'var(--color-navy-800)', margin: '0 0 0.5rem 0' }}>
+          <h4 style={{ fontSize: '1.05rem', fontWeight: 700, color: 'var(--heading)', margin: '0 0 0.5rem 0' }}>
             No Progress Records Found
           </h4>
           <p style={{ fontSize: '0.85rem', color: 'var(--color-slate-500)', maxWidth: '420px', margin: '0 auto' }}>
@@ -429,7 +429,7 @@ export const MenteeProgressDashboard: React.FC<MenteeProgressDashboardProps> = (
                 className="card"
                 style={{
                   padding: '1.35rem',
-                  backgroundColor: '#ffffff',
+                  backgroundColor: 'var(--surface)',
                   borderRadius: '12px',
                   border: '1px solid var(--color-slate-200)',
                   boxShadow: '0 2px 6px rgba(11, 37, 69, 0.04)',
@@ -460,8 +460,8 @@ export const MenteeProgressDashboard: React.FC<MenteeProgressDashboardProps> = (
                         fontWeight: 800,
                         textTransform: 'uppercase',
                         letterSpacing: '0.04em',
-                        color: '#2563EB',
-                        backgroundColor: '#EFF6FF',
+                        color: 'var(--tone-info-fg)',
+                        backgroundColor: 'var(--surface-tint)',
                         padding: '3px 8px',
                         borderRadius: '6px',
                         border: '1px solid var(--color-navy-200)',
@@ -483,7 +483,7 @@ export const MenteeProgressDashboard: React.FC<MenteeProgressDashboardProps> = (
                     style={{
                       fontSize: '1.1rem',
                       fontWeight: 800,
-                      color: 'var(--color-navy-800)',
+                      color: 'var(--heading)',
                       margin: '0 0 0.5rem 0',
                       lineHeight: 1.3,
                     }}
@@ -564,12 +564,12 @@ export const MenteeProgressDashboard: React.FC<MenteeProgressDashboardProps> = (
                     <div
                       style={{
                         padding: '0.65rem 0.75rem',
-                        backgroundColor: 'var(--color-danger-50)',
-                        border: '1px solid #FCA5A5',
+                        backgroundColor: 'var(--tone-danger-bg)',
+                        border: '1px solid var(--tone-danger-border)',
                         borderRadius: '6px',
                         marginBottom: '0.75rem',
                         fontSize: '0.78rem',
-                        color: '#991B1B',
+                        color: 'var(--tone-danger-fg)',
                       }}
                     >
                       <strong>Rejection Note:</strong> {r.rejectionReason}
@@ -599,7 +599,7 @@ export const MenteeProgressDashboard: React.FC<MenteeProgressDashboardProps> = (
                       <span
                         style={{
                           fontSize: '0.75rem',
-                          color: '#B45309',
+                          color: 'var(--tone-warning-fg)',
                           display: 'inline-flex',
                           alignItems: 'center',
                           gap: '0.35rem',
@@ -619,14 +619,14 @@ export const MenteeProgressDashboard: React.FC<MenteeProgressDashboardProps> = (
                           display: 'inline-flex',
                           alignItems: 'center',
                           gap: '0.35rem',
-                          color: '#2563EB',
+                          color: 'var(--tone-info-fg)',
                         }}
                       >
                         <Eye size={13} /> View Certificate <ExternalLink size={11} />
                       </a>
                     )
                   ) : (
-                    <span style={{ fontSize: '0.75rem', color: '#94A3B8', fontStyle: 'italic' }}>
+                    <span style={{ fontSize: '0.75rem', color: 'var(--text-tertiary)', fontStyle: 'italic' }}>
                       No certificate file attached
                     </span>
                   )}
@@ -660,9 +660,9 @@ export const MenteeProgressDashboard: React.FC<MenteeProgressDashboardProps> = (
                             style={{
                               fontSize: '0.76rem',
                               padding: '0.35rem 0.7rem',
-                              backgroundColor: '#F0FDF4',
-                              color: '#166534',
-                              borderColor: '#BBF7D0',
+                              backgroundColor: 'var(--tone-success-bg)',
+                              color: 'var(--tone-success-fg)',
+                              borderColor: 'var(--tone-success-border)',
                               fontWeight: 700,
                               display: 'inline-flex',
                               alignItems: 'center',
@@ -680,7 +680,7 @@ export const MenteeProgressDashboard: React.FC<MenteeProgressDashboardProps> = (
                             style={{
                               fontSize: '0.76rem',
                               padding: '0.35rem 0.7rem',
-                              backgroundColor: '#EFF6FF',
+                              backgroundColor: 'var(--surface-tint)',
                               color: 'var(--color-navy-500)',
                               borderColor: 'var(--color-navy-200)',
                               fontWeight: 700,
@@ -701,9 +701,9 @@ export const MenteeProgressDashboard: React.FC<MenteeProgressDashboardProps> = (
                           style={{
                             fontSize: '0.76rem',
                             padding: '0.35rem 0.7rem',
-                            backgroundColor: isRejected ? 'var(--color-danger-100)' : '#FFF1F2',
-                            color: '#991B1B',
-                            borderColor: '#FECDD3',
+                            backgroundColor: 'var(--tone-danger-bg)',
+                            color: 'var(--tone-danger-fg)',
+                            borderColor: 'var(--tone-danger-border)',
                             fontWeight: 700,
                             display: 'inline-flex',
                             alignItems: 'center',

@@ -158,7 +158,7 @@ const CoverageBar: React.FC<{ percent: number }> = ({ percent }) => (
         }}
       />
     </div>
-    <span style={{ fontSize: '0.75rem', fontWeight: 700, color: 'var(--color-navy-800)', minWidth: '34px' }}>
+    <span style={{ fontSize: '0.75rem', fontWeight: 700, color: 'var(--heading)', minWidth: '34px' }}>
       {percent}%
     </span>
   </div>
@@ -267,7 +267,7 @@ const DefinitionsNote: React.FC<{ data: AdminMentoringDashboardData | null }> = 
           cursor: 'pointer',
           fontSize: '0.8rem',
           fontWeight: 700,
-          color: 'var(--color-navy-800)',
+          color: 'var(--heading)',
           display: 'flex',
           alignItems: 'center',
           gap: '0.4rem',
@@ -511,13 +511,13 @@ export const AdminMentoringDashboard: React.FC<AdminMentoringDashboardProps> = (
             aria-label="Drill-down path"
             style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap', fontSize: '0.82rem', color: 'var(--color-slate-600)' }}
           >
-            <span style={{ fontWeight: 700, color: 'var(--color-navy-800)' }}>Admin</span>
+            <span style={{ fontWeight: 700, color: 'var(--heading)' }}>Admin</span>
             <ChevronRight size={14} />
-            <span style={{ fontWeight: 700, color: 'var(--color-navy-800)' }}>{drill.departmentName || 'Department'}</span>
+            <span style={{ fontWeight: 700, color: 'var(--heading)' }}>{drill.departmentName || 'Department'}</span>
             {drill.mentorId && (
               <>
                 <ChevronRight size={14} />
-                <span style={{ fontWeight: 700, color: 'var(--color-navy-800)' }}>{drill.mentorName || 'Mentor'}</span>
+                <span style={{ fontWeight: 700, color: 'var(--heading)' }}>{drill.mentorName || 'Mentor'}</span>
               </>
             )}
           </nav>
@@ -1028,29 +1028,61 @@ export const AdminMentoringDashboard: React.FC<AdminMentoringDashboardProps> = (
                 description="Create a department and register students to compare mentoring coverage across the college."
               />
             ) : (
-              <div style={{ padding: '1.25rem', display: 'grid', gap: '0.85rem' }}>
-                {(comparison?.departments || []).map((d: AdminDepartmentComparisonRow) => (
-                  <div key={d.departmentId} style={{ display: 'grid', gridTemplateColumns: 'minmax(140px, 220px) 1fr 90px', gap: '1rem', alignItems: 'center' }}>
-                    <div>
-                      <div style={{ fontSize: '0.85rem', fontWeight: 700, color: 'var(--color-navy-800)' }}>{d.departmentName}</div>
-                      <div style={{ fontSize: '0.72rem', color: 'var(--color-slate-400)' }}>
-                        {d.students} students · {d.totalMentoringSessions} sessions
+              <div style={{ padding: "1.25rem", display: "grid", gap: "1rem" }}>
+                {(comparison?.departments || []).map((d: AdminDepartmentComparisonRow) => {
+                  const totalStudents = d.totalStudents ?? d.students ?? 0;
+                  const faculty = d.faculty ?? 0;
+                  const assignedMentors = d.assignedMentors ?? 0;
+                  const mentorPercentage = d.mentorPercentage ?? 0;
+                  const ratio = d.studentMentorRatio ?? d.mentorStudentRatio ?? null;
+                  const ratioDisplay = assignedMentors > 0 && ratio ? ratio : "N/A";
+                  const allRows = comparison?.departments || [];
+                  const maxStudents = Math.max(
+                    1,
+                    ...allRows.map((x) => (x as any).totalStudents ?? x.students ?? 0)
+                  );
+                  const maxFaculty = Math.max(1, ...allRows.map((x) => x.faculty ?? 0));
+                  const shareLabel = `${Number.isInteger(mentorPercentage) ? mentorPercentage : mentorPercentage.toFixed(1)}%`;
+                  return (
+                    <div key={d.departmentId} style={{ border: "1px solid var(--border-color)", borderRadius: "10px", padding: "1rem", background: "var(--color-surface)" }}>
+                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: "1rem", flexWrap: "wrap", marginBottom: "0.75rem" }}>
+                        <div>
+                          <div style={{ fontSize: "0.95rem", fontWeight: 700, color: "var(--heading)" }}>{d.departmentName} <span style={{ color: "var(--color-slate-500)", fontWeight: 600 }}>({d.departmentCode})</span></div>
+                          <div style={{ fontSize: "0.75rem", color: "var(--color-slate-500)", marginTop: "2px" }}>
+                            {d.totalMentoringSessions} sessions · Coverage {d.coveragePercent}% · Mentored {d.mentored} · Pending {d.pending}
+                          </div>
+                        </div>
+                        <div style={{ textAlign: "right" }}>
+                          <div style={{ fontSize: "0.8rem", color: "var(--color-slate-500)" }}>Student–Mentor Ratio</div>
+                          <div style={{ fontSize: "0.95rem", fontWeight: 700, color: ratio && assignedMentors > 0 ? "var(--heading)" : "var(--color-slate-500)" }}>{ratioDisplay}</div>
+                        </div>
+                      </div>
+                      <div style={{ display: "grid", gap: "0.5rem" }}>
+                        <div style={{ display: "grid", gridTemplateColumns: "140px 1fr 70px", alignItems: "center", gap: "0.75rem" }}>
+                          <div style={{ fontSize: "0.8rem", color: "var(--color-slate-600)" }}>Total Students</div>
+                          <div className="progress-track">
+                            <div className="progress-fill" style={{ width: Math.max(4, Math.min(100, (totalStudents / maxStudents) * 100)) + "%", background: "linear-gradient(90deg, var(--color-navy-600), var(--color-navy-500))" }} />
+                          </div>
+                          <div style={{ textAlign: "right", fontSize: "0.85rem", fontWeight: 700 }}>{totalStudents}</div>
+                        </div>
+                        <div style={{ display: "grid", gridTemplateColumns: "140px 1fr 70px", alignItems: "center", gap: "0.75rem" }}>
+                          <div style={{ fontSize: "0.8rem", color: "var(--color-slate-600)" }}>Faculty</div>
+                          <div className="progress-track">
+                            <div className="progress-fill" style={{ width: Math.max(4, Math.min(100, (faculty / maxFaculty) * 100)) + "%", background: "linear-gradient(90deg, var(--color-success-600), var(--color-success-500))" }} />
+                          </div>
+                          <div style={{ textAlign: "right", fontSize: "0.85rem", fontWeight: 700 }}>{faculty}</div>
+                        </div>
+                        <div style={{ display: "grid", gridTemplateColumns: "140px 1fr 70px", alignItems: "center", gap: "0.75rem" }}>
+                          <div style={{ fontSize: "0.8rem", color: "var(--color-slate-600)" }}>Mentor Share <span style={{ color: "var(--color-slate-400)" }}>(% of college)</span></div>
+                          <div className="progress-track" title={`${assignedMentors} assigned mentor${assignedMentors === 1 ? '' : 's'} — ${shareLabel} of the college's assigned mentors`}>
+                            <div className="progress-fill" style={{ width: Math.max(4, Math.min(100, mentorPercentage)) + "%", background: "linear-gradient(90deg, var(--color-gold-600), var(--color-gold-500))" }} />
+                          </div>
+                          <div style={{ textAlign: "right", fontSize: "0.85rem", fontWeight: 700 }}>{shareLabel}</div>
+                        </div>
                       </div>
                     </div>
-                    <div className="progress-track">
-                      <div
-                        className="progress-fill"
-                        style={{
-                          width: `${Math.min(100, Math.max(0, d.coveragePercent))}%`,
-                          background: d.coveragePercent >= 80 ? '#059669' : d.coveragePercent >= 50 ? '#D97706' : '#E11D48',
-                        }}
-                      />
-                    </div>
-                    <div style={{ textAlign: 'right', fontSize: '0.85rem', fontWeight: 800, color: 'var(--color-navy-800)' }}>
-                      {d.coveragePercent}%
-                    </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             )}
           </div>

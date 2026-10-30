@@ -46,6 +46,17 @@ export type EvidenceLocationStatus =
   | 'ERROR'
   | 'NOT_REQUESTED';
 
+/** Outcome of the place-name lookup, mirroring the server's honest statuses. */
+export type EvidencePlaceNameStatus =
+  | 'NOT_ATTEMPTED'
+  | 'RESOLVED'
+  | 'NOT_FOUND'
+  | 'RATE_LIMITED'
+  | 'ERROR'
+  | 'UNAVAILABLE'
+  | 'DISABLED'
+  | 'MANUAL';
+
 /** Device-reported location captured for an evidence upload. */
 export interface EvidenceLocationState {
   status: EvidenceLocationStatus;
@@ -53,6 +64,13 @@ export interface EvidenceLocationState {
   longitude: number | null;
   accuracy: number | null;
   capturedAt: string | null;
+  /**
+   * Human-readable place name resolved from the coordinates (server-side) or
+   * entered/edited by the mentor. This is what the UI and PDFs display; raw
+   * latitude/longitude are never shown as the location label.
+   */
+  placeName: string | null;
+  placeNameStatus: EvidencePlaceNameStatus;
 }
 
 /** The initial state before any location request has been made. */
@@ -62,6 +80,8 @@ export const NOT_REQUESTED_LOCATION: EvidenceLocationState = {
   longitude: null,
   accuracy: null,
   capturedAt: null,
+  placeName: null,
+  placeNameStatus: 'NOT_ATTEMPTED',
 };
 
 const ACCEPTED_MIME_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
@@ -340,6 +360,10 @@ export function captureEvidenceLocation(timeoutMs = 10000): Promise<EvidenceLoca
               ? position.coords.accuracy
               : null,
           capturedAt: new Date().toISOString(),
+          // Resolved server-side immediately afterwards; until then the name is
+          // explicitly "not resolved yet", never a guessed label.
+          placeName: null,
+          placeNameStatus: 'NOT_ATTEMPTED',
         });
       },
       (error) => {
@@ -381,7 +405,10 @@ export function describeLocationStatus(status: string | null | undefined): strin
 export function describePlaceNameStatus(status: string | null | undefined): string {
   switch (status) {
     case 'RESOLVED':
+    case 'MANUAL':
       return '';
+    case 'NOT_ATTEMPTED':
+      return 'Place name not resolved yet';
     case 'NOT_FOUND':
       return 'Place name unavailable';
     case 'RATE_LIMITED':

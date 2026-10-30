@@ -2,8 +2,11 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   Award,
+  BookOpen,
   Building2,
   CheckCircle2,
+  ChevronDown,
+  ChevronRight,
   Clock,
   Crown,
   GraduationCap,
@@ -62,8 +65,6 @@ const PODIUM_TITLE: Record<ScopeKey, string> = {
   MENTEES: 'Mentee top performers',
 };
 
-const MEDAL_COLOR = ['var(--gold-600)', 'var(--slate-500)', '#B45309'];
-
 const ordinal = (rank: number) => {
   if (rank === 1) return '1st';
   if (rank === 2) return '2nd';
@@ -111,6 +112,56 @@ const rankIcon = (rank: number, size = 14) => {
   return null;
 };
 
+const getCategoryIcon = (category: string) => {
+  const cat = (category || '').toLowerCase();
+  if (cat.includes('workshop')) return <Users size={20} aria-hidden="true" />;
+  if (cat.includes('hackathon')) return <Trophy size={20} aria-hidden="true" />;
+  if (cat.includes('symposium') || cat.includes('paper')) return <BookOpen size={20} aria-hidden="true" />;
+  if (cat.includes('certif')) return <ShieldCheck size={20} aria-hidden="true" />;
+  if (cat.includes('compet') || cat.includes('event')) return <Medal size={20} aria-hidden="true" />;
+  if (cat.includes('project')) return <Target size={20} aria-hidden="true" />;
+  return <Award size={20} aria-hidden="true" />;
+};
+
+const LaurelWreathBadge: React.FC<{ rank: number; tier: 'first' | 'second' | 'third' }> = ({ rank, tier }) => {
+  const leafColor = tier === 'first' 
+    ? '#FEF08A' 
+    : tier === 'second' 
+    ? '#F1F5F9' 
+    : '#FED7AA';
+
+  return (
+    <span className="lb-step-wreath" aria-hidden="true">
+      <svg width="44" height="26" viewBox="0 0 44 26" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <path d="M15 22C12 19 9 14.5 10 7.5" stroke={leafColor} strokeWidth="1.4" strokeLinecap="round" />
+        <path d="M13 20C10.5 19.5 8 18 7.5 16C7 14 8.5 14.5 11 16" fill={leafColor} opacity="0.95" />
+        <path d="M11 15.5C8.5 14.5 6.5 12.5 6.5 10.5C6.5 8.5 8 9.5 10 11.5" fill={leafColor} opacity="0.95" />
+        <path d="M10 10.5C8 9 7 6.5 7.5 5C8 3.5 9.5 4.5 10.5 7" fill={leafColor} opacity="0.95" />
+        <path d="M10.5 6.5C9.5 4.5 9.5 2 10.5 1C11.5 0 12 1.5 12 4" fill={leafColor} opacity="0.95" />
+
+        <path d="M29 22C32 19 35 14.5 34 7.5" stroke={leafColor} strokeWidth="1.4" strokeLinecap="round" />
+        <path d="M31 20C33.5 19.5 36 18 36.5 16C37 14 35.5 14.5 33 16" fill={leafColor} opacity="0.95" />
+        <path d="M33 15.5C35.5 14.5 37.5 12.5 37.5 10.5C37.5 8.5 36 9.5 34 11.5" fill={leafColor} opacity="0.95" />
+        <path d="M34 10.5C36 9 37 6.5 36.5 5C36 3.5 34.5 4.5 33.5 7" fill={leafColor} opacity="0.95" />
+        <path d="M33.5 6.5C34.5 4.5 34.5 2 33.5 1C32.5 0 32 1.5 32 4" fill={leafColor} opacity="0.95" />
+
+        <text
+          x="22"
+          y="18.5"
+          textAnchor="middle"
+          fill="#FFFFFF"
+          fontSize="15"
+          fontWeight="900"
+          fontFamily="system-ui, -apple-system, sans-serif"
+          style={{ textShadow: '0 1px 2px rgba(0,0,0,0.35)' }}
+        >
+          {rank}
+        </text>
+      </svg>
+    </span>
+  );
+};
+
 /* ------------------------------------------------------------------ loading */
 
 const LeaderboardSkeleton: React.FC = () => (
@@ -122,10 +173,24 @@ const LeaderboardSkeleton: React.FC = () => (
       <Skeleton height="92px" borderRadius="14px" />
       <Skeleton height="92px" borderRadius="14px" />
     </div>
-    <div className="lb-podium" style={{ marginBottom: 0 }}>
-      <Skeleton height="236px" borderRadius="14px" />
-      <Skeleton height="264px" borderRadius="14px" />
-      <Skeleton height="236px" borderRadius="14px" />
+    <div className="lb-royal-stage" style={{ padding: '1.25rem 1rem 1rem' }}>
+      <div className="lb-podium lb-podium--three">
+        <div className="lb-podium-item lb-podium-item--second">
+          <Skeleton height="176px" borderRadius="12px 12px 0 0" />
+          <div className="lb-podium-step lb-podium-step--second" />
+        </div>
+        <div className="lb-podium-item lb-podium-item--first">
+          <div className="lb-podium-crown" aria-hidden="true">
+            <Skeleton height="40px" width="40px" borderRadius="50%" />
+          </div>
+          <Skeleton height="188px" borderRadius="12px 12px 0 0" />
+          <div className="lb-podium-step lb-podium-step--first" />
+        </div>
+        <div className="lb-podium-item lb-podium-item--third">
+          <Skeleton height="176px" borderRadius="12px 12px 0 0" />
+          <div className="lb-podium-step lb-podium-step--third" />
+        </div>
+      </div>
     </div>
     <div className="card" style={{ padding: '1.25rem' }}>
       <Skeleton variant="table" rows={6} />
@@ -247,7 +312,7 @@ export const LeaderboardView: React.FC<{
         <div className="card-body" style={{ display: 'flex', gap: '0.75rem', alignItems: 'flex-start' }}>
           <AlertTriangle size={20} color="var(--danger-600)" aria-hidden="true" style={{ marginTop: 2, flexShrink: 0 }} />
           <div>
-            <p style={{ color: 'var(--danger-600)', fontWeight: 700, margin: '0 0 0.75rem' }}>
+            <p style={{ color: 'var(--tone-danger-fg)', fontWeight: 700, margin: '0 0 0.75rem' }}>
               {error}
             </p>
             <button
@@ -327,123 +392,13 @@ export const LeaderboardView: React.FC<{
 
   return (
     <div className="lb-root">
-      {/* ---------------------------------------------------------- hero */}
-      <section className="lb-hero" aria-labelledby="lb-hero-title">
-        <div className="lb-hero-main">
-          <div className="lb-hero-icon" aria-hidden="true">
-            <Trophy size={26} />
-          </div>
-          <div style={{ minWidth: 0 }}>
-            <h2 id="lb-hero-title" className="lb-hero-title">
-              Achievement Leaderboard
-            </h2>
-            <p className="lb-hero-sub">
-              Recognizing outstanding achievements across KSR College of Engineering
-            </p>
-            <div className="lb-hero-chips">
-              <span className="badge badge-primary lb-chip">
-                {SCOPE_ICON[data.scope]}
-                {data.scopeLabel}
-              </span>
-              <span className="badge badge-neutral lb-chip">
-                <Users size={14} aria-hidden="true" />
-                {data.totalStudents} {data.totalStudents === 1 ? 'student' : 'students'} in scope
-              </span>
-              {batches.slice(0, 4).map((b) => (
-                <span key={b} className="badge badge-neutral lb-chip">
-                  {b}
-                </span>
-              ))}
-              {batches.length > 4 && (
-                <span className="badge badge-neutral lb-chip">+{batches.length - 4} more batches</span>
-              )}
-            </div>
-          </div>
-        </div>
-        <p className="lb-hero-note">
-          <Info size={15} aria-hidden="true" />
-          <span>
-            {serverScopeNote ??
-              'Everyone active in scope is ranked, 0-point students included. Score = sum of server-verified (Approved) achievement points.'}
-          </span>
-        </p>
-      </section>
-
-      {/* --------------------------------------------- search + department */}
-      <section className="card lb-toolbar" aria-label="Search and filter the leaderboard">
-        <div className="lb-toolbar-row">
-          <div className="lb-search">
-            <Search size={16} aria-hidden="true" />
-            <input
-              type="search"
-              className="lb-search-input"
-              placeholder="Search by name or register number"
-              aria-label="Search the leaderboard by student name or register number"
-              value={searchInput}
-              onChange={(e) => setSearchInput(e.target.value)}
-            />
-          </div>
-          {showDepartmentFilter && (
-            <div className="lb-filter">
-              <label htmlFor="lb-dept-filter" className="lb-filter-label">
-                Department
-              </label>
-              <select
-                id="lb-dept-filter"
-                className="lb-filter-select"
-                value={department}
-                onChange={(e) => setDepartment(e.target.value)}
-              >
-                <option value="">All departments ({departmentOptions.length})</option>
-                {departmentOptions.map((d) => (
-                  <option key={d.id} value={d.id}>
-                    {d.name || d.code || 'Department'}
-                  </option>
-                ))}
-              </select>
-            </div>
-          )}
-          {filtering && (
-            <button type="button" className="btn btn-outline btn-sm lb-toolbar-clear" onClick={clearFilters}>
-              <X size={14} aria-hidden="true" />
-              Clear
-            </button>
-          )}
-        </div>
-        <p className="lb-toolbar-note" role="status">
-          {filtering ? (
-            <>
-              Showing {entries.length} of {data.totalStudents} students in scope. Ranks stay scope-wide -
-              searching or filtering never moves anybody up or down.
-            </>
-          ) : (
-            <>
-              Search matches student names and register numbers, and the department list only shows what
-              you are authorized to view - both are resolved by the server.
-            </>
-          )}
-        </p>
-      </section>
-
-      {/* ------------------------------------------ filtered: no matches */}
-      {filtering && entries.length === 0 && (
-        <EmptyState
-          icon={<Search size={40} aria-hidden="true" />}
-          title="No students match"
-          description={`No student in your ${data.scopeLabel.toLowerCase()} scope matches the current search or department filter. The scope totals above are unchanged.`}
-          action={
-            <button type="button" className="btn btn-secondary" onClick={clearFilters}>
-              Clear search and filters
-            </button>
-          }
-        />
-      )}
+      <h2 className="sr-only" id="lb-main-heading">Achievement Leaderboard</h2>
 
       {/* --------------------------------------------------- summary cards */}
       <div className="lb-stat-grid">
-        <div className="lb-stat-card" style={{ '--lb-accent': 'var(--primary-600)' } as React.CSSProperties}>
+        <div className="lb-stat-card" style={{ '--lb-accent': '#2563EB', '--lb-icon-bg': '#EFF6FF' } as React.CSSProperties}>
           <span className="lb-stat-icon" aria-hidden="true">
-            <Users size={18} />
+            <Users size={20} />
           </span>
           <div style={{ minWidth: 0 }}>
             <div className="lb-stat-value">{data.totalStudents}</div>
@@ -452,9 +407,9 @@ export const LeaderboardView: React.FC<{
           </div>
         </div>
 
-        <div className="lb-stat-card" style={{ '--lb-accent': 'var(--success-600)' } as React.CSSProperties}>
+        <div className="lb-stat-card" style={{ '--lb-accent': '#10B981', '--lb-icon-bg': '#ECFDF5' } as React.CSSProperties}>
           <span className="lb-stat-icon" aria-hidden="true">
-            <Award size={18} />
+            <Award size={20} />
           </span>
           <div style={{ minWidth: 0 }}>
             <div className="lb-stat-value">{data.verifiedAchievements}</div>
@@ -463,9 +418,9 @@ export const LeaderboardView: React.FC<{
           </div>
         </div>
 
-        <div className="lb-stat-card" style={{ '--lb-accent': 'var(--gold-600)' } as React.CSSProperties}>
+        <div className="lb-stat-card" style={{ '--lb-accent': '#F59E0B', '--lb-icon-bg': '#FFFBEB' } as React.CSSProperties}>
           <span className="lb-stat-icon" aria-hidden="true">
-            <Target size={18} />
+            <Target size={20} />
           </span>
           <div style={{ minWidth: 0 }}>
             <div className="lb-stat-value">{totalPointsAwarded}</div>
@@ -476,13 +431,13 @@ export const LeaderboardView: React.FC<{
           </div>
         </div>
 
-        <div className="lb-stat-card" style={{ '--lb-accent': 'var(--gold-700)' } as React.CSSProperties}>
+        <div className="lb-stat-card" style={{ '--lb-accent': '#D97706', '--lb-icon-bg': '#FEF3C7' } as React.CSSProperties}>
           <span className="lb-stat-icon" aria-hidden="true">
-            <Crown size={18} />
+            <Crown size={20} />
           </span>
           <div style={{ minWidth: 0 }}>
             <div className="lb-stat-value lb-stat-value--name">
-              {podium[0] ? podium[0].fullName || podium[0].registerNumber : '-'}
+              {podium[0] ? podium[0].fullName || podium[0].registerNumber : 'TOP PERFORMER'}
             </div>
             <div className="lb-stat-label">Top performer</div>
             <div className="lb-stat-foot">
@@ -566,102 +521,151 @@ export const LeaderboardView: React.FC<{
 
       {/* ------------------------------------------------------- podium */}
       {podium.length > 0 && (
-        <section aria-labelledby="lb-podium-title">
-          <div className="lb-section-head">
-            <h3 id="lb-podium-title" className="lb-section-title">
-              <Trophy size={17} aria-hidden="true" />
-              {PODIUM_TITLE[data.scope]}
-            </h3>
-            <p className="lb-section-sub">
-              Ranked by verified achievement points, exactly as the server awarded them.
-            </p>
-          </div>
-          <ol className={`lb-podium ${podium.length === 3 ? 'lb-podium--centered' : 'lb-podium--natural'}`}>
-            {podium.map((entry, index) => {
-              const tier = index === 0 ? 'first' : index === 1 ? 'second' : 'third';
-              const isSelf = data.me?.studentId === entry.studentId;
-              const isHighlighted = highlightStudentId
-                ? entry.studentId === highlightStudentId
-                : isSelf;
-              return (
-                <li
-                  key={entry.studentId}
-                  className={[
-                    'lb-podium-item',
-                    `lb-podium-item--${tier}`,
-                    isHighlighted ? 'lb-podium-item--self' : '',
-                  ]
-                    .filter(Boolean)
-                    .join(' ')}
+        <section className="lb-royal" aria-labelledby="lb-podium-title">
+          <div className="lb-section-head lb-royal-head">
+            <div className="lb-royal-title-group">
+              <h3 id="lb-podium-title" className="lb-section-title">
+                <Trophy size={20} className="lb-title-trophy" aria-hidden="true" />
+                <span>{PODIUM_TITLE[data.scope]}</span>
+              </h3>
+              <p className="lb-section-sub">
+                Ranked by verified achievement points, exactly as the server awarded them.
+              </p>
+            </div>
+
+            {showDepartmentFilter ? (
+              <div className="lb-dept-selector-wrap">
+                <Building2 size={16} className="lb-dept-icon" aria-hidden="true" />
+                <select
+                  id="lb-dept-filter"
+                  className="lb-dept-select-pill"
+                  value={department}
+                  onChange={(e) => setDepartment(e.target.value)}
+                  aria-label="Filter leaderboard by department"
                 >
-                  {/* Gold: floating crown above the centre podium block. */}
-                  {tier === 'first' && (
-                    <div className="lb-podium-crown" aria-hidden="true">
-                      <Crown size={26} />
-                    </div>
-                  )}
-                  <div
+                  <option value="">All departments ({departmentOptions.length})</option>
+                  {departmentOptions.map((d) => (
+                    <option key={d.id} value={d.id}>
+                      {d.name || d.code || 'Department'}
+                    </option>
+                  ))}
+                </select>
+                <ChevronDown size={14} className="lb-dept-chevron" aria-hidden="true" />
+              </div>
+            ) : departmentOptions.length === 1 ? (
+              <div className="lb-dept-badge-pill">
+                <Building2 size={16} className="lb-dept-icon" aria-hidden="true" />
+                <span>{departmentOptions[0]?.name || data.scopeLabel || 'Department'}</span>
+              </div>
+            ) : null}
+          </div>
+
+          <div className="lb-royal-stage">
+            <ol
+              className={`lb-podium lb-podium--${
+                podium.length === 3 ? 'three' : podium.length === 2 ? 'two' : 'one'
+              }`}
+            >
+              {podium.map((entry, index) => {
+                const tier = index === 0 ? 'first' : index === 1 ? 'second' : 'third';
+                const isSelf = data.me?.studentId === entry.studentId;
+                const isHighlighted = highlightStudentId
+                  ? entry.studentId === highlightStudentId
+                  : isSelf;
+                return (
+                  <li
+                    key={entry.studentId}
                     className={[
-                      'lb-podium-card',
-                      `lb-podium-card--${tier}`,
-                      isHighlighted ? 'lb-podium-card--self' : '',
+                      'lb-podium-item',
+                      `lb-podium-item--${tier}`,
+                      isHighlighted ? 'lb-podium-item--self' : '',
                     ]
                       .filter(Boolean)
                       .join(' ')}
                   >
-                    <span className={`lb-podium-rank lb-podium-rank--${tier}`}>{ordinal(entry.rank)}</span>
-                    <div className={`lb-podium-medal lb-podium-medal--${tier}`} aria-hidden="true">
-                      {tier === 'first' ? <Crown size={24} /> : <Medal size={22} color={MEDAL_COLOR[index]} />}
-                    </div>
-                    <div className={`lb-avatar lb-avatar--${tier}`} aria-hidden="true">
-                      {initialsOf(entry.fullName, entry.registerNumber)}
-                    </div>
-                    <div className="lb-podium-name">
-                      {nameNode(entry, 'lb-podium-name-text')}
-                      {isHighlighted && <span className="badge badge-info lb-you-chip">You</span>}
-                    </div>
-                    <div className="lb-podium-reg">{entry.registerNumber}</div>
-                    <div className="lb-podium-meta">
-                      {entry.departmentName || 'Department n/a'}
-                      {entry.batchName ? ` - ${entry.batchName}` : ''}
-                    </div>
-                    <div className="lb-podium-points">
-                      <strong>{entry.totalPoints}</strong>{' '}
-                      <span>pts</span>
-                    </div>
-                    <div className="lb-podium-ach">
-                      <Award size={14} aria-hidden="true" />
-                      {entry.achievementCount} verified {entry.achievementCount === 1 ? 'achievement' : 'achievements'}
-                    </div>
-                    {entry.achievementCount > 0 && (
-                      <span className="badge badge-success lb-verified-chip">
-                        <ShieldCheck size={12} aria-hidden="true" />
-                        Verified achievements
-                      </span>
+                    {/* The winner's crown sits above the card in normal flow,
+                        with a small intentional gap - it never overlaps the
+                        card, the avatar or the rank badge. Purely decorative:
+                        it carries no data and never changes the server's
+                        ranking. */}
+                    {tier === 'first' && (
+                      <div className="lb-podium-crown" aria-hidden="true">
+                        <span className="lb-podium-crown-medal">
+                          <Crown size={20} />
+                        </span>
+                      </div>
                     )}
                     <div
-                      className="progress-track"
-                      role="img"
-                      aria-label={`${entry.totalPoints} of ${maxPoints} leader points`}
-                      style={{ marginTop: 'auto' }}
+                      className={[
+                        'lb-podium-card',
+                        `lb-podium-card--${tier}`,
+                        isHighlighted ? 'lb-podium-card--self' : '',
+                      ]
+                        .filter(Boolean)
+                        .join(' ')}
                     >
+                      {/* The rank marker is the server's own rank, verbatim. It
+                          sits in the flow at the top of every card so it can
+                          never collide with the avatar or a long name. */}
+                      <span className={`lb-podium-rank lb-podium-rank--${tier}`}>
+                        {ordinal(entry.rank)}
+                      </span>
+                      <div className={`lb-avatar lb-avatar--${tier}`} aria-hidden="true">
+                        {initialsOf(entry.fullName, entry.registerNumber)}
+                      </div>
+                      <div className="lb-podium-name">
+                        {nameNode(entry, 'lb-podium-name-text')}
+                        {isSelf && <span className="badge badge-info lb-you-chip">You</span>}
+                      </div>
+                      <div className="lb-podium-reg">{entry.registerNumber}</div>
+                      <div className="lb-podium-meta">
+                        {entry.departmentName || 'Department n/a'}
+                        {entry.batchName ? ` - ${entry.batchName}` : ''}
+                      </div>
+                      <div className="lb-podium-stats">
+                        <div className="lb-podium-points">
+                          <Trophy size={14} aria-hidden="true" style={{ color: tier === 'first' ? '#B45309' : '#64748B' }} />
+                          <strong>{entry.totalPoints}</strong>{' '}
+                          <span>pts</span>
+                        </div>
+                        <div className="lb-podium-ach">
+                          <Award size={13} aria-hidden="true" />
+                          {entry.achievementCount} verified{' '}
+                          {entry.achievementCount === 1 ? 'achievement' : 'achievements'}
+                        </div>
+                      </div>
+                      {entry.achievementCount > 0 && (
+                        <span className="badge badge-success lb-verified-chip">
+                          <ShieldCheck size={12} aria-hidden="true" />
+                          Verified achievements
+                        </span>
+                      )}
                       <div
-                        className="progress-fill lb-fill--podium"
-                        style={{
-                          width: `${Math.max(3, (entry.totalPoints / maxPoints) * 100)}%`,
-                          background: index === 0 ? 'var(--gold-500)' : 'var(--slate-400)',
-                        }}
-                      />
+                        className="progress-track"
+                        role="img"
+                        aria-label={`${entry.totalPoints} of ${maxPoints} leader points`}
+                      >
+                        <div
+                          className="progress-fill lb-fill--podium"
+                          style={{
+                            width: `${Math.max(3, (entry.totalPoints / maxPoints) * 100)}%`,
+                            background: index === 0 ? 'var(--gold-500)' : 'var(--slate-400)',
+                          }}
+                        />
+                      </div>
                     </div>
-                  </div>
-                  {/* Podium step: 1st block is the tallest, 2nd sits left, 3rd right. */}
-                  <div className={`lb-podium-step lb-podium-step--${tier}`} aria-hidden="true">
-                    <span className="lb-podium-step-rank">{ordinal(entry.rank)}</span>
-                  </div>
-                </li>
-              );
-            })}
-          </ol>
+                    {/* Podium plinth: the 1st block is the tallest (centre), 2nd
+                        sits on the left, 3rd on the right. */}
+                    <div className={`lb-podium-step lb-podium-step--${tier}`} aria-hidden="true">
+                      <span className="lb-podium-step-rank">
+                        <LaurelWreathBadge rank={entry.rank} tier={tier} />
+                      </span>
+                    </div>
+                  </li>
+                );
+              })}
+            </ol>
+          </div>
         </section>
       )}
 
@@ -680,33 +684,45 @@ export const LeaderboardView: React.FC<{
       {hasVerifiedPoints && categoryTotals.length > 0 && (
         <section className="card lb-breakdown" aria-labelledby="lb-breakdown-title">
           <div className="lb-section-head">
-            <h3 id="lb-breakdown-title" className="lb-section-title">
-              <Sparkles size={17} aria-hidden="true" />
-              Verified points by category
-            </h3>
+            <div className="lb-cat-head-title">
+              <h3 id="lb-breakdown-title" className="lb-section-title">
+                <Sparkles size={18} className="lb-title-sparkles" aria-hidden="true" />
+                Verified points by category
+              </h3>
+            </div>
             <p className="lb-section-sub">
               How the {totalPointsAwarded} verified points in {data.scopeLabel.toLowerCase()} scope are
               distributed across achievement categories.
             </p>
           </div>
           <ul className="lb-cat-list">
-            {categoryTotals.map((c) => (
-              <li key={c.category} className="lb-cat-row">
-                <div className="lb-cat-head">
-                  <span className="lb-cat-name">{c.category}</span>
-                  <span className="lb-cat-count">
-                    {c.count} {c.count === 1 ? 'achievement' : 'achievements'}
-                  </span>
-                  <span className="lb-cat-points">{c.points} pts</span>
-                </div>
-                <div className="progress-track" aria-hidden="true">
-                  <div
-                    className="progress-fill lb-fill--cat"
-                    style={{ width: `${Math.max(4, (c.points / maxCategoryPoints) * 100)}%` }}
-                  />
-                </div>
-              </li>
-            ))}
+            {categoryTotals.map((c) => {
+              const pct = totalPointsAwarded > 0 ? Math.round((c.points / totalPointsAwarded) * 100) : 0;
+              return (
+                <li key={c.category} className="lb-cat-row">
+                  <div className="lb-cat-icon" aria-hidden="true">
+                    {getCategoryIcon(c.category)}
+                  </div>
+                  <div className="lb-cat-info">
+                    <span className="lb-cat-name">{c.category}</span>
+                    <span className="lb-cat-count">
+                      {c.count} verified {c.count === 1 ? 'achievement' : 'achievements'}
+                    </span>
+                  </div>
+                  <div className="progress-track" aria-hidden="true">
+                    <div
+                      className="progress-fill lb-fill--cat"
+                      style={{ width: `${Math.max(4, totalPointsAwarded > 0 ? (c.points / totalPointsAwarded) * 100 : (c.points / maxCategoryPoints) * 100)}%` }}
+                    />
+                  </div>
+                  <div className="lb-cat-metrics">
+                    <span className="lb-cat-points">{c.points} pts</span>
+                    <span className="lb-cat-pct">{pct}%</span>
+                  </div>
+                  <ChevronRight size={18} className="lb-cat-arrow" aria-hidden="true" />
+                </li>
+              );
+            })}
           </ul>
           <p className="lb-footnote">
             <Sparkles size={13} aria-hidden="true" />
@@ -716,6 +732,55 @@ export const LeaderboardView: React.FC<{
             </span>
           </p>
         </section>
+      )}
+
+      {/* --------------------------------------------- search + department toolbar */}
+      <section className="card lb-toolbar" aria-label="Search and filter the leaderboard">
+        <div className="lb-toolbar-row">
+          <div className="lb-search">
+            <Search size={16} aria-hidden="true" />
+            <input
+              type="search"
+              className="lb-search-input"
+              placeholder="Search by name or register number"
+              aria-label="Search the leaderboard by student name or register number"
+              value={searchInput}
+              onChange={(e) => setSearchInput(e.target.value)}
+            />
+          </div>
+          {filtering && (
+            <button type="button" className="btn btn-outline btn-sm lb-toolbar-clear" onClick={clearFilters}>
+              <X size={14} aria-hidden="true" />
+              Clear
+            </button>
+          )}
+        </div>
+        <p className="lb-toolbar-note" role="status">
+          {filtering ? (
+            <>
+              Showing {entries.length} of {data.totalStudents} students in scope. Ranks stay scope-wide -
+              searching or filtering never moves anybody up or down.
+            </>
+          ) : (
+            <>
+              Search matches student names and register numbers across your authorized scope.
+            </>
+          )}
+        </p>
+      </section>
+
+      {/* ------------------------------------------ filtered: no matches */}
+      {filtering && entries.length === 0 && (
+        <EmptyState
+          icon={<Search size={40} aria-hidden="true" />}
+          title="No students match"
+          description={`No student in your ${data.scopeLabel.toLowerCase()} scope matches the current search or department filter. The scope totals above are unchanged.`}
+          action={
+            <button type="button" className="btn btn-secondary" onClick={clearFilters}>
+              Clear search and filters
+            </button>
+          }
+        />
       )}
 
       {/* ------------------------------------ certificates + verification */}

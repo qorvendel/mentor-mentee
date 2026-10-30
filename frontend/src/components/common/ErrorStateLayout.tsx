@@ -32,10 +32,10 @@ export const ErrorStateLayout: React.FC<ErrorStateLayoutProps> = ({
       style={{
         width: '100%',
         maxWidth: '520px',
-        backgroundColor: '#ffffff',
+        backgroundColor: 'var(--surface)',
         borderRadius: '20px',
         boxShadow: '0 20px 40px -15px rgba(11, 37, 69, 0.12), 0 0 1px 1px rgba(11, 37, 69, 0.05)',
-        border: '1px solid #E2E8F0',
+        border: '1px solid var(--border-color)',
         padding: '2.5rem 2rem',
         textAlign: 'center',
         margin: '0 auto',
@@ -48,10 +48,10 @@ export const ErrorStateLayout: React.FC<ErrorStateLayoutProps> = ({
           alt="K.S.R. College of Engineering"
           style={{ width: '64px', height: '64px', objectFit: 'contain', marginBottom: '0.75rem' }}
         />
-        <div style={{ fontSize: '0.85rem', fontWeight: 800, color: '#0B2545', letterSpacing: '0.04em' }}>
+        <div style={{ fontSize: '0.85rem', fontWeight: 800, color: 'var(--text-primary)', letterSpacing: '0.04em' }}>
           K.S.R. COLLEGE OF ENGINEERING
         </div>
-        <div style={{ fontSize: '0.68rem', fontWeight: 600, color: '#C59B27', letterSpacing: '0.08em', marginTop: '2px' }}>
+        <div style={{ fontSize: '0.68rem', fontWeight: 600, color: 'var(--accent-text)', letterSpacing: '0.08em', marginTop: '2px' }}>
           AUTONOMOUS • AFFILIATED TO ANNA UNIVERSITY
         </div>
       </div>
@@ -66,8 +66,8 @@ export const ErrorStateLayout: React.FC<ErrorStateLayoutProps> = ({
               width: '64px',
               height: '64px',
               borderRadius: '50%',
-              backgroundColor: '#F8FAFC',
-              border: '2px solid #E2E8F0',
+              backgroundColor: 'var(--surface-subtle)',
+              border: '2px solid var(--border-color)',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
@@ -84,7 +84,7 @@ export const ErrorStateLayout: React.FC<ErrorStateLayoutProps> = ({
               fontSize: '3rem',
               fontWeight: 900,
               lineHeight: 1,
-              color: '#0B2545',
+              color: 'var(--text-primary)',
               letterSpacing: '-0.03em',
               marginBottom: '0.5rem',
             }}
@@ -97,7 +97,7 @@ export const ErrorStateLayout: React.FC<ErrorStateLayoutProps> = ({
           style={{
             fontSize: '1.4rem',
             fontWeight: 800,
-            color: '#0B2545',
+            color: 'var(--text-primary)',
             margin: '0 0 0.5rem 0',
             lineHeight: 1.3,
           }}
@@ -108,7 +108,7 @@ export const ErrorStateLayout: React.FC<ErrorStateLayoutProps> = ({
         <p
           style={{
             fontSize: '0.92rem',
-            color: '#64748B',
+            color: 'var(--text-tertiary)',
             lineHeight: 1.55,
             margin: 0,
             maxWidth: '420px',
@@ -193,7 +193,7 @@ export const ErrorStateLayout: React.FC<ErrorStateLayoutProps> = ({
       style={{
         minHeight: '100vh',
         width: '100%',
-        backgroundColor: '#F8FAFC',
+        backgroundColor: 'var(--surface-subtle)',
         display: 'flex',
         flexDirection: 'column',
         alignItems: 'center',
@@ -204,7 +204,7 @@ export const ErrorStateLayout: React.FC<ErrorStateLayoutProps> = ({
       }}
     >
       {content}
-      <div style={{ marginTop: '1.5rem', fontSize: '0.75rem', color: '#94A3B8', textAlign: 'center' }}>
+      <div style={{ marginTop: '1.5rem', fontSize: '0.75rem', color: 'var(--text-tertiary)', textAlign: 'center' }}>
         K.S.R. College of Engineering (Autonomous) • Digital Mentor–Mentee Management System
       </div>
     </div>

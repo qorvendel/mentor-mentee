@@ -129,8 +129,19 @@ async function main() {
   assert(cse && ece, 'bootstrap did not create the expected reference data');
   const cseId = String(cse._id);
 
-  const batch2024: any = await Batch.findOne({ name: '2024-2028' });
-  assert(batch2024, 'bootstrap did not create the 2024-2028 batch');
+  // Use the current I-year cohort so `year=1` agrees with the batch-derived
+  // study-year rule (2026-2027 academic calendar). A 2026-2030 cohort is III
+  // year now, and would not be found by a year=1 class query.
+  let batch2026: any = await Batch.findOne({ name: '2026-2030' });
+  if (!batch2026) {
+    batch2026 = await Batch.create({
+      name: '2026-2030',
+      startYear: 2026,
+      endYear: 2030,
+      isActive: true,
+    } as any);
+  }
+  assert(batch2026, 'could not prepare the 2026-2030 batch');
 
   const password = 'Mentor@123';
   const hash = bcrypt.hashSync(password, 10);
@@ -167,7 +178,7 @@ async function main() {
       registerNumber: reg,
       fullName: name,
       department: dept._id,
-      batch: batch2024._id,
+      batch: batch2026._id,
       year: 1,
       section: 'A',
       residentialType: 'DAY_SCHOLAR',
@@ -194,7 +205,7 @@ async function main() {
         name: 'Programming in C',
         departmentId: cseId,
         semester: 1,
-        academicYear: '2024-2028',
+        academicYear: '2026-2030',
         regulation: 'R2021',
         subjectType: 'THEORY',
         maxMarks: 100,
@@ -218,7 +229,7 @@ async function main() {
         name: 'Duplicate C',
         departmentId: cseId,
         semester: 1,
-        academicYear: '2024-2028',
+        academicYear: '2026-2030',
         subjectType: 'THEORY',
         maxMarks: 100,
         passMarks: 40,
@@ -239,7 +250,7 @@ async function main() {
         name: 'Bad bounds',
         departmentId: cseId,
         semester: 1,
-        academicYear: '2024-2028',
+        academicYear: '2026-2030',
         maxMarks: 50,
         passMarks: 80,
       },
@@ -258,7 +269,7 @@ async function main() {
         name: 'Programming in C (Revised)',
         departmentId: cseId,
         semester: 1,
-        academicYear: '2024-2028',
+        academicYear: '2026-2030',
         regulation: 'R2021',
         subjectType: 'THEORY',
         maxMarks: 100,
@@ -296,7 +307,7 @@ async function main() {
     // HOD marks/subjects: the active list must not offer the inactive subject.
     const subjects = await http(
       'GET',
-      `/api/hod/marks/subjects?academicYear=2024-2028&year=1&section=A`,
+      `/api/hod/marks/subjects?academicYear=2026-2030&year=1&section=A`,
       { token: hodCse.token }
     );
     assert(subjects.status === 200, `subjects -> ${subjects.status}`);
@@ -328,7 +339,7 @@ async function main() {
     };
     const imp = await http('POST', '/api/hod/marks/upload/import', {
       token: hodCse.token,
-      body: { rows: [row], academicYear: '2024-2028', year: 1, section: 'A', subjectCode: 'CS101', subjectName: 'Programming in C (Revised)', semesterNumber: 1 },
+      body: { rows: [row], academicYear: '2026-2030', year: 1, section: 'A', subjectCode: 'CS101', subjectName: 'Programming in C (Revised)', semesterNumber: 1 },
     });
     assert(imp.status === 200, `import -> ${imp.status}`);
     assert(imp.body?.data?.summary?.imported === 0, `inactive subject must not import: ${JSON.stringify(imp.body?.data?.summary)}`);
@@ -364,7 +375,7 @@ async function main() {
     };
     const imp = await http('POST', '/api/hod/marks/upload/import', {
       token: hodCse.token,
-      body: { rows: [row], academicYear: '2024-2028', year: 1, section: 'A', subjectCode: 'CS101', subjectName: 'Programming in C (Revised)', semesterNumber: 1 },
+      body: { rows: [row], academicYear: '2026-2030', year: 1, section: 'A', subjectCode: 'CS101', subjectName: 'Programming in C (Revised)', semesterNumber: 1 },
     });
     assert(imp.status === 200 && imp.body?.data?.summary?.imported === 1, `expected imported=1: ${JSON.stringify(imp.body?.data?.summary)}`);
     const saved: any = await InternalMark.findOne({ student: studentA.id, subjectCode: 'CS101' });
@@ -398,7 +409,7 @@ async function main() {
     };
     const imp = await http('POST', '/api/hod/marks/upload/import', {
       token: hodCse.token,
-      body: { rows: [row], academicYear: '2024-2028', year: 1, section: 'A', subjectCode: 'CS101', subjectName: 'Programming in C (Revised)', semesterNumber: 1 },
+      body: { rows: [row], academicYear: '2026-2030', year: 1, section: 'A', subjectCode: 'CS101', subjectName: 'Programming in C (Revised)', semesterNumber: 1 },
     });
     assert(imp.status === 200, `import -> ${imp.status}`);
     assert(imp.body?.data?.summary?.failed === 1, `expected the row to fail: ${JSON.stringify(imp.body?.data?.summary)}`);
@@ -410,7 +421,7 @@ async function main() {
   await check('An unknown subject is refused once the department has a catalogue', async () => {
     const r = await http('POST', '/api/admin/subjects', {
       token: adminToken,
-      body: { code: 'ZZ999', name: 'Placeholder', departmentId: cseId, semester: 2, academicYear: '2024-2028', maxMarks: 100, passMarks: 40 },
+      body: { code: 'ZZ999', name: 'Placeholder', departmentId: cseId, semester: 2, academicYear: '2026-2030', maxMarks: 100, passMarks: 40 },
     });
     assert(r.status === 201, `seed subject -> ${r.status}`);
 
@@ -435,7 +446,7 @@ async function main() {
     };
     const imp = await http('POST', '/api/hod/marks/upload/import', {
       token: hodCse.token,
-      body: { rows: [row], academicYear: '2024-2028', year: 1, section: 'A', subjectCode: 'NOPE01', subjectName: 'Unknown', semesterNumber: 1 },
+      body: { rows: [row], academicYear: '2026-2030', year: 1, section: 'A', subjectCode: 'NOPE01', subjectName: 'Unknown', semesterNumber: 1 },
     });
     assert(imp.status === 200, `import -> ${imp.status}`);
     assert(imp.body?.data?.summary?.imported === 0, 'unknown subject must not import');
@@ -455,7 +466,7 @@ async function main() {
         name: 'Programming in C (Renamed Again)',
         departmentId: cseId,
         semester: 1,
-        academicYear: '2024-2028',
+        academicYear: '2026-2030',
         regulation: 'R2021',
         subjectType: 'THEORY',
         maxMarks: 100,
@@ -474,7 +485,7 @@ async function main() {
   await check('Historical marks remain accessible after catalogue changes', async () => {
     const subjects = await http(
       'GET',
-      `/api/hod/marks/subjects?academicYear=2024-2028&year=1&section=A`,
+      `/api/hod/marks/subjects?academicYear=2026-2030&year=1&section=A`,
       { token: hodCse.token }
     );
     assert(subjects.status === 200, `subjects -> ${subjects.status}`);
@@ -483,7 +494,7 @@ async function main() {
 
     const students = await http(
       'GET',
-      `/api/hod/marks/students?academicYear=2024-2028&year=1&section=A&subjectCode=CS101&semesterNumber=1`,
+      `/api/hod/marks/students?academicYear=2026-2030&year=1&section=A&subjectCode=CS101&semesterNumber=1`,
       { token: hodCse.token }
     );
     assert(students.status === 200, `students -> ${students.status}`);
@@ -519,13 +530,13 @@ async function main() {
   await check('A non-Admin (HOD) cannot create / edit / deactivate a subject', async () => {
     const create = await http('POST', '/api/admin/subjects', {
       token: hodCse.token,
-      body: { code: 'HACK1', name: 'Hack', departmentId: cseId, semester: 1, academicYear: '2024-2028', maxMarks: 100, passMarks: 40 },
+      body: { code: 'HACK1', name: 'Hack', departmentId: cseId, semester: 1, academicYear: '2026-2030', maxMarks: 100, passMarks: 40 },
     });
     assert(create.status === 403, `HOD create -> expected 403, got ${create.status}`);
 
     const edit = await http('PUT', `/api/admin/subjects/${subjectAId}`, {
       token: hodCse.token,
-      body: { code: 'CS101', name: 'Hacked', departmentId: cseId, semester: 1, academicYear: '2024-2028', maxMarks: 100, passMarks: 40 },
+      body: { code: 'CS101', name: 'Hacked', departmentId: cseId, semester: 1, academicYear: '2026-2030', maxMarks: 100, passMarks: 40 },
     });
     assert(edit.status === 403, `HOD edit -> expected 403, got ${edit.status}`);
 
@@ -538,10 +549,10 @@ async function main() {
     // An HOD must never read another department's catalogue through the HOD scope.
     const eceSubject = await http('POST', '/api/admin/subjects', {
       token: adminToken,
-      body: { code: 'EC101', name: 'ECE Electronics', departmentId: String(ece._id), semester: 1, academicYear: '2024-2028', maxMarks: 100, passMarks: 40 },
+      body: { code: 'EC101', name: 'ECE Electronics', departmentId: String(ece._id), semester: 1, academicYear: '2026-2030', maxMarks: 100, passMarks: 40 },
     });
     assert(eceSubject.status === 201, `seed ECE subject -> ${eceSubject.status}`);
-    const eceList = await http('GET', `/api/hod/marks/subjects?academicYear=2024-2028&year=1&section=A`, {
+    const eceList = await http('GET', `/api/hod/marks/subjects?academicYear=2026-2030&year=1&section=A`, {
       token: hodCse.token,
     });
     assert(!(eceList.body?.data || []).some((s: any) => s.subjectCode === 'EC101'), 'CSE HOD saw an ECE subject');
@@ -562,7 +573,7 @@ async function main() {
       ia1: 10,
     } as any);
 
-    const list = await http('GET', `/api/hod/marks/subjects?academicYear=2024-2028&year=1&section=A`, {
+    const list = await http('GET', `/api/hod/marks/subjects?academicYear=2026-2030&year=1&section=A`, {
       token: hodEce.token,
     });
     assert(list.status === 200, `subjects -> ${list.status}`);
@@ -621,7 +632,7 @@ async function main() {
         name: 'Multi Scope Subject',
         departmentIds: [cseId, String(ece._id)],
         semesters: [3, 4],
-        academicYears: ['2024-2028', '2025-2029'],
+        academicYears: ['2026-2030', '2025-2029'],
         regulations: ['R2021', 'R2025'],
         subjectType: 'THEORY',
         maxMarks: 100,
@@ -634,10 +645,10 @@ async function main() {
     assert(s.departmentIds.length === 2, `expected 2 departments, got ${JSON.stringify(s.departmentIds)}`);
     assert(s.departments.length === 2 && s.departments.every((d: any) => d.code), 'departments must resolve to labelled entries');
     assert([...s.semesters].sort((a: number, b: number) => a - b).join(',') === '3,4', `semesters wrong: ${JSON.stringify(s.semesters)}`);
-    assert(s.academicYears.join(',') === '2024-2028,2025-2029', `years wrong: ${JSON.stringify(s.academicYears)}`);
+    assert(s.academicYears.join(',') === '2026-2030,2025-2029', `years wrong: ${JSON.stringify(s.academicYears)}`);
     assert(s.regulations.join(',') === 'R2021,R2025', `regulations wrong: ${JSON.stringify(s.regulations)}`);
     // Backward-compatible first-element mirrors stay in sync.
-    assert(s.departmentId === cseId && s.semester === 3 && s.academicYear === '2024-2028', 'scalar mirrors are off');
+    assert(s.departmentId === cseId && s.semester === 3 && s.academicYear === '2026-2030', 'scalar mirrors are off');
     const stored: any = await Subject.findById(multiId);
     assert(stored.departments.length === 2 && stored.semesters.length === 2, 'stored scope arrays are missing');
     return `MS101 depts=[${s.departments.map((d: any) => d.code).join(',')}] sems=[${s.semesters}] years=[${s.academicYears}]`;
@@ -652,7 +663,7 @@ async function main() {
         name: 'Overlap',
         departmentIds: [cseId],
         semesters: [4],
-        academicYears: ['2024-2028'],
+        academicYears: ['2026-2030'],
         maxMarks: 100,
         passMarks: 40,
       },
@@ -679,13 +690,13 @@ async function main() {
   await check('Empty or malformed scope selections are rejected', async () => {
     const noDept = await http('POST', '/api/admin/subjects', {
       token: adminToken,
-      body: { code: 'BAD01', name: 'No dept', departmentIds: [], semesters: [1], academicYears: ['2024-2028'], maxMarks: 100, passMarks: 40 },
+      body: { code: 'BAD01', name: 'No dept', departmentIds: [], semesters: [1], academicYears: ['2026-2030'], maxMarks: 100, passMarks: 40 },
     });
     assert(noDept.status === 400 && /department/i.test(noDept.body?.message || ''), `empty departments -> ${noDept.status} ${noDept.body?.message}`);
 
     const noSem = await http('POST', '/api/admin/subjects', {
       token: adminToken,
-      body: { code: 'BAD02', name: 'No sem', departmentIds: [cseId], semesters: [], academicYears: ['2024-2028'], maxMarks: 100, passMarks: 40 },
+      body: { code: 'BAD02', name: 'No sem', departmentIds: [cseId], semesters: [], academicYears: ['2026-2030'], maxMarks: 100, passMarks: 40 },
     });
     assert(noSem.status === 400 && /semester/i.test(noSem.body?.message || ''), `empty semesters -> ${noSem.status} ${noSem.body?.message}`);
 
@@ -709,7 +720,7 @@ async function main() {
         name: 'Multi Scope Subject (Edited)',
         departmentIds: [cseId, String(ece._id)],
         semesters: [3, 4],
-        academicYears: ['2024-2028', '2025-2029'],
+        academicYears: ['2026-2030', '2025-2029'],
         regulations: ['R2021', 'R2025'],
         subjectType: 'THEORY',
         maxMarks: 100,
@@ -736,7 +747,7 @@ async function main() {
         name: 'Multi Scope Subject (Edited)',
         departmentIds: [cseId],
         semesters: [3, 4],
-        academicYears: ['2024-2028', '2025-2029'],
+        academicYears: ['2026-2030', '2025-2029'],
         regulations: ['R2021'],
         subjectType: 'THEORY',
         maxMarks: 100,
@@ -755,7 +766,7 @@ async function main() {
   await check('A marks upload succeeds when the subject applies to the class', async () => {
     const create = await http('POST', '/api/admin/subjects', {
       token: adminToken,
-      body: { code: 'MS200', name: 'Multi Upload Subject', departmentIds: [cseId], semesters: [1, 2], academicYears: ['2024-2028'], maxMarks: 100, passMarks: 40 },
+      body: { code: 'MS200', name: 'Multi Upload Subject', departmentIds: [cseId], semesters: [1, 2], academicYears: ['2026-2030'], maxMarks: 100, passMarks: 40 },
     });
     assert(create.status === 201, `seed MS200 -> ${create.status}: ${JSON.stringify(create.body)}`);
 
@@ -780,7 +791,7 @@ async function main() {
     };
     const imp = await http('POST', '/api/hod/marks/upload/import', {
       token: hodCse.token,
-      body: { rows: [row], academicYear: '2024-2028', year: 1, section: 'A', subjectCode: 'MS200', subjectName: 'Multi Upload Subject', semesterNumber: 1 },
+      body: { rows: [row], academicYear: '2026-2030', year: 1, section: 'A', subjectCode: 'MS200', subjectName: 'Multi Upload Subject', semesterNumber: 1 },
     });
     assert(imp.status === 200 && imp.body?.data?.summary?.imported === 1, `expected imported=1: ${JSON.stringify(imp.body?.data?.summary)}`);
     const saved: any = await InternalMark.findOne({ student: studentA.id, subjectCode: 'MS200' });
@@ -793,7 +804,7 @@ async function main() {
     // MS300 applies to CSE semester 3 only; the class is semester 1.
     const semCreate = await http('POST', '/api/admin/subjects', {
       token: adminToken,
-      body: { code: 'MS300', name: 'Semester 3 Only', departmentIds: [cseId], semesters: [3], academicYears: ['2024-2028'], maxMarks: 100, passMarks: 40 },
+      body: { code: 'MS300', name: 'Semester 3 Only', departmentIds: [cseId], semesters: [3], academicYears: ['2026-2030'], maxMarks: 100, passMarks: 40 },
     });
     assert(semCreate.status === 201, `seed MS300 -> ${semCreate.status}`);
 
@@ -818,7 +829,7 @@ async function main() {
     };
     const semImp = await http('POST', '/api/hod/marks/upload/import', {
       token: hodCse.token,
-      body: { rows: [semRow], academicYear: '2024-2028', year: 1, section: 'A', subjectCode: 'MS300', subjectName: 'Semester 3 Only', semesterNumber: 1 },
+      body: { rows: [semRow], academicYear: '2026-2030', year: 1, section: 'A', subjectCode: 'MS300', subjectName: 'Semester 3 Only', semesterNumber: 1 },
     });
     assert(
       semImp.body?.data?.summary?.imported === 0 && /not registered/i.test(JSON.stringify(semImp.body?.data?.results)),
@@ -828,11 +839,11 @@ async function main() {
     // MS400 applies to ECE only; the CSE HOD must neither see nor upload it.
     const eceCreate = await http('POST', '/api/admin/subjects', {
       token: adminToken,
-      body: { code: 'MS400', name: 'ECE Only', departmentIds: [String(ece._id)], semesters: [1], academicYears: ['2024-2028'], maxMarks: 100, passMarks: 40 },
+      body: { code: 'MS400', name: 'ECE Only', departmentIds: [String(ece._id)], semesters: [1], academicYears: ['2026-2030'], maxMarks: 100, passMarks: 40 },
     });
     assert(eceCreate.status === 201, `seed MS400 -> ${eceCreate.status}`);
 
-    const list = await http('GET', '/api/hod/marks/subjects?academicYear=2024-2028&year=1&section=A', { token: hodCse.token });
+    const list = await http('GET', '/api/hod/marks/subjects?academicYear=2026-2030&year=1&section=A', { token: hodCse.token });
     assert(!(list.body?.data || []).some((s: any) => s.subjectCode === 'MS400'), 'the CSE HOD must not see an ECE-only subject');
 
     const deptRow = {
@@ -842,7 +853,7 @@ async function main() {
     };
     const deptImp = await http('POST', '/api/hod/marks/upload/import', {
       token: hodCse.token,
-      body: { rows: [deptRow], academicYear: '2024-2028', year: 1, section: 'A', subjectCode: 'MS400', subjectName: 'ECE Only', semesterNumber: 1 },
+      body: { rows: [deptRow], academicYear: '2026-2030', year: 1, section: 'A', subjectCode: 'MS400', subjectName: 'ECE Only', semesterNumber: 1 },
     });
     assert(deptImp.body?.data?.summary?.imported === 0, 'an incompatible department must not import');
     return 'semester-3-only and ECE-only subjects both refused for the CSE year-1 class';

@@ -415,9 +415,9 @@ export const AdminHodManagement: React.FC = () => {
                               title={`Remove ${h.full_name} as the active HOD`}
                               onClick={() => setRemoveTarget(h)}
                               style={{
-                                background: 'var(--color-danger-50)',
-                                color: 'var(--color-danger-600)',
-                                border: '1px solid #FECACA',
+                                background: 'var(--tone-danger-bg)',
+                                color: 'var(--tone-danger-fg)',
+                                border: '1px solid var(--tone-danger-border)',
                                 display: 'inline-flex',
                                 alignItems: 'center',
                                 gap: '0.3rem',
@@ -432,9 +432,9 @@ export const AdminHodManagement: React.FC = () => {
                               title={`Permanently delete ${h.full_name} (verified demo/test account)`}
                               onClick={() => setDeleteTarget(h)}
                               style={{
-                                background: '#FEE2E2',
-                                color: '#991B1B',
-                                border: '1px solid #FECACA',
+                                background: 'var(--tone-danger-bg)',
+                                color: 'var(--tone-danger-fg)',
+                                border: '1px solid var(--tone-danger-border)',
                                 display: 'inline-flex',
                                 alignItems: 'center',
                                 gap: '0.3rem',
@@ -462,12 +462,12 @@ export const AdminHodManagement: React.FC = () => {
                     borderRadius: '12px',
                     border: '1px solid var(--color-slate-200)',
                     boxShadow: '0 2px 6px rgba(0,0,0,0.04)',
-                    background: '#ffffff',
+                    background: 'var(--surface)',
                   }}
                 >
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '0.5rem' }}>
                     <div>
-                      <strong style={{ color: 'var(--color-navy-800)' }}>{h.full_name}</strong>
+                      <strong style={{ color: 'var(--heading)' }}>{h.full_name}</strong>
                       <div style={{ fontSize: '0.75rem', color: 'var(--color-slate-500)' }}>@{h.username}</div>
                     </div>
                     <span className={`badge ${h.is_active === 1 ? 'badge-success' : 'badge-danger'}`}>
@@ -498,9 +498,9 @@ export const AdminHodManagement: React.FC = () => {
                         className="btn btn-sm"
                         onClick={() => setRemoveTarget(h)}
                         style={{
-                          background: 'var(--color-danger-50)',
+                          background: 'var(--tone-danger-bg)',
                           color: 'var(--color-danger-600)',
-                          border: '1px solid #FECACA',
+                          border: '1px solid var(--tone-danger-border)',
                           display: 'inline-flex',
                           alignItems: 'center',
                           gap: '0.3rem',
@@ -515,9 +515,9 @@ export const AdminHodManagement: React.FC = () => {
                         title="Permanently delete this verified demo/test HOD account"
                         onClick={() => setDeleteTarget(h)}
                         style={{
-                          background: '#FEE2E2',
-                          color: '#991B1B',
-                          border: '1px solid #FECACA',
+                          background: 'var(--tone-danger-bg)',
+                          color: 'var(--tone-danger-fg)',
+                          border: '1px solid var(--tone-danger-border)',
                           display: 'inline-flex',
                           alignItems: 'center',
                           gap: '0.3rem',
@@ -744,7 +744,7 @@ export const AdminHodManagement: React.FC = () => {
       >
         {removeTarget && (
           <div>
-            <p style={{ margin: 0, fontSize: '1.05rem', fontWeight: 700, color: '#7F1D1D' }}>
+            <p style={{ margin: 0, fontSize: '1.05rem', fontWeight: 700, color: 'var(--tone-danger-fg)' }}>
               Remove HOD?
             </p>
             <p style={{ margin: '0.6rem 0 0', color: 'var(--color-slate-600)', lineHeight: 1.6 }}>
@@ -776,12 +776,12 @@ export const AdminHodManagement: React.FC = () => {
                 gap: '0.6rem',
                 alignItems: 'flex-start',
                 background: 'var(--color-gold-50)',
-                border: '1px solid #FDE68A',
+                border: '1px solid var(--tone-warning-border)',
                 borderRadius: '8px',
                 padding: '0.85rem 1rem',
                 marginTop: '0.85rem',
                 fontSize: '0.9rem',
-                color: '#78350F',
+                color: 'var(--tone-warning-fg)',
                 lineHeight: 1.5,
               }}
             >
@@ -819,7 +819,7 @@ export const AdminHodManagement: React.FC = () => {
       >
         {deleteTarget && (
           <div>
-            <p style={{ margin: 0, fontSize: '1.05rem', fontWeight: 700, color: '#7F1D1D' }}>
+            <p style={{ margin: 0, fontSize: '1.05rem', fontWeight: 700, color: 'var(--tone-danger-fg)' }}>
               Permanently delete this HOD account?
             </p>
             <p style={{ margin: '0.6rem 0 0', color: 'var(--color-slate-600)', lineHeight: 1.6 }}>
@@ -853,12 +853,12 @@ export const AdminHodManagement: React.FC = () => {
                 gap: '0.6rem',
                 alignItems: 'flex-start',
                 background: 'var(--color-gold-50)',
-                border: '1px solid #FDE68A',
+                border: '1px solid var(--tone-warning-border)',
                 borderRadius: '8px',
                 padding: '0.85rem 1rem',
                 marginTop: '0.85rem',
                 fontSize: '0.9rem',
-                color: '#78350F',
+                color: 'var(--tone-warning-fg)',
                 lineHeight: 1.5,
               }}
             >
@@ -907,7 +907,7 @@ function Field({ label, icon, value }: { label: string; icon: React.ReactNode; v
       >
         {icon} {label}
       </span>
-      <strong style={{ color: 'var(--color-navy-800)', fontSize: '0.9rem' }}>{value}</strong>
+      <strong style={{ color: 'var(--heading)', fontSize: '0.9rem' }}>{value}</strong>
     </div>
   );
 }

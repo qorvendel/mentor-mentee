@@ -7,6 +7,8 @@ import {
   saveSaturdayCommonEvidence,
   getEvidenceFile,
   downloadEvidenceFile,
+  reverseGeocodeLocation,
+  updateEvidencePlaceName,
   getAiCounsellingSuggestion,
   askMentorAiBotController,
   grammarCheckController,
@@ -70,6 +72,23 @@ router.post(
 //    photo is only ever served through here after an ownership check.
 router.get('/evidence/:evidenceId/file', getEvidenceFile);
 router.get('/evidence/:evidenceId/download', downloadEvidenceFile);
+
+// 5a. Reverse-geocode a browser location fix. Server-side so no provider key or
+//     contact header is ever shipped to the browser. A provider failure is an
+//     honest status, never a fabricated place name.
+router.post(
+  '/geocode',
+  authorize(ROLES.FACULTY, ROLES.HOD, ROLES.ADMIN),
+  reverseGeocodeLocation
+);
+
+// 5b. Correct or clear the saved place name of one evidence photo. Coordinates
+//     are rejected as text: the location label is always a place name.
+router.patch(
+  '/evidence/:evidenceId/location',
+  authorize(ROLES.FACULTY, ROLES.HOD, ROLES.ADMIN),
+  updateEvidencePlaceName
+);
 
 // ---------------------------------------------------------------------------
 // COUNSELLING ACTION TRACKER (Step 15) — declared BEFORE `/:studentId` so

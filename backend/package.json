@@ -25,6 +25,7 @@
     "bench:grammar": "tsx src/tests/grammar-bench.ts",
     "test:hod": "tsx src/tests/hod-scope.test.ts",
     "test:hod-class-management": "tsx src/tests/hod-class-management.test.ts",
+    "test:academic-year": "tsx src/tests/academic-year.util.test.ts",
     "test:faculty-notifications": "tsx src/tests/faculty-notifications.test.ts",
     "test:follow-ups": "tsx src/tests/follow-ups.test.ts",
     "test:growth-plans": "tsx src/tests/growth-plans.test.ts",
@@ -33,6 +34,8 @@
     "test:hod-delete": "tsx src/tests/hod-deletion.test.ts",
     "test:faculty-dept-reassign": "tsx src/tests/faculty-department-reassign.test.ts",
     "test:bulk-upload": "tsx src/tests/bulk-upload.test.ts",
+    "test:blood-group": "tsx src/tests/blood-group.test.ts",
+    "test:profile-settings": "tsx src/tests/profile-settings.test.ts",
     "test:bulk-actions": "tsx src/tests/bulk-actions.test.ts",
     "test:bulk-assignment": "tsx src/tests/bulk-assignment.test.ts",
     "test:admin": "tsx src/tests/admin-overview.test.ts",
@@ -80,12 +83,12 @@
     "express": "^4.21.2",
     "helmet": "^8.0.0",
     "jsonwebtoken": "^9.0.2",
-    "jspdf": "^2.5.2",
-    "jspdf-autotable": "^3.8.4",
+    "jspdf": "^4.2.1",
+    "jspdf-autotable": "^5.0.9",
     "jszip": "^3.10.1",
     "multer": "^2.4.0",
     "pdf-lib": "^1.17.1",
-    "sharp": "^0.34.5",
+    "sharp": "^0.35.5",
     "zod": "^3.24.2"
   },
   "devDependencies": {
@@ -97,7 +100,7 @@
     "@types/node": "^22.13.4",
     "@types/sqlite3": "^3.1.11",
     "mupdf": "^1.28.1",
-    "sqlite3": "^5.1.7",
+    "sqlite3": "^6.0.1",
     "tsx": "^4.19.3",
     "typescript": "^5.7.3"
   }

@@ -52,7 +52,7 @@ export const BulkDeleteModal: React.FC<BulkDeleteModalProps> = ({
         <div className="bulk-delete-modal__warning">
           <AlertCircle size={24} color="#DC2626" style={{ flexShrink: 0, marginTop: '2px' }} />
           <div>
-            <p style={{ margin: 0, fontWeight: 700, color: 'var(--color-danger-600)' }}>
+            <p style={{ margin: 0, fontWeight: 700, color: 'var(--tone-danger-fg)' }}>
               This action cannot be undone.
             </p>
             <p style={{ margin: '0.35rem 0 0', fontSize: '0.85rem', color: 'var(--color-slate-700)' }}>

@@ -54,6 +54,9 @@ const MentorViewWrapper = React.lazy(() =>
 const AboutUsPage = React.lazy(() =>
   import('./pages/common/AboutUsPage').then((m) => ({ default: m.AboutUsPage }))
 );
+const ProfileSettingsPage = React.lazy(() =>
+  import('./pages/settings/ProfileSettingsPage').then((m) => ({ default: m.ProfileSettingsPage }))
+);
 
 /** Shared fallback while a code-split portal chunk is being fetched. */
 const PortalFallback: React.FC = () => (
@@ -98,6 +101,35 @@ export const App: React.FC = () => {
       setCurrentTab('overview');
     }
   }, [user?.role, currentTab]);
+
+  // Resolve the active role portal here, above every conditional return, so the
+  // hook order is identical on every render. Previously this `useMemo` sat after
+  // the loading / unauthenticated / password-change / profile-completion gates,
+  // which meant it was skipped on the first render (isLoading === true) and then
+  // became an extra hook once loading finished — React's "Rendered more hooks
+  // than during the previous render" error.
+  const renderDashboardByRole = React.useMemo(() => {
+    switch (user?.role) {
+      case 'ADMIN':
+        return <AdminDashboard currentTab={currentTab} onSelectTab={setCurrentTab} />;
+      case 'PRINCIPAL':
+        return <PrincipalDashboard currentTab={currentTab} onSelectTab={setCurrentTab} />;
+      case 'HOD':
+        return <HodDashboard currentTab={currentTab} onSelectTab={setCurrentTab} />;
+      case 'FACULTY':
+        return <FacultyDashboard currentTab={currentTab} onSelectTab={setCurrentTab} />;
+      case 'STUDENT':
+        return (
+          <StudentDashboard
+            currentTab={currentTab}
+            onSelectTab={setCurrentTab}
+            justCompleted={justCompletedProfile}
+          />
+        );
+      default:
+        return <AccessDeniedState onGoDashboard={() => navigate('/')} />;
+    }
+  }, [user?.role, currentTab, justCompletedProfile, navigate]);
 
   if (isLoading) {
     return (
@@ -162,7 +194,7 @@ export const App: React.FC = () => {
     return (
       <div className="app-container" style={{ display: 'flex', flexDirection: 'column', minHeight: '100vh' }}>
         <Navbar />
-        <main className="main-content" style={{ padding: '2rem 1.5rem', backgroundColor: '#F8FAFC' }}>
+        <main className="main-content" style={{ padding: '2rem 1.5rem', backgroundColor: 'var(--bg-page)' }}>
           <Suspense fallback={<DashboardSkeleton />}>
             <Routes>
               <Route
@@ -195,29 +227,6 @@ export const App: React.FC = () => {
     );
   }
 
-  const renderDashboardByRole = () => {
-    switch (user?.role) {
-      case 'ADMIN':
-        return <AdminDashboard currentTab={currentTab} onSelectTab={setCurrentTab} />;
-      case 'PRINCIPAL':
-        return <PrincipalDashboard currentTab={currentTab} onSelectTab={setCurrentTab} />;
-      case 'HOD':
-        return <HodDashboard currentTab={currentTab} onSelectTab={setCurrentTab} />;
-      case 'FACULTY':
-        return <FacultyDashboard currentTab={currentTab} onSelectTab={setCurrentTab} />;
-      case 'STUDENT':
-        return (
-          <StudentDashboard
-            currentTab={currentTab}
-            onSelectTab={setCurrentTab}
-            justCompleted={justCompletedProfile}
-          />
-        );
-      default:
-        return <AccessDeniedState onGoDashboard={() => navigate('/')} />;
-    }
-  };
-
   const MainDashboardLayout = (
     <div className="app-container" style={{ display: 'flex', flexDirection: 'column', minHeight: '100vh' }}>
       {/* First focusable element: keyboard users can jump straight past the
@@ -238,7 +247,7 @@ export const App: React.FC = () => {
         <main className="main-content" id="main-content" tabIndex={-1}>
           <div className="page-body">
             <Suspense fallback={<DashboardSkeleton />}>
-              {renderDashboardByRole()}
+              {renderDashboardByRole}
             </Suspense>
           </div>
         </main>
@@ -279,6 +288,24 @@ export const App: React.FC = () => {
         element={
           <Suspense fallback={<DashboardSkeleton />}>
             <AboutUsPage />
+          </Suspense>
+        }
+      />
+
+      {/* Profile Settings — accessible to every authenticated role */}
+      <Route
+        path="/profile-settings"
+        element={
+          <Suspense fallback={<DashboardSkeleton />}>
+            <ProfileSettingsPage />
+          </Suspense>
+        }
+      />
+      <Route
+        path="/settings"
+        element={
+          <Suspense fallback={<DashboardSkeleton />}>
+            <ProfileSettingsPage />
           </Suspense>
         }
       />

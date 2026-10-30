@@ -262,7 +262,7 @@ export const AdminInternalMarks: React.FC = () => {
           {/* Current window state */}
           <div
             style={{
-              background: '#F8F9FA',
+              background: 'var(--surface-subtle)',
               border: '1px solid var(--color-slate-200)',
               borderRadius: '8px',
               padding: '0.9rem 1rem',
@@ -527,7 +527,7 @@ export const AdminInternalMarks: React.FC = () => {
           <div>
             <div
               style={{
-                background: '#F8F9FA',
+                background: 'var(--surface-subtle)',
                 border: '1px solid var(--color-slate-200)',
                 borderRadius: '8px',
                 padding: '0.85rem 1rem',

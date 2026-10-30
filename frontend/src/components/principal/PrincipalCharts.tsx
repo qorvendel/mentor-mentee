@@ -227,10 +227,22 @@ export interface DistributionRow {
   label: string;
   students: number;
   faculty: number;
-  mentors: number;
+  /** Department's share of the college's distinct assigned mentors (0-100). */
+  mentorPercentage: number;
+  /** Distinct assigned mentors in the department — tooltip context only. */
+  assignedMentors?: number;
+  /** Students per assigned mentor, e.g. "20:1"; null when there are none. */
+  studentMentorRatio?: string | null;
 }
 
-export const PrincipalDistributionBars: React.FC<{ rows: DistributionRow[] }> = ({ rows }) => {
+const formatShare = (value: number): string =>
+  `${Number.isInteger(value) ? value : value.toFixed(1)}%`;
+
+export const PrincipalDistributionBars: React.FC<{
+  rows: DistributionRow[];
+  /** College-wide distinct assigned mentors — the percentage denominator. */
+  collegeAssignedMentors?: number;
+}> = ({ rows, collegeAssignedMentors }) => {
   if (!rows.length) {
     return (
       <EmptyState
@@ -242,7 +254,19 @@ export const PrincipalDistributionBars: React.FC<{ rows: DistributionRow[] }> = 
     );
   }
 
-  const maxValue = Math.max(1, ...rows.flatMap((r) => [r.students, r.faculty, r.mentors]));
+  // Students and faculty are counts, so each keeps its own scale (unchanged
+  // meaning). The mentors series is already a 0-100 percentage, so its width
+  // is the share itself — never a raw mentor count normalised against counts.
+  const maxStudents = Math.max(1, ...rows.map((r) => r.students));
+  const maxFaculty = Math.max(1, ...rows.map((r) => r.faculty));
+
+  const mentorTitle = (row: DistributionRow): string => {
+    const share = formatShare(row.mentorPercentage);
+    if (row.assignedMentors != null && collegeAssignedMentors) {
+      return `${share} of the college's assigned mentors (${row.assignedMentors} of ${collegeAssignedMentors})`;
+    }
+    return `${share} of the college's assigned mentors`;
+  };
 
   return (
     <>
@@ -255,48 +279,70 @@ export const PrincipalDistributionBars: React.FC<{ rows: DistributionRow[] }> = 
           <span className="pd-legend-dot" style={{ background: 'var(--color-gold-500)' }} aria-hidden="true" />
           Faculty
         </span>
-        <span>
+        <span title="Each department's percentage of the college's distinct assigned mentors">
           <span className="pd-legend-dot" style={{ background: 'var(--color-info-500)' }} aria-hidden="true" />
-          Mentors
+          Mentors <span className="pd-legend-note">(% of college)</span>
         </span>
       </div>
       <div className="pd-dist">
-        {rows.map((row) => (
-          <div className="pd-dist-row" key={row.key}>
-            <span className="pd-bar-name" title={row.label}>
-              {row.label}
-            </span>
-            <div className="pd-dist-tracks">
-              <div className="pd-dist-track" title={`${row.students} students`}>
-                <div
-                  className="pd-dist-fill"
-                  style={{
-                    width: `${(row.students / maxValue) * 100}%`,
-                    background: 'linear-gradient(90deg, var(--color-navy-500), var(--color-navy-700))',
-                  }}
-                />
+        {rows.map((row) => {
+          const share = clampPct(Number(row.mentorPercentage) || 0);
+          return (
+            <div className="pd-dist-row" key={row.key}>
+              <div className="pd-dist-label">
+                <span className="pd-bar-name" title={row.label}>
+                  {row.label}
+                </span>
+                <span
+                  className="pd-dist-ratio"
+                  title="Students per assigned mentor"
+                >
+                  Ratio <strong>{row.studentMentorRatio || 'N/A'}</strong>
+                </span>
               </div>
-              <div className="pd-dist-track" title={`${row.faculty} faculty`}>
-                <div
-                  className="pd-dist-fill"
-                  style={{
-                    width: `${(row.faculty / maxValue) * 100}%`,
-                    background: 'linear-gradient(90deg, var(--color-gold-400), var(--color-gold-600))',
-                  }}
-                />
-              </div>
-              <div className="pd-dist-track" title={`${row.mentors} mentors`}>
-                <div
-                  className="pd-dist-fill"
-                  style={{
-                    width: `${(row.mentors / maxValue) * 100}%`,
-                    background: 'linear-gradient(90deg, var(--color-info-500), var(--color-info-600))',
-                  }}
-                />
+              <div className="pd-dist-tracks">
+                <div className="pd-dist-line">
+                  <div className="pd-dist-track" title={`${row.students} students`}>
+                    <div
+                      className="pd-dist-fill"
+                      style={{
+                        width: `${(row.students / maxStudents) * 100}%`,
+                        background: 'linear-gradient(90deg, var(--color-navy-500), var(--color-navy-700))',
+                      }}
+                    />
+                  </div>
+                  <span className="pd-dist-track-value">{row.students}</span>
+                </div>
+                <div className="pd-dist-line">
+                  <div className="pd-dist-track" title={`${row.faculty} faculty`}>
+                    <div
+                      className="pd-dist-fill"
+                      style={{
+                        width: `${(row.faculty / maxFaculty) * 100}%`,
+                        background: 'linear-gradient(90deg, var(--color-gold-400), var(--color-gold-600))',
+                      }}
+                    />
+                  </div>
+                  <span className="pd-dist-track-value">{row.faculty}</span>
+                </div>
+                <div className="pd-dist-line">
+                  <div className="pd-dist-track" title={mentorTitle(row)}>
+                    <div
+                      className="pd-dist-fill"
+                      style={{
+                        width: `${share}%`,
+                        background: 'linear-gradient(90deg, var(--color-info-500), var(--color-info-600))',
+                      }}
+                    />
+                  </div>
+                  <span className="pd-dist-track-value pd-dist-track-value--share">
+                    {formatShare(share)}
+                  </span>
+                </div>
               </div>
             </div>
-          </div>
-        ))}
+          );
+        })}
       </div>
     </>
   );

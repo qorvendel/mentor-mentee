@@ -401,7 +401,9 @@ async function main() {
     // Personal + Family Information (direct edit)
     assert(after!.mobileNumber === '9445566778', `mobile not saved: ${after!.mobileNumber}`);
     assert(after!.address === '12 Gandhi Street, Tiruchengode', `address not saved: ${after!.address}`);
-    assert(after!.bloodGroup === 'O+ve' && after!.residentialType === 'HOSTELLER', 'blood group / residential type not saved');
+    // Legacy "O+ve" input is accepted, then persisted in the canonical form the
+    // blood-group domain uses everywhere else (see bloodGroup.util.ts).
+    assert(after!.bloodGroup === 'O+' && after!.residentialType === 'HOSTELLER', `blood group / residential type not saved: ${after!.bloodGroup}/${after!.residentialType}`);
     assert(after!.year === 2 && after!.section === 'C', `year/section = ${after!.year}/${after!.section}`);
     assert(after!.parent?.fatherName === 'Bhavana Father', `fatherName not saved: ${after!.parent?.fatherName}`);
     assert(after!.parent?.motherName === 'Bhavana Mother', `motherName not saved: ${after!.parent?.motherName}`);

@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { SearchableSchoolDropdown } from '../../components/common/SearchableSchoolDropdown';
 import { PageHeader } from '../../components/common/PageHeader';
+import { renderBloodGroupOptions, normalizeBloodGroup } from '../../utils/bloodGroup';
 
 interface CompleteProfileWizardProps {
   onCompleted: () => void;
@@ -33,7 +34,7 @@ export const CompleteProfileWizard: React.FC<CompleteProfileWizardProps> = ({ on
     mobileNumber: '',
     email: user?.email || '',
     dob: '',
-    bloodGroup: 'B+ve',
+    bloodGroup: 'B+',
     residentialType: 'DAY_SCHOLAR',
     address: '',
     fatherName: '',
@@ -87,7 +88,7 @@ export const CompleteProfileWizard: React.FC<CompleteProfileWizardProps> = ({ on
             email: s.email || prev.email,
             mobileNumber: s.mobile_number || '',
             dob: s.dob || '',
-            bloodGroup: s.blood_group || 'B+ve',
+            bloodGroup: normalizeBloodGroup(s.blood_group) || 'B+',
             residentialType: s.residential_type || 'DAY_SCHOLAR',
             address: s.address || '',
             fatherName: s.parent?.father_name || '',
@@ -289,8 +290,8 @@ export const CompleteProfileWizard: React.FC<CompleteProfileWizardProps> = ({ on
             <div className="form-group">
               <label className="form-label">Register Number (Permanent ID)</label>
               <input type="text" className="form-control" value={formData.registerNumber}
-                disabled style={{ backgroundColor: '#F1F5F9', fontWeight: 700, color: '#0B2545' }} />
-              <span style={{ fontSize: '0.7rem', color: '#64748B' }}>Fixed by Central Administration</span>
+                disabled style={{ backgroundColor: 'var(--surface-sunken)', fontWeight: 700, color: 'var(--text-primary)' }} />
+              <span style={{ fontSize: '0.7rem', color: 'var(--text-tertiary)' }}>Fixed by Central Administration</span>
             </div>
           </div>
 
@@ -298,12 +299,12 @@ export const CompleteProfileWizard: React.FC<CompleteProfileWizardProps> = ({ on
             <div className="form-group">
               <label className="form-label">Department</label>
               <input type="text" className="form-control" value={formData.departmentName}
-                disabled style={{ backgroundColor: '#F1F5F9' }} />
+                disabled style={{ backgroundColor: 'var(--surface-sunken)' }} />
             </div>
             <div className="form-group">
               <label className="form-label">Matriculation Batch</label>
               <input type="text" className="form-control" value={formData.batchName}
-                disabled style={{ backgroundColor: '#F1F5F9' }} />
+                disabled style={{ backgroundColor: 'var(--surface-sunken)' }} />
             </div>
           </div>
 
@@ -320,11 +321,12 @@ export const CompleteProfileWizard: React.FC<CompleteProfileWizardProps> = ({ on
             </div>
             <div className="form-group">
               <label className="form-label">Blood Group *</label>
-              <select className="form-control" value={formData.bloodGroup}
-                onChange={(e) => updateField('bloodGroup', e.target.value)}>
-                {['A+ve', 'A-ve', 'B+ve', 'B-ve', 'O+ve', 'O-ve', 'AB+ve', 'AB-ve'].map((bg) => (
-                  <option key={bg} value={bg}>{bg}</option>
-                ))}
+              <select
+                className="form-control"
+                value={formData.bloodGroup}
+                onChange={(e) => updateField('bloodGroup', e.target.value)}
+              >
+                {renderBloodGroupOptions(formData.bloodGroup)}
               </select>
             </div>
           </div>
@@ -408,7 +410,7 @@ export const CompleteProfileWizard: React.FC<CompleteProfileWizardProps> = ({ on
             </div>
           </div>
 
-          <h4 className="wizard-section-title">Sibling Particulars <span style={{ fontWeight: 400, color: '#64748B' }}>(Optional)</span></h4>
+          <h4 className="wizard-section-title">Sibling Particulars <span style={{ fontWeight: 400, color: 'var(--text-tertiary)' }}>(Optional)</span></h4>
           <div className="form-grid-2">
             <div className="form-group">
               <label className="form-label">Sibling Name</label>
@@ -527,12 +529,12 @@ export const CompleteProfileWizard: React.FC<CompleteProfileWizardProps> = ({ on
                 marginTop: '1rem',
                 marginBottom: '1.5rem',
                 padding: '1.25rem',
-                backgroundColor: '#F8FAFC',
+                backgroundColor: 'var(--surface-subtle)',
                 borderRadius: '8px',
-                border: '1px solid #CBD5E1',
+                border: '1px solid var(--border-color-hover)',
               }}
             >
-              <h4 style={{ fontSize: '0.9rem', fontWeight: 700, color: '#0B2545', margin: '0 0 1rem 0' }}>
+              <h4 style={{ fontSize: '0.9rem', fontWeight: 700, color: 'var(--text-primary)', margin: '0 0 1rem 0' }}>
                 Lateral Entry Details
               </h4>
               <div className="form-grid-3">
@@ -625,11 +627,11 @@ export const CompleteProfileWizard: React.FC<CompleteProfileWizardProps> = ({ on
               alignItems: 'flex-start',
               gap: '8px',
               padding: '10px 12px',
-              background: '#EFF6FF',
-              border: '1px solid #DBEAFE',
+              background: 'var(--surface-tint)',
+              border: '1px solid var(--tone-info-border)',
               borderRadius: '6px',
               fontSize: '0.8rem',
-              color: '#1E3A8A',
+              color: 'var(--tone-info-fg)',
               lineHeight: 1.45,
               marginBottom: '0.75rem',
             }}
@@ -650,7 +652,7 @@ export const CompleteProfileWizard: React.FC<CompleteProfileWizardProps> = ({ on
                   Semester {sem.semesterNumber < 10 ? `0${sem.semesterNumber}` : sem.semesterNumber}
                 </div>
                 <div className="semester-fields">
-                  <div style={{ gridColumn: '1 / -1', fontSize: '0.8rem', color: '#64748B' }}>
+                  <div style={{ gridColumn: '1 / -1', fontSize: '0.8rem', color: 'var(--text-tertiary)' }}>
                     Awaiting entry by your department
                   </div>
                 </div>
