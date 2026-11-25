@@ -9,9 +9,11 @@ import {
   type SubjectStatus,
 } from '../../api/client';
 import { useToast } from '../../context/ToastContext';
+import { useAuth } from '../../context/AuthContext';
 import { Modal } from '../../components/common/Modal';
 import { MultiSelect } from '../../components/common/MultiSelect';
 import { PageHeader } from '../../components/common/PageHeader';
+import { ExportDropdown } from '../../components/common/ExportDropdown';
 import { EmptyState } from '../../components/common/EmptyState';
 import { DashboardSkeleton } from '../../components/common/SkeletonLoader';
 import { NetworkErrorState } from '../error/NetworkErrorState';
@@ -53,14 +55,14 @@ import {
 const PAGE_SIZE = 10;
 
 const SEMESTER_LABEL: Record<number, string> = {
-  1: 'Sem 1',
-  2: 'Sem 2',
-  3: 'Sem 3',
-  4: 'Sem 4',
-  5: 'Sem 5',
-  6: 'Sem 6',
-  7: 'Sem 7',
-  8: 'Sem 8',
+  1: 'Sem 1 (Yr I)',
+  2: 'Sem 2 (Yr I)',
+  3: 'Sem 3 (Yr II)',
+  4: 'Sem 4 (Yr II)',
+  5: 'Sem 5 (Yr III)',
+  6: 'Sem 6 (Yr III)',
+  7: 'Sem 7 (Yr IV)',
+  8: 'Sem 8 (Yr IV)',
 };
 
 /** Departments of a subject as {id, code, name}, tolerating a legacy scalar row. */
@@ -158,6 +160,10 @@ function validateForm(form: FormState): Record<string, string> {
 
 export const AdminSubjectManagement: React.FC = () => {
   const toast = useToast();
+  const { user } = useAuth();
+  const isAdmin = user?.role === 'ADMIN';
+  const isHod = user?.role === 'HOD';
+  const subjectApi = useMemo(() => (isHod ? api.hod.subjects : api.admin.subjects), [isHod]);
 
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<ApiError | null>(null);
@@ -200,14 +206,14 @@ export const AdminSubjectManagement: React.FC = () => {
 
   // Load the filter vocabulary once.
   const loadMeta = useCallback(async () => {
-    const res = await api.admin.subjects.meta();
+    const res = await subjectApi.meta();
     setMeta(res.data);
-  }, []);
+  }, [subjectApi]);
 
   const loadList = useCallback(async () => {
     setListLoading(true);
     try {
-      const res = await api.admin.subjects.list({
+      const res = await subjectApi.list({
         search: searchDebounced,
         departmentId,
         semester,
@@ -223,7 +229,7 @@ export const AdminSubjectManagement: React.FC = () => {
     } finally {
       setListLoading(false);
     }
-  }, [searchDebounced, departmentId, semester, academicYear, subjectType, status, page]);
+  }, [subjectApi, searchDebounced, departmentId, semester, academicYear, subjectType, status, page]);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -259,7 +265,8 @@ export const AdminSubjectManagement: React.FC = () => {
   const openCreate = () => {
     setEditing(null);
     setFormErrors({});
-    setForm(emptyForm());
+    const defaultDepts = isHod && user?.departmentId ? [user.departmentId] : [];
+    setForm(emptyForm({ departmentIds: defaultDepts }));
     setFormOpen(true);
   };
 
@@ -303,10 +310,10 @@ export const AdminSubjectManagement: React.FC = () => {
     setSaving(true);
     try {
       if (editing) {
-        await api.admin.subjects.update(editing.id, payload);
+        await subjectApi.update(editing.id, payload);
         toast.success(`Subject ${payload.code} updated.`);
       } else {
-        await api.admin.subjects.create(payload);
+        await subjectApi.create(payload);
         toast.success(`Subject ${payload.code} created.`);
       }
       setFormOpen(false);
@@ -328,7 +335,7 @@ export const AdminSubjectManagement: React.FC = () => {
     const next: SubjectStatus = statusTarget.status === 'ACTIVE' ? 'INACTIVE' : 'ACTIVE';
     setStatusBusy(true);
     try {
-      await api.admin.subjects.setStatus(statusTarget.id, next);
+      await subjectApi.setStatus(statusTarget.id, next);
       toast.success(
         next === 'ACTIVE'
           ? `Subject ${statusTarget.code} activated.`
@@ -347,7 +354,7 @@ export const AdminSubjectManagement: React.FC = () => {
     if (!deleteTarget) return;
     setDeleteBusy(true);
     try {
-      await api.admin.subjects.remove(deleteTarget.id);
+      await subjectApi.remove(deleteTarget.id);
       toast.success(`Subject ${deleteTarget.code} deleted.`);
       setDeleteTarget(null);
       await Promise.all([loadList(), loadMeta()]);
@@ -402,15 +409,37 @@ export const AdminSubjectManagement: React.FC = () => {
       <PageHeader
         eyebrow={
           <>
-            <BookOpen size={13} /> Administration
+            <BookOpen size={13} /> {isAdmin ? 'Administration' : 'Department Management'}
           </>
         }
         title="Subject Management"
-        subtitle="Define the subjects each department may record marks for. Subjects filter by department, semester, academic year and regulation, and drive the marks upload workflow."
+        subtitle={
+          isAdmin
+            ? "Define the subjects each department may record marks for. Subjects filter by department, semester, academic year and regulation, and drive the marks upload workflow."
+            : "Define and manage the subjects for your department(s) and assigned academic years. Configure subjects for marks uploads and academic tracking."
+        }
         actions={
-          <button className="btn btn-primary btn-sm" onClick={openCreate}>
-            <Plus size={16} /> Add Subject
-          </button>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+            <ExportDropdown
+              onExport={async (fmt) => {
+                await api.admin.subjects.exportSubjects({
+                  format: fmt,
+                  departmentId: departmentId || undefined,
+                  semester: semester ? Number(semester) : undefined,
+                  academicYear: academicYear || undefined,
+                  subjectType: subjectType || undefined,
+                  status: status || undefined,
+                  search: searchDebounced || undefined,
+                  isHod,
+                });
+                toast.success(`Subjects catalogue exported in ${fmt.toUpperCase()}.`);
+              }}
+              label="Export Subjects"
+            />
+            <button className="btn btn-primary btn-sm" onClick={openCreate}>
+              <Plus size={16} /> Add Subject
+            </button>
+          </div>
         }
       />
 
@@ -419,7 +448,7 @@ export const AdminSubjectManagement: React.FC = () => {
         <div
           style={{
             display: 'grid',
-            gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))',
+            gridTemplateColumns: 'repeat(auto-fit, minmax(min(180px, 100%), 1fr))',
             gap: '0.75rem',
             alignItems: 'end',
           }}
@@ -460,7 +489,7 @@ export const AdminSubjectManagement: React.FC = () => {
               value={departmentId}
               onChange={(e) => setDepartmentId(e.target.value)}
             >
-              <option value="">All departments</option>
+              <option value="">{isHod ? 'All my departments' : 'All departments'}</option>
               {(meta?.departments ?? []).map((d) => (
                 <option key={d.id} value={d.id}>
                   {d.code} — {d.name}
@@ -759,7 +788,7 @@ export const AdminSubjectManagement: React.FC = () => {
         <div
           style={{
             display: 'grid',
-            gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))',
+            gridTemplateColumns: 'repeat(auto-fit, minmax(min(220px, 100%), 1fr))',
             gap: '0.85rem',
           }}
         >
@@ -814,6 +843,44 @@ export const AdminSubjectManagement: React.FC = () => {
             {formErrors.departmentIds && (
               <small style={{ color: 'var(--tone-danger-fg)' }}>{formErrors.departmentIds}</small>
             )}
+          </div>
+
+          <div className="form-group" style={{ gridColumn: '1 / -1', marginBottom: 0 }}>
+            <label className="form-label" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <span>Study Year Shortcut</span>
+              <small style={{ color: 'var(--color-slate-500)' }}>Quick-assign semesters by academic year</small>
+            </label>
+            <div style={{ display: 'flex', gap: '0.45rem', flexWrap: 'wrap' }}>
+              {[
+                { label: 'Year I (Sem 1 & 2)', sems: ['1', '2'] },
+                { label: 'Year II (Sem 3 & 4)', sems: ['3', '4'] },
+                { label: 'Year III (Sem 5 & 6)', sems: ['5', '6'] },
+                { label: 'Year IV (Sem 7 & 8)', sems: ['7', '8'] },
+              ].map((yr) => {
+                const allSelected = yr.sems.every((s) => form.semesters.includes(s));
+                return (
+                  <button
+                    key={yr.label}
+                    type="button"
+                    className={`btn btn-sm ${allSelected ? 'btn-primary' : 'btn-secondary'}`}
+                    style={{ fontSize: '0.75rem', padding: '0.2rem 0.55rem' }}
+                    onClick={() => {
+                      if (allSelected) {
+                        setForm({
+                          ...form,
+                          semesters: form.semesters.filter((s) => !yr.sems.includes(s)),
+                        });
+                      } else {
+                        const merged = Array.from(new Set([...form.semesters, ...yr.sems])).sort((a, b) => Number(a) - Number(b));
+                        setForm({ ...form, semesters: merged });
+                      }
+                    }}
+                  >
+                    {allSelected ? `✓ ${yr.label}` : `+ ${yr.label}`}
+                  </button>
+                );
+              })}
+            </div>
           </div>
 
           <div className="form-group">
@@ -1047,4 +1114,5 @@ export const AdminSubjectManagement: React.FC = () => {
   );
 };
 
+export const SubjectManagement = AdminSubjectManagement;
 export default AdminSubjectManagement;

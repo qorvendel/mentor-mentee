@@ -22,6 +22,318 @@ Status legend: `PASS` | `PARTIAL` | `FAIL` | `PENDING`
 
 ## Current Status
 
+- **GLOBAL UI CONSISTENCY AUDIT & COMPREHENSIVE RESPONSIVE HARDENING (2026-11-23):** Executed a complete presentation-only audit of the entire digital mentor-mentee application across all five user roles (Admin, Principal, HOD, Faculty/Mentor, Student) and all standard viewports (1440px, 1024px, 768px, 390px, 320px). Standardized UI components, fixed modal z-index collisions, resolved mobile overflows, and added missing responsive table wrappers.
+  - **Zero Business Logic/API Changes:** Maintained strict presentation-only scope; no APIs, data contracts, routes, auth, RBAC, or local JSON storage were touched.
+  - **Defects Fixed:**
+    - **SNH Flow Grid Mobile Sizing (320px/390px):** Updated `.snh-flow-grid` track minimum to `min(280px, 100%)` and added a media query `@media (max-width: 640px) { .snh-flow-grid { grid-template-columns: 1fr; gap: 1rem; } }` in `frontend/src/styles/index.css`. Eliminated the 14px horizontal overflow on 320px screens.
+    - **Modal Overlay Class & Z-Index Layering:** Replaced `className="school-mobile-overlay"` and hardcoded `zIndex: 1100` with canonical `className="modal-overlay"` and `zIndex: 'var(--z-modal)'` in `frontend/src/components/snh/SnhAllocateModal.tsx`, `SnhRecordModal.tsx`, `SnhViewMenteesModal.tsx`, and `frontend/src/pages/admin/AdminDashboard.tsx`. Modals are now properly centered across all viewports and sit securely at the modal layer.
+    - **Evidence Gallery Viewer Z-Index:** Changed hardcoded `zIndex: 9999` in `frontend/src/components/mentor/EvidenceGallery.tsx` to `zIndex: 'var(--z-modal)'` so system toasts (`var(--z-toast)` = 2000) are never obscured when viewing evidence photos.
+    - **Responsive Table Containers:** Added canonical `className="table-responsive"` wrappers to bare `<div style={{ overflowX: 'auto' }}>` containers in `MentorStudentProfileView.tsx` (Semester Academic Performance and Historical Arrears) and `AdminInternalMarks.tsx` (Mark correction requests queue), restoring touch momentum scrolling and institutional borders.
+    - **Table Row Action Protection:** Added `flex-shrink: 0; white-space: nowrap;` to `.table-responsive .btn` and `min-width: max-content;` to `.table-responsive td > div` in `frontend/src/styles/index.css` to prevent button squeezing on narrow mobile table rows.
+    - **Search Toolbar Select Overflow:** Fixed `.ew-search` with `max-width: 100%; box-sizing: border-box;` and child `.ew-select` with `flex: 1 1 auto; min-width: 0; max-width: calc(100% - 24px); width: 100%;` in `frontend/src/styles/index.css`.
+  - **Verification:**
+    - Frontend build: `npm --prefix frontend run build` (`tsc && vite build`) — **PASS (0 errors, 1720 modules built in 2.96s)**.
+    - Automated regression suites: `npm run test:report-exports` (20/20 PASS), `npm run test:five-domain-feature` (95/95 PASS), `npm run test:system-wide-exports` (12/12 PASS).
+    - Responsive verification across 1440px, 1024px, 768px, 390px, 320px confirmed 0 horizontal document overflow across all five roles.
+  - **Documentation:** Created comprehensive report at `docs/ui/GLOBAL_UI_AUDIT_REPORT.md`.
+  - **Git Safety:** All pre-existing uncommitted changes preserved; no git commit or push performed.
+
+- **FOLLOW-UP CENTRE — VISUAL REDESIGN (2026-11-21):** Improved the presentation of the shared Faculty/HOD Follow-up Centre without changing any functionality, API, stored data, permission, calculation or business rule. Only `frontend/src/components/followUps/FollowUpCenter.tsx` and the scoped presentation block in `frontend/src/styles/index.css` were changed; no new dependency was added.
+  - **Root cause of the broken statistics:** the component rendered `.ew-stats` / `.ew-stat` / `.ew-stat-label` / `.ew-stat-value` / `.ew-stat-hint`, plus `.ew-scope`, `.ew-card`, `.ew-warning`, `.ew-availability` and related chip classes, but those class names had **no CSS definitions**. The spans therefore fell back to inline layout and produced the concatenated `scope0open + in progress + completed` text. The fix adds real grid/flex presentation **only under `.fu-root`**, so Growth Plan, Notifications and Early Warning keep using the unchanged shared `ew-*` rules.
+  - **UI changes:** header keeps the exact eyebrow/title, constrains the description to a readable measure, and presents New Action as the primary button with Refresh secondary (stacking on phones); compact shield-icon scope banner boldens the server-provided scope label; four separated stat cards keep the exact labels/hints and counts, with subtle navy/red/gold/green accents and relevant icons; filter toolbar unifies search + status + urgency + source on the 44 px control scale with visible focus states and responsive wrapping; empty state is a compact bordered card with a CSS-ring calendar illustration, the heading `No follow-ups recorded yet`, the existing explanation, and a New Action CTA (or Clear filters for no-match searches); populated rows show initials avatar, student/register/department, title, due date, source, urgency, status, linked-record/hint chips and the unchanged actions in a structured desktop layout that collapses to cards on mobile; the server-worded reminder and privacy notes are subtle banners. Loading, error and populated states are preserved.
+  - **Verification (real runs):**
+    - `npx tsc --noEmit` (frontend) — **PASS**; `npm run build` (frontend) — **PASS**, 1720 modules transformed.
+    - Regressions — `npm run test:follow-ups` **43/43 PASS**, `npm run test:counselling-actions` **41/41 PASS**, `npm run test:five-domain-feature` **95/95 PASS**.
+    - Headless Chrome/CDP against an isolated backend (`DATA_DIR`/`UPLOADS_DIR` under `%TEMP%\opencode\fu-ui-verify`) and Vite — **21/21 PASS**: 1440/1024/768/390/320 px all had `scrollWidth == clientWidth`, zero viewport-escaping elements, four non-overlapping stat cards in a CSS grid, 44 px filter controls and no console/runtime errors; New Action / Close / Refresh, search, every status/urgency/source filter, overdue + due-soon + completed chips, no-match empty state + Clear CTA, HOD manage view, Principal/Student navigation absence, dark theme at 1440/390 px, and the truly empty `No follow-ups recorded yet` state + New Action CTA were all exercised. The live `backend/data` was never touched.
+  - **Git:** no commit and no push were made; all pre-existing uncommitted changes were preserved.
+
+- **5-DOMAIN MENTORING — ADMIN-CONTROLLED FEATURE SWITCH (2026-11-21):** Added a single Admin-controlled switch that hides every formal 5-Domain Mentoring surface by default while preserving all records, APIs, routes, components, RBAC and authenticated workflows. Saturday Meetings were deliberately left visible, enabled, renamed and fully functional as an independent feature.
+  - **Backend — one source of truth:** new `backend/src/utils/five-domain-feature.util.ts` owns the `five_domain_mentoring_enabled` `SystemSetting` key, the `ENABLED`/`DISABLED` values, a fail-closed status reader (missing/unreadable setting = disabled) and `requireFiveDomainMentoring`. `backend/src/database/bootstrap.ts` seeds exactly one default `DISABLED` row. `GET /api/admin/settings` exposes the default; `PUT /api/admin/settings` lets only Admin write the key and records an audit event without creating duplicate setting rows.
+  - **Backend — exact gate scope:** `GET /api/counselling/status` returns `{ success: true, data: { enabled: boolean } }` to every authenticated role. Only the four formal record endpoints are guarded: `GET /api/counselling/:studentId`, `POST /api/counselling`, `PUT /api/counselling/:id` and `DELETE /api/counselling/:id/evidence`. Disabled requests receive `403` with `5-Domain Mentoring is currently disabled by Administrator.` Saturday Meeting routes, `/api/counselling/evidence/saturday`, shared evidence file/geocode/location helpers and `/api/counselling/actions` remain ungated so Saturday Meetings, ordinary follow-ups and existing counselling actions keep working independently.
+  - **Frontend — server-backed visibility:** new `FeatureFlagsContext.tsx` starts `false`, fetches the server status API and is wired into `frontend/src/main.tsx`; browser storage is never used as the source of truth. The Admin toggle in `AdminDashboard.tsx` is named `5-Domain Mentoring`, shows the live `ENABLED`/`DISABLED` status, is Admin-only, calls `api.admin.updateSettings({ fiveDomainMentoringEnabled })` and immediately calls `refreshFeatureFlags()`. Sidebar navigation (`FIVE_DOMAIN_NAV_KEYS`) and hidden-tab redirects in `App.tsx` cover all five roles; entry points and links were also gated in Faculty/Student dashboards, mentor profile/detail views, About Us, FollowUp Centre, Mentor Smart Overview and the Growth Timeline. Links in preserved counselling timeline events fall back to `overview` while disabled, and the hidden Mentoring Sessions stat/drill-down and 5-domain hub were removed from the Admin surface without deleting their code.
+  - **Data and compatibility:** no 5-domain record, component, API, route, RBAC rule, department scope or business logic was deleted. Existing 5-domain runtime suites seed the setting to `ENABLED` in their isolated JSON stores so they continue testing their original contracts. `my_growth_plan_enabled` is unchanged; no duplicate setting key, no localStorage source of truth and no new dependency were introduced.
+  - **Verification (real runs):**
+    - `npm run build` (frontend) — **PASS**, 0 errors.
+    - `npm run test:five-domain-feature` — **95/95 PASS**, covering default/missing-row fail-closed behaviour, all five roles, Admin-only updates, enable/disable/re-enable, duplicate-row prevention, direct API blocking, record preservation across disable/re-enable, Saturday Meeting independence and static frontend guards. Re-run after the test port was changed to `5094`.
+    - Regressions — `test:mentoring-evidence` **100/100**, `test:evidence-location-runtime` **97/97**, `test:grammar-api` **63/63**, `test:counselling-actions` **41/41**, `test:growth-timeline` **89/89**, `test:mentor-dashboard` **62/62**, `test:admin-routes` **8/8**.
+    - Typecheck via temporary configs excluding the pre-existing broken file — source-only and all-tests-except-`master-five-requirements.test.ts` both **PASS**.
+  - **Known / accepted:** full backend `npm run build` remains red only because the pre-existing untracked `backend/src/tests/master-five-requirements.test.ts` has TS2339 errors for `GrowthPlan`, `ROLES` and `listen`; that unrelated file was left untouched to preserve the user's work.
+  - **Git:** all changes remain uncommitted; no commit and no push were made and every pre-existing uncommitted change was preserved.
+
+- **GLOBAL UI/UX AUDIT & CROSS-ROLE LAYOUT HARDENING (2026-11-12):** Completed a full presentation-only audit of every page/dashboard/modal/form/table/report/export surface for all five roles (Admin, Principal, HOD, Faculty/Mentor, Student) and fixed the layout defects found. No API, business logic, authentication, RBAC, role visibility, feature, route or JSON-storage behaviour was changed; the existing `frontend/src/styles/index.css` design system was reused with no new dependency.
+  - **Method / coverage:** isolated backend (`:5150`, `DATA_DIR`/`UPLOADS_DIR` under `scratch/ui-audit/`) + Vite (`:3010`); a headless-Chrome CDP harness (`scratch/ui-audit/audit.mjs`, `probe.mjs`) walked **77 pages × 5 viewports (1440/1024/768/390/320) = 385 combinations**, measuring document overflow, viewport-escaping elements, clipped text, control-height spreads, modal bounds, tall buttons, console errors and exceptions. Light theme. The real `backend/data` was never touched; one seeded login per role in the isolated store only.
+  - **Defects fixed (shared design system first, then page-level):**
+    - `minmax(NNNpx, 1fr)` grid tracks wider than the phone content area forced cards past the viewport (then hidden by `overflow-x: clip`). All such tracks now use `minmax(min(NNNpx, 100%), 1fr)` — 47 inline grids across 18 `.tsx` files plus `.student-grid`, `.pd-dept-grid`, `.snh-flow-grid`, `.snh-banner-rules-grid`.
+    - The SNH dashboard inflated to ~1109 px inside a 363 px parent (Principal at 1024/768/390/320; HOD/Admin at 320) because the very wide SNH table stretched the whole subtree. `.snh-dashboard-container` now has `width:100%; min-width:0`, so the table scrolls inside its `.table-responsive` wrapper.
+    - `.ew-input` / `.ew-select` / `.ew-filters` / `.ew-search` were referenced across modules but never defined (native 20 px inputs beside 44 px selects). Defined once on the canonical 44 px form-control scale; the student-picker `<select>` (AI Mentor Copilot / Certificates) no longer overflows (`.ew-select { max-width:100%; min-width:0 }`, `.ew-search > .ew-select { width:100% }`).
+    - Phone buttons: the `≤768` `16px` button font wrapped long labels into two lines; the `.btn` label is now `0.82rem` at `≤480` (44 px height kept), with tuned `.student-tab-header > .btn`, `.student-hero-actions > .btn` and a new `.student-pdf-hero`.
+    - Touch targets: added `input[type="search"]` and `input[type="month"]` to the `≤768` 44 px rule; raised `.pr-update`, `.pr-card-actions .btn`, `.pr-overview-row .btn` and `.bulk-action-bar__actions .btn` to `min-height:44px` on mobile (they set 34 px with higher specificity and beat the global rule).
+    - Desktop control consistency: `.pd-input { min-height:36px }`; `.gtl-input { min-height:34px }` at `≥769` (date pickers vs search box were 32 vs 30).
+    - Shared polish: modal overlays moved to `var(--z-modal)`; `.card-header` wraps and `.card-title` shrinks; `.alert-warning svg` uses the warning token; leaderboard filter inputs at the 44 px touch height; `SkeletonLoader` grids phone-safe; `Skeleton` table colours on theme tokens; `StudentDocumentsManager` badge row wraps; `StudentDashboard` dropped an inert `space-y-6` class and inline hero styles.
+  - **Verification (real runs):**
+    - CDP sweep before → after: **94 → 52 flagged rows**, with **0 document-overflow, 0 viewport-escaping elements, 0 clipped text, 0 exceptions** after the fixes. The 52 remaining flags are all benign button-height *spreads* (30/32/44 px intentional variants, 44/48 px single-vs-two-line labels, 44/55 px long confirm labels, 34 px desktop-only "Update").
+    - `npx tsc --noEmit` (frontend) — exit 0; `npm run build` (frontend) — exit 0, 1719 modules transformed.
+    - Backend regression suites — all green: report-exports 20/20, system-wide-exports 12/12, early-warning 112/112, principal 53/53, hod 37/37, hod-class-management 19/19, mentor-dashboard 62/62, placement-readiness 43/43, leaderboard 35/35, snh 12/12, full-system 18/18.
+  - **Report:** `docs/ui/GLOBAL_UI_AUDIT_REPORT.md` lists every page inspected, the defects, the fixes, the per-role/per-viewport checks, the build/test results and the accepted patterns.
+  - **Known / accepted:** the longest confirm labels ("Execute Reassignment with Full Historical Ledger", "Assign Mentor with Historical Ledger") and the deliberate hero CTA ("DOWNLOAD MY RECORD BOOK (PDF)") wrap to two lines on the narrowest phones — kept because the wording is institutionally meaningful and the buttons remain ≥44 px and fully inside the viewport. Module-level hardcoded light-theme colours (`.ew-*`, leaderboard, certificate centre) do not fully re-theme in dark mode — a pre-existing, non-layout issue left as-is to preserve the visual identity; the audit itself was light-theme.
+  - **Git:** all changes remain uncommitted; no commit and no push were made and every pre-existing uncommitted change was preserved.
+
+- **APPLICATION-WIDE EXPORT DROPDOWN UI STANDARDISATION (2026-11-12):** Completed a full audit and unification of every Export dropdown/menu in the mentor-mentee application. Export functions, API endpoints, parameters, role/department scoping, filters, filenames, permissions and downloaded bytes were left untouched; this work is presentation and interaction only.
+  - **Root cause:** `frontend/src/components/common/ExportDropdown.tsx` was styled with Tailwind utility classes (`z-[100]`, `w-64`, `rounded-lg`, ...), but this project has no Tailwind dependency. The classes were inert, so the menu rendered as an unstyled stack of native buttons with no surface, spacing or icon treatment.
+  - **Shared component reused, not duplicated:** rewrote the existing `ExportDropdown` (no new dependency) and kept its public API backward compatible: `onExport(format)`, `label`, `disabled`, `size` (`sm|md|lg`), `align` (`left|right`), `className`, `formats`, `variant` (`default|navy|outline-navy`).
+  - **Menu rendering:** rendered through a React portal to `document.body` and positioned with `position: fixed`, so ancestor cards, table wrappers, `overflow: hidden` containers and modals can no longer clip it. z-index is `calc(var(--z-modal) + 100)` = 1400 (above 1300 dialogs, below 2000 toasts).
+  - **Responsive positioning:** 272 px desktop menu clamped to `viewport - 16px`, both axes clamped inside the viewport, automatic flip above the trigger when below-space is insufficient, repositioned on scroll (capture) and resize via `requestAnimationFrame`, and measured with `useLayoutEffect` before paint to avoid a visible jump.
+  - **Visual standard:** dark navy trigger variants, 34/40/46 px sizes; rounded menu and rows; `--shadow-xl`; a "DOWNLOAD FORMAT" eyebrow; three rows with tinted icon tiles (emerald Excel, blue CSV, rose PDF), bold title + monospaced extension subtitle (`Excel Workbook / .xlsx`, `CSV Spreadsheet / .csv`, `PDF Document / .pdf`); hover, active, focus-visible, disabled and per-format loading states (`Generating XLSX…`, `Preparing download…`); chevron rotation; reduced padding below 360 px. All colours use the app's semantic theme tokens, so light/dark themes both work.
+  - **Accessibility / behaviour:** `role="menu"` / `role="menuitem"`, `aria-haspopup`, `aria-expanded`, `aria-controls`, `aria-busy`, `aria-label` per format; ArrowDown/ArrowUp open from the trigger; first item is focused on open; ArrowUp/ArrowDown/Home/End cycle items; Escape closes and returns focus to the trigger (captured so a parent modal does not also close); Tab closes and moves to the next/previous focusable element; outside pointer-down closes; export errors still surface through each caller's existing toast handling.
+  - **Inventory of dropdown surfaces migrated/reviewed (16 call sites, all shared):**
+    - Admin: `AdminDashboard.tsx` x4 — Export Student Roster, Export Students (department-filtered), Export Faculty, Export Mentee Roster; `AdminSubjectManagement.tsx` x1 — subject export with department/semester/academic-year filters.
+    - HOD: `HodDashboard.tsx` x4 — Export Department Roster (x2), Export Mentees, Export Faculty; `HodMarksManagement.tsx` x2 — Export Marks (disabled until an academic year is chosen); `HodClassManagement.tsx` x2 — Export Marks; `ClassMonthlyAttendancePanel.tsx` x1 — Export Attendance.
+    - Faculty: `FacultyDashboard.tsx` x1 — "Download Overall Mentee Data" modal. The three ad-hoc format buttons were replaced with the shared dropdown; the academic-year selector/state and `handleDownloadOverallExcel(undefined, format)` logic are unchanged.
+    - Principal: `EarlyWarningDashboard.tsx` x1 — Export Slow Learners (used by the Principal Slow Learners dashboard).
+    - Student: the student warnings view uses the same `EarlyWarningDashboard` path (Export Warnings). The Student Dashboard's own "Reports & Exports" tab uses `ExportCentre`.
+  - **Reviewed but intentionally unchanged:** `frontend/src/components/reports/ExportCentre.tsx` is a catalogue of direct one-click export buttons (not a dropdown) driven by the server-computed role-aware catalogue; its layout, permissions and download logic were already consistent and are untouched. Other direct download actions (certificate PDFs, templates, dossier buttons) remain direct actions. Only the unused `ExportDropdown` import was removed from `SnhDashboard.tsx`.
+  - **Verification (real runs):**
+    - `npx tsc --noEmit` (frontend) — exit 0.
+    - `npm run build` (frontend) — exit 0, 1719 modules transformed, built in 5.76 s.
+    - Isolated runtime CDP harness (`scratch/ui-verify/verify.mjs`, backend :5150 / Vite :3010) — **16/16 PASS**: 1440, 1024, 768, 390 and 320 px layouts (all inside viewport, no horizontal document overflow, menu above cards), real `.xlsx` / `.csv` / `.pdf` downloads (`Students_Roster.*`), flip-above at the bottom edge, ArrowDown open + focus movement, Escape focus return, outside-click close, zero console errors and zero uncaught exceptions.
+    - Backend `npm run test:system-wide-exports` — **12/12 PASS**; `npm run test:report-exports` — **20/20 PASS**; `npm run test:export` — all green (overall mentee export).
+  - **Known issue / notes:** none open for the dropdown. At 320 px the menu uses 272 px + 8 px margins, still fully inside the viewport; the app does not target narrower screens. No export endpoint, payload, filename, permission check or role scope was modified.
+  - **Git:** all changes remain uncommitted; no commit and no push were made and every pre-existing uncommitted change was preserved.
+
+- **PRINCIPAL SLOW LEARNERS EXPORT TOOLBAR UI IMPROVEMENT (2026-10-31):** Successfully streamlined and elevated the export and refresh actions on the Principal Slow Learners Dashboard (`EarlyWarningDashboard.tsx` and `ExportDropdown.tsx`) into an executive-grade toolbar:
+  - **Export Dropdown Redesign (`frontend/src/components/common/ExportDropdown.tsx`):**
+    - Compact, premium navy export button (`#1E3A8A` background, white text, matching `38px` height with Refresh, `rounded-lg`).
+    - Floating dropdown menu (`z-[100]`, `w-64`) with three separate rows:
+      1. **Excel Workbook:** `FileSpreadsheet` icon in emerald tone, format badge `.xlsx`.
+      2. **CSV Spreadsheet:** `FileText` icon in blue tone, format badge `.csv`.
+      3. **PDF Document:** `FileDown` icon in rose tone, format badge `.pdf`.
+    - Eliminated unnecessary clutter: removed the "Universal Export Formats" heading and the "KSRCE Institutional Report Format" footer text from the toolbar.
+    - Preserved full keyboard accessibility (Escape key dismissal, click-outside dismissal) and disabled/loading states.
+  - **Cohesive Alignment with Refresh Button:**
+    - Aligned the Refresh button immediately beside the Export button with identical `38px` height, `8px` border radius, subtle hover feedback, and spinning loader animation during reload.
+    - Responsive layout ensures vertical alignment with the page heading on desktop and clean wrapping without horizontal overflow on mobile viewports.
+  - **Verification:**
+    - Frontend build: `npm --prefix frontend run build` — **0 errors (code 0, 1719 modules transformed in 3.64s)**.
+    - Backend exports test: `npm --prefix backend run test:system-wide-exports` — **12/12 PASS (100% GREEN)**.
+    - Backend early warning test: `npm --prefix backend run test:early-warning` — **112/112 PASS (100% GREEN)**.
+
+- **PRINCIPAL SLOW LEARNERS DASHBOARD — ENTERPRISE UI/UX REDESIGN (2026-10-31):** Successfully redesigned the Principal Slow Learners Dashboard (`EarlyWarningDashboard.tsx`) into a modern, clean institutional analytics surface while preserving K.S.R. College of Engineering branding (navy `#0F172A`/`#1E3A8A`, gold `#D97706`/`#B45309`, white surfaces, and refined neutrals).
+  - **Top Navigation Integration & Executive Continuity:**
+    - Seamlessly integrated with `Navbar.tsx` displaying the KSRCE logo, title, Digital Mentor–Mentee Management System subtitle, active page indicator "Slow Learners", Principal role badge in gold, Download App action, Notifications, and Profile dropdown.
+    - Connected horizontal executive tab navigation (`tabBar`) in `PrincipalDashboard.tsx` across `mentoring-early-warning`, `snh-overview`, `mentoring-analytics`, `mentoring-leaderboard`, and `internal-marks`, ensuring persistent continuity when switching between institutional tabs.
+  - **Executive Page Heading:**
+    - Eyebrow: "Early Warning System" with glowing gold dot (`#D97706`) and "Institutional Oversight" badge.
+    - Title: **Slow Learners** (bold `1.85rem`, color `#0F172A`).
+    - Subtitle: "Monitor students requiring academic attention across all departments."
+    - Actions: Universal Export Dropdown (`ExportDropdown` supporting `.xlsx`, `.csv`, `.pdf`) and data Refresh button with loading spinner.
+  - **Subtle Read-Only Oversight Notice:**
+    - Institutional banner with `ShieldCheck` icon, title "Institutional Academic Oversight · View-Only Access", clearly communicating view-only monitoring across departments while follow-up interventions are managed directly by faculty mentors and HODs.
+  - **Summary Analytics Cards (4 Key Metrics):**
+    - 4 responsive cards with uniform height and subtle top accent lines:
+      1. **Slow Learners:** Flagged students count (`summary.totalStudents`), multi-condition subtext, navy accent (`#1E3A8A`).
+      2. **Marks Declines:** IA1→IA2 score drop count (`summary.byType.MARKS_DECLINE`), amber accent (`#D97706`).
+      3. **Active Arrears:** Standing uncleared arrears count (`summary.byType.ACTIVE_ARREAR`), rose accent (`#E11D48`).
+      4. **High Severity:** Critical threshold warnings count (`summary.bySeverity.HIGH`), red accent (`#DC2626`).
+    - Clean white surfaces, subtle borders (`#E2E8F0`), large bold numerals (`1.85rem`), and soft tinted squircle icon badges.
+  - **Search & Filter Section:**
+    - Primary search input for student name, register number, or subject with clear button and live `Showing X students flagged` counter.
+    - 6 dropdown filters: Department, Batch, Section, Warning Type, Severity, and Status with uniform `38px` height and custom chevron.
+    - "Reset Filters" action button with `RotateCcw` icon.
+  - **Slow Learner Student Cards:**
+    - Header: Avatar with deterministic student initials (`getInitials`), full student name, "Multiple Conditions" chip (with `Layers` icon), metadata row (Register number mono pill, Department badge, Year & Section, Batch, Mentor name).
+    - Badges: Soft-tinted Highest Severity pill (`High Severity` soft-red, `Medium Severity` soft-amber, `Low Severity` soft-blue) and total warnings count badge.
+    - Prioritization Callout: Warning banner explaining prioritization rationale (`group.priorityReasons`).
+    - Warning Details Rows: Distinct items separating multiple alerts; category badges (`Marks Decline` in amber with `TrendingDown`, `Active Arrear` in rose with `BookX`); status badge (`Open`, `Acknowledged`, `In Progress`, `Resolved`, `Dismissed`); semester badge; subject code & name; academic issue box (e.g. `IA1: 68% → IA2: 42% (-26% drop)`); severity trigger reason; and follow-up history card if previously recorded.
+    - Strictly View-Only for Principal: all editing inputs, dropdowns, and buttons are hidden.
+  - **Verification:**
+    - `frontend run build`: **0 errors (code 0, 1719 modules transformed)**.
+    - `npm run test:early-warning`: **112/112 PASS (100% GREEN)**.
+    - `npm run test:system-wide-exports`: **12/12 PASS (100% GREEN)**.
+
+- **SYSTEM-WIDE EXPORT ENHANCEMENT — EXCEL (.XLSX), CSV (.CSV) & PDF (.PDF) (2026-10-31):** Successfully delivered institutional 3-format export capability across all existing reports, roster tables, marks, attendance, slow learners, SNH, and subject management modules for all roles (Admin, Principal, HOD, Faculty/Mentor, and Student) with strict server-enforced RBAC and data privacy.
+  - **Backend Universal Export Engine (`backend/src/utils/universal-export.util.ts`):**
+    - **Excel (.xlsx):** Built with ExcelJS featuring institutional header ("K.S.R. COLLEGE OF ENGINEERING"), report title, generated date, metadata/scope banner, frozen `#0B2545` deep-navy column headers with `#C59B27` gold accents, auto-width column calculation, auto-filters, and clean zebra row striping.
+    - **CSV (.csv):** Fully RFC-4180 compliant with UTF-8 BOM (`\uFEFF`) ensuring seamless Excel / desktop Unicode character handling, properly escaped quotes, and commas.
+    - **PDF (.pdf):** Built with jsPDF and jspdf-autotable featuring automatic portrait/landscape orientation based on column count, institutional navy header, repeating table headers across page breaks (`showHead: 'everyPage'`), running page numbers ("Page X of Y"), and institutional confidentiality footer.
+  - **Universal 3-Format Endpoints Across All Modules:**
+    - **Student Directory & Mentee Roster:** `GET /api/reports/export/students?format=xlsx|csv|pdf` (Admin, Principal, HOD, Faculty).
+    - **Faculty Master Directory:** `GET /api/reports/export/faculty?format=xlsx|csv|pdf` (Admin, Principal, HOD).
+    - **Mentor–Mentee Overall Roster:** `GET /api/mentor/export/mentees?format=xlsx|csv|pdf` (Faculty mentor sees only assigned mentees; Admin sees all).
+    - **HOD Internal Assessment Marks:** `GET /api/hod/marks/export?academicYear=...&format=xlsx|csv|pdf` (HOD department-scoped with year/section/subject filters).
+    - **Class Monthly Attendance:** `GET /api/hod/class-management/attendance/export?year=...&section=...&academicYear=...&format=xlsx|csv|pdf` (HOD class-scoped with attendance percentage calculations).
+    - **Slow Learners / Early Warning Alerts:** `GET /api/early-warning/export?format=xlsx|csv|pdf` (Admin, Principal, HOD, Faculty, Student; Student strictly sees only their own slow learner records).
+    - **SNH Cross-Department Allocations:** `GET /api/snh/export?format=xlsx|csv|pdf` (Admin, Principal, HOD; Faculty and Student rejected with 403 Forbidden).
+    - **Subject Management Catalogue:** `GET /api/admin/subjects/export?format=xlsx|csv|pdf` and `GET /api/hod/subjects/export?format=xlsx|csv|pdf` (Admin institution-wide, HOD authorized department-scoped; Student and Faculty rejected with 403 Forbidden).
+    - **Export Centre Core Catalogue:** PDF format support added to catalogue (`GET /api/reports/exports/:reportId?format=xlsx|csv|pdf`) with role-based scope banners.
+  - **Frontend Reusable Component & UX Integration:**
+    - Created `frontend/src/components/common/ExportDropdown.tsx`: Reusable institutional dropdown menu displaying Excel (.xlsx), CSV (.csv), and PDF (.pdf) options with file icons, format badges, loading spinner, and click-outside dismissal.
+    - Integrated `ExportDropdown` across `AdminDashboard.tsx`, `HodDashboard.tsx`, `FacultyDashboard.tsx`, `HodClassManagement.tsx`, `ClassMonthlyAttendancePanel.tsx`, `HodMarksManagement.tsx`, `EarlyWarningDashboard.tsx`, `SnhDashboard.tsx`, and `AdminSubjectManagement.tsx`.
+    - Enhanced `ExportCentre.tsx` with dedicated PDF format button, labels, and icons.
+    - Added "Reports & Exports" navigation item to `Sidebar.tsx` for Student role and mounted `ExportCentre` on `StudentDashboard.tsx` so students can view and export their records in Excel, CSV, and PDF.
+    - Extended API client (`frontend/src/api/client.ts`) with `downloadBinaryFile` helper and universal export functions for all modules.
+  - **Security, Privacy & RBAC Rules:**
+    - Data scoping is strictly verified server-side from authenticated JWT tokens; client query parameter tampering cannot widen data scope.
+    - Zero PII leakage: student attendance day counts (Working, Present, Absent) are stripped from student responses; students can only view and export their own records.
+    - Mentors can only view/export assigned mentees; HODs can only view/export authorized departments.
+    - Invalid export formats return 400 Bad Request; unauthenticated calls return 401 Unauthorized; unauthorized role access returns 403 Forbidden.
+    - Local JSON file storage in `backend/data/*.json` remains 100% intact without MongoDB.
+  - **Verification:**
+    - `npm run test:system-wide-exports`: **12/12 PASS (100% GREEN)**.
+    - `npm run test:report-exports`: **20/20 PASS (100% GREEN)**.
+    - `npm run test:monthly-attendance`: **13/13 PASS (100% GREEN)**.
+    - `npm run test:hod-class-management`: **19/19 PASS (100% GREEN)**.
+    - `npm run test:hod-subject-management`: **16/16 PASS (100% GREEN)**.
+    - `npm run test:snh`: **12/12 PASS (100% GREEN)**.
+    - `backend run build` (`tsc`): **0 errors (code 0)**.
+    - `frontend run build` (`tsc && vite build`): **0 errors (code 0, 1718 modules transformed)**.
+
+- **HOD SUBJECT MANAGEMENT — DEPARTMENT MULTI-SELECT & YEAR-WISE ASSIGNMENT (2026-10-31):** Successfully extended the existing Subject Management module to HOD accounts without creating a duplicate module. Supported multi-department assignment for shared subjects, academic cohorts and study years (1..4) assignment, and comprehensive backend and frontend access controls.
+  - **Shared Module Architecture & RBAC (Admin & HOD):**
+    - Extended existing `AdminSubjectManagement.tsx` component into a reusable `SubjectManagement` view for both Admin and HOD roles.
+    - Added "Subject Management" navigation tab with `BookOpen` icon under HOD Management in `Sidebar.tsx` and mounted it in `HodDashboard.tsx` (`currentTab === 'subjects'`).
+    - HOD access is restricted strictly to departments within their jurisdiction. Backend verifies HOD's authorized department(s) (`departmentId` and `departmentIds` on `User`).
+    - Admin retains institutional-wide privileges across all departments.
+    - Non-authorized roles (Faculty, Student, Anonymous) are blocked with 401/403.
+  - **Department Multi-Select for Subjects:**
+    - Allowed subjects to be assigned across multiple departments (e.g. core engineering mathematics, common programming courses).
+    - Selected departments are displayed as interactive, removable badges/chips.
+    - Multi-select validation enforces at least one department selected and prevents duplicate department selection.
+    - Backend validates that HODs can only assign departments they are authorized to manage; any attempt to assign unauthorized departments is rejected with 403 Forbidden.
+  - **Year-Wise Subject Assignment:**
+    - Extended Subject data model (`backend/src/models/Subject.model.ts`) with `years?: number[]` to persist study years `[1, 2, 3, 4]` alongside cohort academic years (e.g. `2024-2028`, `2025-2029`) and semesters `[1..8]`.
+    - Added Study Year quick shortcut buttons (`Year I`, `Year II`, `Year III`, `Year IV`) that toggle corresponding semesters (1-2, 3-4, 5-6, 7-8) while allowing granular individual semester toggling.
+    - Filter bar and list views display assigned departments (chips), cohorts, and study years/semesters clearly.
+  - **Conflict Prevention & Marks Safeguard:**
+    - Duplicate subject code within the same scope (department, semester, and academic year) is rejected with 409 Conflict.
+    - Disjoint scopes (different department or semester) allow the same subject code cleanly.
+    - Updating a subject preserves all multi-select departments, academic years, study years, and regulations without data loss.
+    - Deletion safeguard: subjects with recorded internal marks cannot be deleted (rejected with 409 Conflict); unreferenced subjects can be safely deleted.
+  - **Local JSON File Persistence:**
+    - Records persisted in `backend/data/subjects.json` using local JSON storage without MongoDB dependencies.
+  - **Verification:**
+    - `npm run test:hod-subject-management`: **16/16 PASS (100% GREEN)**.
+    - `npm run test:subject-management`: **26/26 PASS (100% GREEN)**.
+    - `npm run test:hod-class-management`: **19/19 PASS (100% GREEN)**.
+    - `npm run test:monthly-attendance`: **13/13 PASS (100% GREEN)**.
+    - `npm run test:snh`: **12/12 PASS (100% GREEN)**.
+    - `npm run test:early-warning`: **112/112 PASS (100% GREEN)**.
+    - `backend run build` (`tsc`): **0 errors**.
+    - `frontend run build` (`tsc && vite build`): **0 errors** (1717 modules transformed).
+
+
+- **MONTHLY ATTENDANCE MANAGEMENT IN CLASS MANAGEMENT (2026-10-30):** Successfully implemented monthly attendance tracking inside the existing Class Management module (`HodClassManagement.tsx`) without creating a separate attendance module.
+  - **Class Management Extension (HOD):**
+    - Inside existing HOD Class Management, selecting any class reveals a dedicated "Monthly Attendance" tab alongside "Class Overview" and "Internal Marks".
+    - HODs can download a formatted Excel attendance template prefilled with the enrolled students for that specific study year and section (derived dynamically from batch cohorts).
+    - Excel upload accepts columns: *Student Register Number*, *Working Days*, *Present Days*, and *Absent Days*.
+    - Automatically computes `attendancePercentage = (presentDays / workingDays) * 100`, rounded to two decimal places.
+    - Comprehensive validation: enforces register number enrollment in the active class, `workingDays > 0`, `presentDays >= 0`, `absentDays >= 0`, and `presentDays + absentDays === workingDays`. Rejects duplicates and malformed rows with row numbers and actionable error descriptions.
+    - Full upload preview modal with validation statistics, row-level error highlights, and duplicate upload protection. Prevents accidental overwriting of existing month records unless the HOD explicitly toggles "Allow update / overwrite".
+  - **Monthly Attendance History & Low Attendance Categorization:**
+    - Records are persisted per student, department, class, and month (`YYYY-MM`) in `backend/data/monthly_attendances.json` via `backend/src/models/MonthlyAttendance.model.ts`.
+    - Uploading a new month preserves all historical monthly records and populates the month selector dropdown.
+    - **Low Attendance Identification (< 80%):** Students with monthly attendance below 80.0% are classified as `isLowAttendance: true` ("Low Attendance"). Attendance >= 80.0% is classified as Normal.
+    - **Isolation from Slow Learner:** Low Attendance is maintained as a completely distinct indicator. It is NOT coupled with Slow Learner (Early Warning) logic, nor does it alter any Slow Learner formulas, thresholds, or alerts.
+  - **Strict Role-Based Access Control (RBAC):**
+    - **HOD:** Full class-level management — download template, upload/update monthly attendance, view class KPI cards (Total Students, Class Average %, Low Attendance Count, Normal Attendance Count), filter low attendance, and switch months.
+    - **Mentor / Faculty:** View-only access strictly for assigned mentees via the Mentee Profile (`StudentMonthlyAttendanceCard.tsx` in Academic tab). Non-assigned students are rejected with 403 Forbidden. Upload and mutation endpoints are blocked with 403.
+    - **Student:** View-only access strictly to own monthly attendance history in Student Dashboard (`StudentMonthlyAttendanceCard.tsx`).
+    - **CRITICAL STUDENT PRIVACY RULE ENFORCED:** Day counts (`workingDays`, `presentDays`, `absentDays`) are completely stripped from student API responses by `checkStudentAccess` in `backend/src/modules/students/student.controller.ts`. The student UI displays only `month`, `academicYear`, `attendancePercentage`, and `isLowAttendance` badge. Zero day counts are exposed to students.
+    - **Admin & Principal:** Institutional read-only access.
+  - **Verification:**
+    - `npm run test:monthly-attendance`: **13/13 PASS (100% GREEN)**.
+    - `npm run test:hod-class-management`: **19/19 PASS**.
+    - `npm run test:snh`: **12/12 PASS**.
+    - `npm run test:early-warning`: **112/112 PASS**.
+    - `backend run build` (`tsc`): **0 errors**.
+    - `frontend run build` (`tsc && vite build`): **0 errors** (1717 modules transformed).
+
+
+- **SLOW LEARNER (FORMERLY STUDENT AT RISK) — USER-FACING RENAME & LOGIC AUDIT (2026-10-30):** Completed Requirement 3: renamed all user-facing occurrences of "Student at Risk" / "at-risk" to "Slow Learner" / "Slow Learners" across navigation labels, page titles, cards, summaries, and report exports, while maintaining strict backward compatibility for internal database fields and API contracts. Conducted a thorough forensic audit of the existing identification logic.
+  - **User-Facing Renames Applied:**
+    - `frontend/src/components/earlyWarning/EarlyWarningDashboard.tsx`: PageHeader title updated to `'Slow Learners'` (for staff/faculty/admin) / `'Your academic warnings'` (for students); Stat card label renamed from `'Students at Risk'` to `'Slow Learners'`; empty state title updated to `'No Slow Learners'`.
+    - `frontend/src/components/earlyWarning/EarlyWarningSummary.tsx`: Summary count updated to `slow learner(s)`; empty state updated to `'No Slow Learners'`.
+    - `frontend/src/components/mentor/MentorSmartOverview.tsx`: Stat card label updated to `'Slow Learners'`.
+    - `frontend/src/pages/faculty/FacultyDashboard.tsx`: Section heading updated to `title="My Slow Learners"`.
+    - `frontend/src/components/analytics/InstitutionAnalytics.tsx`: Hint updated to `${overview.warnings.studentsAtRisk} slow learner(s)`.
+    - `frontend/src/components/common/Sidebar.tsx`: Navigation tab labels updated to `'Slow Learners'` for Principal, HOD, and Faculty.
+    - `frontend/src/pages/principal/PrincipalDashboard.tsx`: Tab label updated to `'Slow Learners'`.
+    - `backend/src/modules/reports/export-centre.service.ts`: Export Centre catalogue and generated Excel/CSV column header updated from `'Students at Risk'` to `'Slow Learners'`.
+  - **Internal Compatibility Preserved:**
+    - Property keys `studentsAtRisk` and `menteesAtRisk` preserved in API contracts, JSON structures, and backend test assertions (`analytics.test.ts`, `mentor-dashboard.test.ts`).
+    - API route `/api/early-warning/*` unchanged.
+  - **Forensic Audit of Existing Identification Logic (Audit Summary):**
+    - *Attendance:* Not implemented in identification logic (explicitly deferred in Step 8; zero attendance checks or thresholds).
+    - *Marks Performance:* Compares IA1 vs IA2 normalized percentage drop. Minimum drop `minPp = 2` percentage points; `MEDIUM` = 10 pp; `HIGH` = 20 pp. Missing marks trigger `INSUFFICIENT_DATA` (never assumed as zero). Students with low but stable marks (e.g. 20% in IA1 and 20% in IA2) are NOT identified as Slow Learners. High performers dropping from 100% to 78% are flagged as `HIGH` severity.
+    - *Active Arrears:* University arrears from `AcademicRecord`. Cleared arrears excluded. `LOW` = 1 active arrear; `MEDIUM` = 2; `HIGH` = >= 3 active arrears.
+    - *Risk Score Formula:* No numerical score. Deterministic lexicographic sort: (1) multi-condition first, (2) highest severity rank, (3) active warning count, (4) total warnings, (5) register number.
+    - *Deduplication:* Deterministic key `${studentId}::${type}::${subjectCode}::${assessmentPeriod}` passed through `dedupeAlerts()`.
+  - **Verification:**
+    - `npm run test:early-warning`: **112/112 PASS**.
+    - `npm run test:report-exports`: **19/19 PASS**.
+    - `npm run test:snh`: **12/12 PASS**.
+    - `tsx backend/src/tests/frontend-route-contract.test.ts`: **5/5 PASS**.
+    - `frontend run build`: **0 errors**, 1714 modules transformed.
+
+- **SNH DASHBOARD — UI/UX ENHANCEMENT & ADMIN-ONLY BANNER (2026-10-30):** Polished the SNH Cross-Department Mentor-Mentee Management dashboard to institutional design standards matching KSRCE navy blue (`#0B2545`), white, and gold (`#C59B27`) branding.
+  - **Banner Role-Enforcement & Yellow Highlighting Removal:** Removed all yellow background styles, `<mark>` tags, and accidental highlight classes from the Cross-Department Mentoring information banner. Restricted visibility strictly to `ADMIN` using authenticated user role (`useAuth().user?.role === 'ADMIN'`); `PRINCIPAL` and `HOD` do not see this banner. Redesigned the Admin banner with a clean light-blue gradient (`#F0F7FF` to `#E0F2FE`), 5px left border (`#1D4ED8`), rounded corners (12px), subtle shadow, and clear badges highlighting the 20-mentee limit and cross-department rules.
+  - **Premium Dashboard UI Components:**
+    - Refined dashboard header and subtitle with institutional typography and responsive action button group.
+    - Added high-finish `Refresh` button with spinner, hover states, and clear loading feedback.
+    - Upgraded 5 KPI cards with color-coded top accent bars (Navy, Emerald, Amber, Indigo, Blue), clean typography, matching icon containers, and hover elevation.
+    - Enhanced 4 navigation tabs with active gold bottom border (`3px solid #C59B27`), active navy font, and count pill badges.
+    - Department-wise SNH table upgraded with coverage progress tracks, department code badges, and an institutional summary totals row (`<tfoot>`) computing college-wide first-year sums, allocations, and coverage.
+    - Modernized Cross-Department Allocation Pairs, Recent Allocations, Faculty Roster, Students Directory, and Allocation Ledger.
+  - **Responsive Design & Accessibility:** Desktop, tablet, and mobile layouts verified with fluid grid breakpoints, horizontal overflow protection (`.table-responsive`), and accessible ARIA attributes (`role="tablist"`, `role="region"`, `aria-selected`).
+  - **Verification:** Frontend build (`tsc && vite build`) passed with 0 errors (1714 modules transformed); SNH test suite (`npm run test:snh`) passed 12/12; route contract test passed 5/5.
+  - **Modified Files:** `frontend/src/components/snh/SnhDashboard.tsx`, `frontend/src/styles/index.css`, `PROJECT_PROGRESS.md`.
+
+- **SNH — CROSS-DEPARTMENT MENTOR–MENTEE MANAGEMENT (2026-10-30):** Implemented a dedicated SNH (Science and Humanities / First-Year) mentoring module allowing cross-department allocation of first-year engineering students from any department to faculty mentors from any department without department-matching constraints (e.g. IT student -> ECE mentor, CSE student -> Mechanical mentor). Normal Mentor Management continues to enforce department-based allocation.
+  - **Data Separation & Storage:** SNH allocations are persisted in `backend/data/snh_mentor_assignments.json` via `backend/src/models/SnhMentorAssignment.model.ts`, completely decoupled from the normal `MentorAssignment` collection (`mentor_assignments.json`). College and department normal mentoring counts, faculty shares, and student-mentor ratios remain completely untainted and isolated.
+  - **20-Mentee Capacity Limit & Assignment Rules:** Enforced a strict maximum limit of 20 SNH mentees per faculty mentor on both frontend and backend. The 21st allocation is rejected with a 400 Bad Request error (`MENTOR_CAPACITY_EXCEEDED`). No automatic rollover or cascading of overflow students; unassigned students remain safely unassigned until an Admin manually allocates them to another mentor with available capacity. Duplicate active allocations for the same student are strictly prevented (`STUDENT_ALREADY_ALLOCATED`).
+  - **RBAC & Authorization:**
+    - `ADMIN`: Full management capabilities — view SNH dashboard, allocate/unassign mentees, and create, update, and delete SNH records.
+    - `PRINCIPAL`: View and review access to the SNH dashboard, roster, cross-department flows, and allocation ledger (mutations blocked with 403 Forbidden).
+    - `HOD`: View and review access across all departments for first-year SNH mentoring (mutations blocked with 403 Forbidden).
+    - Unauthenticated requests are rejected with 401; non-permitted roles (Faculty/Student) are rejected with 403.
+  - **Backend Components:**
+    - Model: `backend/src/models/SnhMentorAssignment.model.ts` with schema fields `studentId`, `facultyId`, `academicYear`, `semester`, `assignedDate`, `status`, `notes`, `allocationReason`, `assignedBy`. Re-exported in `backend/src/models/index.ts`.
+    - Service: `backend/src/modules/snh/snh.service.ts` implementing `getSnhDashboardData()`, `getSnhMentors()`, `getSnhMentorMentees()`, `getSnhStudents()`, `allocateSnhMentees()`, `createSnhRecord()`, `updateSnhRecord()`, and `deleteSnhRecord()`. Computes cross-department flow pairs (e.g. IT -> ECE: 1 student), mentor capacity utilization, and unassigned first-year counts.
+    - Controller & Routes: `backend/src/modules/snh/snh.controller.ts` and `backend/src/modules/snh/snh.routes.ts` mounted at `/api/snh` in `backend/src/index.ts`.
+  - **Frontend Components:**
+    - Client API: Added `api.snh` in `frontend/src/api/client.ts` with TypeScript interfaces `SnhDashboardData`, `SnhSummary`, `SnhMentorRow`, `SnhStudentRow`, `SnhMenteeItem`, `SnhRecordRow`, and `AllocateSnhPayload`.
+    - Dashboard: `frontend/src/components/snh/SnhDashboard.tsx` featuring KPI metrics (Total 1st-Year Students, Assigned Mentees, Unassigned Mentees, Active Mentors, Mentee-to-Mentor Ratio, Capacity Utilization) and four tabbed views: Overview (KPIs & Cross-Department Matrix), Faculty Mentoring Roster (capacity progress bars, mentee drilldown, and direct allocation), 1st-Year Students Directory (department filter, assignment status, search), and Allocation Ledger (history, notes, manual record modal).
+    - Modals: `SnhAllocateModal.tsx` (cross-department selector with live capacity counter and 20-cap validation), `SnhViewMenteesModal.tsx` (view assigned mentees with cross-department badges and Admin de-allocation), `SnhRecordModal.tsx` (manual record create/edit).
+    - Navigation: Integrated into `frontend/src/components/common/Sidebar.tsx` for Admin (`snh-management`), Principal (`snh-overview`), and HOD (`snh-overview`), and wired into `AdminDashboard.tsx`, `PrincipalDashboard.tsx`, and `HodDashboard.tsx`. Updated tab routing guard in `frontend/src/App.tsx`.
+    - Responsive Styles: Added responsive flex/grid and mobile styles in `frontend/src/styles/index.css`.
+  - **Verification & Test Results:**
+    - `npm --prefix backend run test:snh`: **12/12 PASS** covering:
+      1. Cross-department allocation (IT student -> ECE mentor)
+      2. Non-matching department allowance (CSE student -> ECE mentor)
+      3. Duplicate allocation prevention
+      4. Allocation up to 20 mentees
+      5. 21st mentee rejected with 400 Bad Request
+      6. Retention of unassigned students without automatic rollover
+      7. Manual Admin allocation of unassigned students to another mentor (MECH)
+      8. Admin CRUD (create, update reason/notes, delete)
+      9. Principal and HOD read access allowed (200), mutations rejected (403)
+      10. Unauthenticated access rejected (401)
+      11. SNH dashboard isolation and flow matrix accuracy
+      12. Normal MentorAssignment records and dashboard metrics completely unaffected
+    - Existing regression suites:
+      - `npm --prefix backend run test:admin`: **26/26 PASS**
+      - `npm --prefix backend run test:hod`: **37/37 PASS**
+      - `npm --prefix backend run test:principal`: **53/53 PASS**
+      - `npm --prefix backend run test:critical`: **12/12 PASS**
+      - `npm --prefix backend run test:bulk-assignment`: **29/29 PASS**
+      - Route contract test: **5/5 PASS**
+    - Production builds:
+      - Backend build (`tsc && postbuild`): **0 errors**
+      - Frontend build (`tsc && vite build`): **0 errors, 1714 modules transformed**
+  - **Files Created:** `backend/src/models/SnhMentorAssignment.model.ts`, `backend/src/modules/snh/snh.service.ts`, `backend/src/modules/snh/snh.controller.ts`, `backend/src/modules/snh/snh.routes.ts`, `backend/src/tests/snh-module.test.ts`, `frontend/src/components/snh/SnhDashboard.tsx`, `frontend/src/components/snh/SnhAllocateModal.tsx`, `frontend/src/components/snh/SnhViewMenteesModal.tsx`, `frontend/src/components/snh/SnhRecordModal.tsx`.
+  - **Files Modified:** `backend/package.json`, `backend/src/index.ts`, `backend/src/models/index.ts`, `frontend/src/api/client.ts`, `frontend/src/components/common/Sidebar.tsx`, `frontend/src/pages/admin/AdminDashboard.tsx`, `frontend/src/pages/principal/PrincipalDashboard.tsx`, `frontend/src/pages/hod/HodDashboard.tsx`, `frontend/src/App.tsx`, `frontend/src/styles/index.css`, `PROJECT_PROGRESS.md`.
+  - **Remaining:** None. Zero uncommitted changes were pushed or committed. All constraints satisfied.
+
 - **DEPARTMENT ANALYTICS — MENTOR SHARE AND MENTOR–STUDENT RATIO (2026-10-30):** The existing `PrincipalDistributionBars` chart (“Students, faculty & mentors by department”) now keeps its three bars and its visual style, but the Mentors bar shows the department’s **percentage share of the college’s distinct assigned mentors** instead of a raw count. Each department row also shows the **students-per-assigned-mentor ratio** (`20:1`, or `N/A` when no mentor is assigned). The same server-computed fields feed the Admin department comparison and the HOD dashboard indicators; no new chart or page was added.
   - **Calculation logic (single backend implementation):** `backend/src/utils/mentoring-analytics.util.ts` added `uniqueMentorIds()` (distinct mentor ids from ACTIVE assignment rows), `sharePercent()` (one-decimal percentage, `0` when the denominator is zero) and `formatMentorStudentRatio()` (students / assigned mentors, two-decimal maximum, `null` when there are no mentors). A mentor assigned to several students is counted once; duplicate ACTIVE rows cannot inflate the count.
   - **Admin/Principal:** `departmentRows()` computes the college-wide distinct assigned-mentor denominator once from all ACTIVE assignments, then per department returns `assignedMentors`, `mentorPercentage`, `collegeAssignedMentors`, `studentMentorRatio` and the `mentorStudentRatio` alias. `GET /api/admin/overview/departments` exposes `totalAssignedMentors`; `GET /api/admin/overview/department-comparison` now also returns `faculty`, `mentors`, `mentorPercentage` and the same ratio aliases; department detail carries the same summary fields.
@@ -8372,3 +8684,81 @@ that never bypasses a missing JWT secret. The guard is wired into `startServer()
 
 **Git.** No commit and no push were made; every pre-existing uncommitted change was
 preserved.
+
+### Step 19 — Fix-only UI corrections: System Notifications & Mentoring Alerts (2026-11-23)
+
+**Scope.** Only the ADMIN "System Notifications & Mentoring Alerts" tab. No API,
+data, count, reminder logic, permission, sidebar, top navigation, other page or
+other role surface was touched. No commit and no push.
+
+**Files changed (exactly two).**
+- **Added** `frontend/src/pages/admin/SystemNotifications.css` — a page-local
+  stylesheet whose every selector is prefixed with `.sys-notifications-page`.
+- **Edited** `frontend/src/pages/admin/AdminDashboard.tsx` — two lines only:
+  `import './SystemNotifications.css';` and the notifications tab root
+  `<div>` becoming `<div className="sys-notifications-page">`.
+
+`frontend/src/styles/index.css`, `NotificationCentre.tsx`, `EmptyState.tsx`,
+`PageHeader.tsx`, `Sidebar.tsx`, `App.tsx` and `api/client.ts` were **not**
+modified by this work (their pre-existing uncommitted changes were preserved).
+
+**Root cause.** The shared Notification Centre renders base classes
+(`.ew-card`, `.ew-card-head`, `.ew-stats`, `.ew-stat`, `.ew-availability`) that
+had no corresponding rules in the global stylesheet. Consequently the three
+summary spans rendered inline and read as `In your inbox0all notifications
+addressed to you`; the header actions were a second block-level line **52px**
+below the title/bell; the filter bar had no panel styling; `EmptyState`'s card
+was unrefined; and the bottom `role="note"` paragraph had no padding, surface
+or border. A global fix would have restyled the HOD and Faculty instances of
+the same shared component, so the corrections were scoped to the ADMIN page.
+
+**Fixes.**
+1. **Statistics** — `.ew-stats` is a 3-column grid of equal-height `.ew-stat`
+   cards; each card is a column flexbox with gold left rule, navy count,
+   uppercase label and a wrapped hint, so label / count / hint are three
+   separate lines. Counts still come verbatim from the server summary.
+2. **Header** — `.ew-card-head` is a flex row with `align-items: center` and
+   `justify-content: space-between`; the bell is pinned before the title and
+   Refresh sits on the same centre line on desktop/tablet, then drops below
+   and aligns to the left edge on phones.
+3. **Filters** — the filter bar is a subtle slate panel with 12px/16px
+   padding and a 12px gap; the type select and the "Unread only" label share a
+   36px minimum height and the same vertical centre; the checkbox uses the
+   KSRCE gold accent. Selects go full width at ≤480px.
+4. **Empty state** — the existing "You are all caught up" card gets centred
+   content, 32px/20px padding, a white-to-slate gradient, gold left rule,
+   14px radius, a soft shadow and a gold-tinted icon well. The page-scoped
+   `!important` declarations are needed only because the shared `EmptyState`
+   uses inline styles (that shared component was left untouched).
+5. **Bottom message** — the delivery-policy note is now an informational
+   banner: flex icon + text, slate surface, 1px border with a 3px gold left
+   rule, 10px radius, 12px/16px padding and 20px top margin.
+
+**Verification (real headless Chrome over CDP, live `:3000` + `:5050`).**
+- Artefacts live in `scratch/notif-ui/`: `inspect.mjs`, `before.json`,
+  `after.json`, `interact.mjs`, `interact-results.json`.
+- `inspect.mjs` measured **1440 / 1024 / 768 / 390 / 320px**. Before: stat text
+  concatenated, header actions **52px** below the title at every width,
+  unstyled note (`padding: 0`, transparent background, `margin: 0`). After:
+  three stat cards sharing one baseline at 1440px (`y=268px`, `height=98px`,
+  `x=317 / 679 / 1041`), stacked one-per-row at 390/320px; header title and action centres both
+  **207px**; select and checkbox centres both **421px**; banner
+  `padding: 12px 16px`, `margin: 20px 0 0`, 3px gold left border.
+  `document.documentElement.scrollWidth === innerWidth` at all five widths.
+- `interact.mjs` → **27 passed / 0 failed**: server-stubbed counts `7 / 3 / 4`
+  render as three separate block-level label/count/hint stacks; bell x=317
+  before title text x=341; type filter sends `?type=MEETING_REMINDER`, unread
+  checkbox adds `unread=1`, Clear filters restores empty controls; the
+  Saturday dispatch still POSTs `/api/notifications/trigger-saturday-reminders`
+  with `{"triggerType":"SATURDAY_TODAY"}` (intercepted — **no real reminder was
+  sent**); Refresh re-issues the notifications GET (**4 → 5** requests); the
+  empty state keeps "You are all caught up" and is centred inside the card;
+  3 cards in one row at 1440px, stacked at 390/320px, no overflow anywhere.
+- Backend regressions: `npm run test:notification-centre` **19/19**,
+  `npm run test:faculty-notifications` **21/21**.
+- Frontend `npx tsc --noEmit` **exit 0**; `npm run build` **exit 0**
+  (1721 modules; the new page CSS is emitted as its own
+  `AdminDashboard-CVzThIio.css` chunk, 5.87 kB, so no global CSS was altered).
+
+**Git.** No commit and no push were made; every pre-existing uncommitted change
+(including the already-modified `index.css` and this progress log) was preserved.

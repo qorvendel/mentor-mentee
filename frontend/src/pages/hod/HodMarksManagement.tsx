@@ -8,6 +8,7 @@ import { useToast } from '../../context/ToastContext';
 import { PageHeader } from '../../components/common/PageHeader';
 import { EmptyState } from '../../components/common/EmptyState';
 import { Modal } from '../../components/common/Modal';
+import { ExportDropdown } from '../../components/common/ExportDropdown';
 import { Download, Search, Save, Upload, FileText, AlertTriangle, CheckCircle, XCircle, Loader2, Eye, X } from 'lucide-react';
 
 interface MarksStudentRow {
@@ -390,25 +391,23 @@ export const HodMarksManagement: React.FC = () => {
   };
 
   // Export marks
-  const handleExportMarks = async () => {
+  const handleExportMarksUniversal = async (format: 'xlsx' | 'csv' | 'pdf') => {
     if (!academicYear) {
       toast.error('Please select an academic year first.');
       return;
     }
-    setExporting(true);
     try {
-      await api.hod.marks.exportReport({
+      await api.hod.marks.exportReportUniversal({
         academicYear,
         year: year || undefined,
         section: section || undefined,
         subjectCode: subject || undefined,
         semesterNumber: semesterNumber || undefined,
+        format,
       });
-      toast.success('Export downloaded.');
+      toast.success(`Marks export (${format.toUpperCase()}) downloaded.`);
     } catch (err: any) {
-      toast.error('Export failed: ' + err.message);
-    } finally {
-      setExporting(false);
+      toast.error('Export failed: ' + (err.message || 'Unknown error'));
     }
   };
 
@@ -542,9 +541,7 @@ export const HodMarksManagement: React.FC = () => {
               <button className="btn btn-primary" onClick={handleSave} disabled={saving || Object.keys(editedMarks).length === 0 || !marksData}>
                 <Save size={16} /> {saving ? <Loader2 size={16} className="spin" /> : 'Save All Changes'}
               </button>
-              <button className="btn btn-secondary" onClick={handleExportMarks} disabled={exporting || !academicYear}>
-                <FileText size={16} /> {exporting ? <Loader2 size={16} className="spin" /> : 'Export Marks'}
-              </button>
+              <ExportDropdown onExport={handleExportMarksUniversal} label="Export Marks" disabled={!academicYear} />
             </div>
           )}
         </div>
@@ -734,9 +731,7 @@ export const HodMarksManagement: React.FC = () => {
           }}>
             <FileText size={16} /> View Report
           </button>
-          <button className="btn btn-secondary" onClick={handleExportMarks} disabled={exporting || !academicYear}>
-            <FileText size={16} /> {exporting ? <Loader2 size={16} className="spin" /> : 'Export Marks'}
-          </button>
+          <ExportDropdown onExport={handleExportMarksUniversal} label="Export Marks" disabled={!academicYear} />
         </div>
       </div>
 

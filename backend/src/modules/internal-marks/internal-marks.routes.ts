@@ -6,6 +6,7 @@ import {
   getMarkEntryPermission,
   updateMarkEntryPermission,
   getInternalMarks,
+  getInstitutionalMarksOverview,
   updateInternalMarks,
   listMarkUpdateRequests,
   createMarkUpdateRequest,
@@ -27,11 +28,18 @@ router.put('/permission', authorize(ROLES.ADMIN), updateMarkEntryPermission);
 // path is unambiguous. Same loadAccessibleStudent authorisation as the read below.
 router.get('/student/:studentId/performance', getStudentPerformance);
 
+// ---- Institutional Marks Overview (Admin, Principal, HOD view-only) ----
+router.get(
+  '/overview',
+  authorize(ROLES.ADMIN, ROLES.PRINCIPAL, ROLES.HOD),
+  getInstitutionalMarksOverview
+);
+
 // ---- Subject-wise internal marks (scope enforced per student in the handler) ----
 router.get('/student/:studentId', getInternalMarks);
 router.put(
   '/student/:studentId',
-  authorize(ROLES.FACULTY, ROLES.HOD, ROLES.ADMIN),
+  authorize(ROLES.HOD, ROLES.ADMIN),
   updateInternalMarks
 );
 

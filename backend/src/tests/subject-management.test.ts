@@ -527,36 +527,53 @@ async function main() {
   });
 
   // ── 11. Authorization: non-Admin cannot modify subjects ───────────────────
-  await check('A non-Admin (HOD) cannot create / edit / deactivate a subject', async () => {
-    const create = await http('POST', '/api/admin/subjects', {
-      token: hodCse.token,
+  await check('A non-authorized role or HOD targeting unauthorized department cannot modify subjects', async () => {
+    // 1. Student / Faculty blocked
+    const studentLogin = await http('POST', '/api/auth/login', { body: { username: 'sub100001', password } });
+    const studentToken = studentLogin.body?.data?.token || studentLogin.body?.token;
+    assert(studentToken, 'student could not log in');
+
+    const studentCreate = await http('POST', '/api/admin/subjects', {
+      token: studentToken,
       body: { code: 'HACK1', name: 'Hack', departmentId: cseId, semester: 1, academicYear: '2026-2030', maxMarks: 100, passMarks: 40 },
     });
-    assert(create.status === 403, `HOD create -> expected 403, got ${create.status}`);
+    assert(studentCreate.status === 403, `student create -> expected 403, got ${studentCreate.status}`);
 
-    const edit = await http('PUT', `/api/admin/subjects/${subjectAId}`, {
+    // 2. HOD blocked when assigning unauthorized department (ECE for CSE HOD)
+    const eceId = String(ece._id);
+    const hodUnauthorizedCreate = await http('POST', '/api/admin/subjects', {
       token: hodCse.token,
-      body: { code: 'CS101', name: 'Hacked', departmentId: cseId, semester: 1, academicYear: '2026-2030', maxMarks: 100, passMarks: 40 },
+      body: { code: 'HACK2', name: 'Hack ECE', departmentId: eceId, semester: 1, academicYear: '2026-2030', maxMarks: 100, passMarks: 40 },
     });
-    assert(edit.status === 403, `HOD edit -> expected 403, got ${edit.status}`);
+    assert(hodUnauthorizedCreate.status === 403, `HOD create for unauthorized dept -> expected 403, got ${hodUnauthorizedCreate.status}`);
 
-    const status = await http('PATCH', `/api/admin/subjects/${subjectAId}/status`, {
+    // 3. HOD CAN create a subject for their OWN department
+    const hodValidCreate = await http('POST', '/api/admin/subjects', {
       token: hodCse.token,
-      body: { status: 'INACTIVE' },
+      body: { code: 'CSHOD01', name: 'CSE Department Subject', departmentId: cseId, semester: 1, academicYear: '2026-2030', maxMarks: 100, passMarks: 40 },
     });
-    assert(status.status === 403, `HOD deactivate -> expected 403, got ${status.status}`);
+    assert(hodValidCreate.status === 201, `HOD valid create -> expected 201, got ${hodValidCreate.status}: ${JSON.stringify(hodValidCreate.body)}`);
 
-    // An HOD must never read another department's catalogue through the HOD scope.
+    // 4. An HOD must never read another department's catalogue through the HOD scope.
     const eceSubject = await http('POST', '/api/admin/subjects', {
       token: adminToken,
       body: { code: 'EC101', name: 'ECE Electronics', departmentId: String(ece._id), semester: 1, academicYear: '2026-2030', maxMarks: 100, passMarks: 40 },
     });
     assert(eceSubject.status === 201, `seed ECE subject -> ${eceSubject.status}`);
+
+    // 5. HOD cannot edit a subject belonging strictly to another department
+    const eceSubId = eceSubject.body?.data?.id;
+    const hodEditUnauthorized = await http('PUT', `/api/admin/subjects/${eceSubId}`, {
+      token: hodCse.token,
+      body: { code: 'EC101', name: 'Hacked ECE', departmentId: eceId, semester: 1, academicYear: '2026-2030', maxMarks: 100, passMarks: 40 },
+    });
+    assert(hodEditUnauthorized.status === 403, `HOD edit unauthorized dept subject -> expected 403, got ${hodEditUnauthorized.status}`);
+
     const eceList = await http('GET', `/api/hod/marks/subjects?academicYear=2026-2030&year=1&section=A`, {
       token: hodCse.token,
     });
     assert(!(eceList.body?.data || []).some((s: any) => s.subjectCode === 'EC101'), 'CSE HOD saw an ECE subject');
-    return 'HOD create/edit/deactivate all 403; no cross-department subject leak';
+    return 'HOD own dept allowed (201); student blocked (403); cross-dept create/edit blocked (403); no leak';
   });
 
   // ── 11b. Legacy subjects become view-only once a catalogue exists ─────────

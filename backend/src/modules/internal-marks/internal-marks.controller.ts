@@ -24,7 +24,7 @@ import {
 } from './mark-entry-permission.service.js';
 import { parseStrictNumber, parseSemesterNumber, joinErrors } from '../../utils/validation.util.js';
 import { loadAccessibleStudent, buildScopedStudentFilter } from '../../utils/access.util.js';
-import { isValidId } from '../../services/localId.js';
+import { isValidId, toLocalId } from '../../services/localId.js';
 
 /**
  * INTERNAL MARKS + ADMIN-CONTROLLED MARK ENTRY.
@@ -214,7 +214,10 @@ export async function updateMarkEntryPermission(req: AuthRequest, res: Response)
 
 export async function getInternalMarks(req: AuthRequest, res: Response) {
   try {
-    const studentId = String(req.params.studentId ?? '');
+    let studentId = String(req.params.studentId ?? '');
+    if ((studentId === 'self' || studentId === 'me') && req.user?.studentId) {
+      studentId = String(req.user.studentId);
+    }
     const { student, decision } = await loadAccessibleStudent(req.user, studentId);
     if (!student) return sendError(res, decision.message, decision.status);
 
@@ -253,6 +256,95 @@ export async function getInternalMarks(req: AuthRequest, res: Response) {
   }
 }
 
+/**
+ * Institutional view of internal marks for Admin, Principal, and HOD.
+ * Strictly view-only.
+ */
+export async function getInstitutionalMarksOverview(req: AuthRequest, res: Response) {
+  try {
+    const filter: Record<string, any> = {};
+    const { departmentId, semester, subjectCode, search } = req.query as Record<string, string>;
+
+    if (req.user?.role === ROLES.HOD && req.user.departmentId) {
+      filter.department = toLocalId(req.user.departmentId);
+    } else if (departmentId && isValidId(departmentId)) {
+      filter.department = toLocalId(departmentId);
+    }
+
+    if (semester) {
+      const sNum = Number(semester);
+      if (!isNaN(sNum)) filter.semesterNumber = sNum;
+    }
+
+    if (subjectCode) {
+      filter.subjectCode = String(subjectCode).trim().toUpperCase();
+    }
+
+    let studentDocs: any[] = [];
+    if (filter.department) {
+      studentDocs = await Student.find({ department: filter.department, isActive: true })
+        .populate('department')
+        .populate('batch')
+        .lean();
+    } else {
+      studentDocs = await Student.find({ isActive: true })
+        .populate('department')
+        .populate('batch')
+        .lean();
+    }
+
+    if (search) {
+      const q = String(search).trim().toUpperCase();
+      studentDocs = studentDocs.filter(
+        (s: any) =>
+          s.registerNumber?.toUpperCase().includes(q) ||
+          s.fullName?.toUpperCase().includes(q)
+      );
+    }
+
+    const studentIds = studentDocs.map((s: any) => s._id.toString());
+    const studentMap = new Map(studentDocs.map((s: any) => [s._id.toString(), s]));
+
+    const markFilter: Record<string, any> = {
+      student: { $in: studentIds.map((id) => toLocalId(id)) },
+    };
+    if (filter.semesterNumber) markFilter.semesterNumber = filter.semesterNumber;
+    if (filter.subjectCode) markFilter.subjectCode = filter.subjectCode;
+
+    const rows = await InternalMark.find(markFilter)
+      .sort({ semesterNumber: 1, subjectCode: 1, registerNumber: 1 })
+      .lean();
+
+    const marks = rows.map((r: any) => {
+      const stu = studentMap.get(r.student?.toString()) || {};
+      const dept = stu.department || {};
+      return {
+        id: r._id.toString(),
+        student_id: r.student ? r.student.toString() : '',
+        register_number: r.registerNumber,
+        student_name: stu.fullName || '',
+        department_name: dept.name || '',
+        department_code: dept.code || '',
+        semester_number: r.semesterNumber,
+        subject_code: r.subjectCode,
+        subject_name: r.subjectName,
+        ia1: r.ia1 != null ? Number(r.ia1) : null,
+        ia2: r.ia2 != null ? Number(r.ia2) : null,
+        end_sem: r.endSem != null ? Number(r.endSem) : null,
+        updated_at: r.updatedAt,
+      };
+    });
+
+    return sendSuccess(res, {
+      total: marks.length,
+      marks,
+    });
+  } catch (err: any) {
+    console.error('getInstitutionalMarksOverview error:', err);
+    return sendError(res, 'Failed to fetch institutional internal marks overview.', 500);
+  }
+}
+
 export async function updateInternalMarks(req: AuthRequest, res: Response) {
   try {
     // STUDENT is excluded at the route level; re-assert here so a handler
@@ -260,8 +352,14 @@ export async function updateInternalMarks(req: AuthRequest, res: Response) {
     if (req.user?.role === ROLES.STUDENT) {
       return sendError(res, 'Students cannot edit official marks. Ask your mentor to raise a correction request.', 403);
     }
+    if (req.user?.role === ROLES.FACULTY) {
+      return sendError(res, 'Faculty mentors have view-only access to Internal Assessment marks. Mark entry is reserved for HOD.', 403);
+    }
 
-    const studentId = String(req.params.studentId ?? '');
+    let studentId = String(req.params.studentId ?? '');
+    if ((studentId === 'self' || studentId === 'me') && req.user?.studentId) {
+      studentId = String(req.user.studentId);
+    }
     const { student, decision } = await loadAccessibleStudent(req.user, studentId);
     if (!student) return sendError(res, decision.message, decision.status);
 

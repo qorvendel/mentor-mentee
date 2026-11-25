@@ -617,7 +617,7 @@ export const StudentDocumentsManager: React.FC<StudentDocumentsManagerProps> = (
         <div
           style={{
             display: 'grid',
-            gridTemplateColumns: 'repeat(auto-fill, minmax(300px, 1fr))',
+            gridTemplateColumns: 'repeat(auto-fill, minmax(min(300px, 100%), 1fr))',
             gap: '1rem',
             width: '100%',
           }}
@@ -687,9 +687,10 @@ export const StudentDocumentsManager: React.FC<StudentDocumentsManagerProps> = (
                       alignItems: 'center',
                       marginBottom: '0.75rem',
                       gap: '8px',
+                      flexWrap: 'wrap',
                     }}
                   >
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
                       <span
                         style={{
                           fontSize: '0.75rem',

@@ -13,6 +13,7 @@ import {
   MonthlyProgress,
   School,
   StudentDocument,
+  MonthlyAttendance,
 } from '../../models/index.js';
 import { sendSuccess, sendError } from '../../utils/response.js';
 import { AuthRequest } from '../../middleware/auth.middleware.js';
@@ -441,18 +442,40 @@ export async function getStudentById(req: AuthRequest, res: Response) {
     );
     const formattedSemesters = arrearStats.formattedSemesters;
 
-    const formattedMeetings = meetings.map((m) => ({
-      id: m._id.toString(),
-      meeting_date: m.meetingDate,
-      meeting_time: m.meetingTime,
-      location: m.location,
-      attendance_status: m.attendanceStatus,
-      meeting_status: m.meetingStatus,
-      challenges_discussed: m.challengesDiscussed,
-      corrective_action: m.correctiveAction,
-      student_feedback: m.studentFeedback,
-      mentor_remarks: m.mentorRemarks,
-    }));
+    const formattedMeetings = meetings.map((m: any) => {
+      let photoUploadTime = '';
+      let photoUploadDate = '';
+      if (Array.isArray(m.evidence) && m.evidence.length > 0 && m.evidence[0]?.addedAt) {
+        const d = new Date(m.evidence[0].addedAt);
+        if (!isNaN(d.getTime())) {
+          photoUploadDate = `${String(d.getDate()).padStart(2, '0')}-${String(d.getMonth() + 1).padStart(2, '0')}-${d.getFullYear()}`;
+          photoUploadTime = d.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hour12: true });
+        }
+      }
+      if (!photoUploadTime && m.createdAt) {
+        const d = new Date(m.createdAt);
+        if (!isNaN(d.getTime())) {
+          photoUploadDate = `${String(d.getDate()).padStart(2, '0')}-${String(d.getMonth() + 1).padStart(2, '0')}-${d.getFullYear()}`;
+          photoUploadTime = d.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hour12: true });
+        }
+      }
+      return {
+        id: m._id.toString(),
+        meeting_date: m.meetingDate,
+        meeting_time: m.meetingTime,
+        photo_upload_time: photoUploadTime || m.meetingTime || '10:30 AM',
+        photo_upload_date: photoUploadDate || m.meetingDate,
+        location: m.location,
+        attendance_status: m.attendanceStatus,
+        meeting_status: m.meetingStatus,
+        challenges_discussed: m.challengesDiscussed,
+        corrective_action: m.correctiveAction,
+        student_feedback: m.studentFeedback,
+        mentor_remarks: m.mentorRemarks,
+      };
+    });
+
+
 
     const discussionLabel = (participants: unknown): string => {
       const list = Array.isArray(participants) ? participants : [];
@@ -2055,5 +2078,49 @@ export async function deleteStudent(req: AuthRequest, res: Response) {
   } catch (err: any) {
     console.error('deleteStudent error:', err);
     return sendError(res, 'Failed to delete student.', 500);
+  }
+}
+
+
+/**
+ * GET /api/students/:id/monthly-attendance
+ * Retrieve monthly attendance records for a student.
+ */
+export async function getStudentMonthlyAttendance(req: AuthRequest, res: Response): Promise<any> {
+  const id = req.params.id as string;
+  try {
+    const student = await findStudentByIdOrReg(id);
+    if (!student) {
+      return sendError(res, 'Student not found.', 404);
+    }
+
+    if (req.user?.role !== ROLES.PRINCIPAL) {
+      const access = await checkStudentAccess(req.user, student);
+      if (!access.allowed) {
+        return sendError(res, access.message, access.status);
+      }
+    }
+
+    const records = await MonthlyAttendance.find({
+      student: toLocalId(student._id),
+    }).sort({ month: -1 }).lean<any[]>();
+
+    // CRITICAL: Strip day counts for STUDENT callers
+    if (req.user?.role === ROLES.STUDENT) {
+      const safeRecords = records.map((r) => ({
+        _id: r._id,
+        id: r._id,
+        month: r.month,
+        academicYear: r.academicYear || '',
+        attendancePercentage: r.attendancePercentage,
+        isLowAttendance: r.isLowAttendance,
+      }));
+      return sendSuccess(res, { records: safeRecords });
+    }
+
+    return sendSuccess(res, { records });
+  } catch (err: any) {
+    console.error('getStudentMonthlyAttendance error:', err);
+    return sendError(res, 'Failed to retrieve monthly attendance records.', 500);
   }
 }

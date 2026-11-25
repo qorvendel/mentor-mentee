@@ -38,6 +38,7 @@ interface DraftRow {
 interface Props {
   studentId: string;
   registerNumber?: string;
+  viewOnly?: boolean;
 }
 
 interface CorrectionTarget {
@@ -47,7 +48,7 @@ interface CorrectionTarget {
   reason: string;
 }
 
-export const InternalMarksMentorPanel: React.FC<Props> = ({ studentId, registerNumber }) => {
+export const InternalMarksMentorPanel: React.FC<Props> = ({ studentId, registerNumber, viewOnly = true }) => {
   const toast = useToast();
 
   const [permission, setPermission] = useState<MarkEntryPermissionState | null>(null);
@@ -245,53 +246,76 @@ export const InternalMarksMentorPanel: React.FC<Props> = ({ studentId, registerN
       />
 
       {/* Window banner */}
-      <div
-        style={{
-          display: 'flex',
-          alignItems: 'center',
-          gap: '0.6rem',
-          fontSize: '0.82rem',
-          padding: '0.6rem 0.85rem',
-          borderRadius: '6px',
-          marginBottom: '0.9rem',
-          background:
-            status === 'ACTIVE' ? 'var(--tone-success-bg)' : status === 'EXPIRED' ? 'var(--tone-warning-bg)' : 'var(--tone-neutral-bg)',
-          border:
-            status === 'ACTIVE'
-              ? '1px solid var(--tone-success-border)'
-              : status === 'EXPIRED'
-                ? '1px solid var(--tone-warning-border)'
-                : '1px solid var(--tone-neutral-border)',
-          color: status === 'ACTIVE' ? 'var(--tone-success-fg)' : status === 'EXPIRED' ? 'var(--tone-warning-fg)' : 'var(--tone-neutral-fg)',
-        }}
-      >
-        {status === 'ACTIVE' ? (
-          <Clock size={15} />
-        ) : status === 'EXPIRED' ? (
-          <Lock size={15} />
-        ) : (
-          <Lock size={15} />
-        )}
-        {loading ? (
-          'Loading mark-entry window…'
-        ) : status === 'ACTIVE' ? (
+      {!viewOnly && (
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: '0.6rem',
+            fontSize: '0.82rem',
+            padding: '0.6rem 0.85rem',
+            borderRadius: '6px',
+            marginBottom: '0.9rem',
+            background:
+              status === 'ACTIVE' ? 'var(--tone-success-bg)' : status === 'EXPIRED' ? 'var(--tone-warning-bg)' : 'var(--tone-neutral-bg)',
+            border:
+              status === 'ACTIVE'
+                ? '1px solid var(--tone-success-border)'
+                : status === 'EXPIRED'
+                  ? '1px solid var(--tone-warning-border)'
+                  : '1px solid var(--tone-neutral-border)',
+            color: status === 'ACTIVE' ? 'var(--tone-success-fg)' : status === 'EXPIRED' ? 'var(--tone-warning-fg)' : 'var(--tone-neutral-fg)',
+          }}
+        >
+          {status === 'ACTIVE' ? (
+            <Clock size={15} />
+          ) : status === 'EXPIRED' ? (
+            <Lock size={15} />
+          ) : (
+            <Lock size={15} />
+          )}
+          {loading ? (
+            'Loading mark-entry window…'
+          ) : status === 'ACTIVE' ? (
+            <span>
+              <strong>Mark entry is open</strong> until{' '}
+              {permission?.expiresAt ? new Date(permission.expiresAt).toLocaleString() : '—'}. You
+              may enter: {(permission?.editableMarkTypes || []).join(', ') || 'nothing'}.
+            </span>
+          ) : status === 'EXPIRED' ? (
+            <span>
+              <strong>Mark entry period has expired.</strong> You can raise a correction request
+              with a reason — the official mark only changes after an administrator approves it.
+            </span>
+          ) : (
+            <span>
+              <strong>Mark entry is not enabled.</strong> The administrator must enable mark entry
+              before marks can be edited. You can still raise correction requests.
+            </span>
+          )}
+        </div>
+      )}
+      {viewOnly && (
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: '0.6rem',
+            fontSize: '0.82rem',
+            padding: '0.6rem 0.85rem',
+            borderRadius: '6px',
+            marginBottom: '0.9rem',
+            background: '#f8fafc',
+            border: '1px solid #cbd5e1',
+            color: '#334155',
+          }}
+        >
+          <Lock size={15} color="#64748b" />
           <span>
-            <strong>Mark entry is open</strong> until{' '}
-            {permission?.expiresAt ? new Date(permission.expiresAt).toLocaleString() : '—'}. You
-            may enter: {(permission?.editableMarkTypes || []).join(', ') || 'nothing'}.
+            <strong>View-Only Access:</strong> Internal Assessment marks are displayed as recorded by the department. Mark entry and edits are managed exclusively by the HOD.
           </span>
-        ) : status === 'EXPIRED' ? (
-          <span>
-            <strong>Mark entry period has expired.</strong> You can raise a correction request
-            with a reason — the official mark only changes after an administrator approves it.
-          </span>
-        ) : (
-          <span>
-            <strong>Mark entry is not enabled.</strong> The administrator must enable mark entry
-            before marks can be edited. You can still raise correction requests.
-          </span>
-        )}
-      </div>
+        </div>
+      )}
 
       {loadError && (
         <div
@@ -336,10 +360,10 @@ export const InternalMarksMentorPanel: React.FC<Props> = ({ studentId, registerN
                 <th>Sem</th>
                 <th>Subject Code</th>
                 <th>Subject Name</th>
-                <th>IA1 / 50</th>
-                <th>IA2 / 50</th>
-                <th>End Sem / 100</th>
-                <th>Actions</th>
+                <th style={{ textAlign: 'center' }}>IA1 / 50</th>
+                <th style={{ textAlign: 'center' }}>IA2 / 50</th>
+                <th style={{ textAlign: 'center' }}>End Sem / 100</th>
+                {!viewOnly && <th>Actions</th>}
               </tr>
             </thead>
             <tbody>
@@ -352,52 +376,80 @@ export const InternalMarksMentorPanel: React.FC<Props> = ({ studentId, registerN
                       <code>{row.subjectCode}</code>
                     </td>
                     <td>{row.subjectName || '—'}</td>
-                    {(['IA1', 'IA2', 'END_SEM'] as MarkEntryType[]).map((type) => (
-                      <td key={type} style={{ textAlign: 'center' }}>
-                        {editable(type) ? (
-                          <input
-                            type="number"
-                            min={0}
-                            max={MARK_MAX[type]}
-                            step="any"
-                            style={{ width: '70px', padding: '0.3rem 0.4rem' }}
-                            value={d[MARK_KEY[type]] ?? ''}
-                            placeholder="—"
-                            onChange={(e) => setDraft(row.id, MARK_KEY[type], e.target.value)}
-                          />
-                        ) : d[MARK_KEY[type]] !== '' && d[MARK_KEY[type]] != null ? (
-                          d[MARK_KEY[type]]
-                        ) : (
-                          <span style={{ color: 'var(--color-slate-400)' }}>—</span>
-                        )}
-                      </td>
-                    ))}
-                    <td style={{ whiteSpace: 'nowrap' }}>
-                      <div style={{ display: 'flex', gap: '0.4rem' }}>
-                        {editable('IA1') || editable('IA2') || editable('END_SEM') ? (
-                          <button
-                            type="button"
-                            className="btn btn-primary btn-sm"
-                            onClick={() => handleSave(row)}
-                            disabled={savingId === row.id || !draftChanged(row)}
-                          >
-                            {savingId === row.id ? 'Saving…' : 'Save'}
-                          </button>
-                        ) : (
-                          <span style={{ fontSize: '0.72rem', color: 'var(--color-slate-400)' }}>
-                            read-only outside the entry window
-                          </span>
-                        )}
-                        <button
-                          type="button"
-                          className="btn btn-outline btn-sm"
-                          onClick={() => openCorrection(row)}
-                          title="Raise a correction request with a reason (approved by Admin)"
-                        >
-                          <FilePlus2 size={13} /> Correction
-                        </button>
-                      </div>
-                    </td>
+                    {viewOnly ? (
+                      <>
+                        <td style={{ textAlign: 'center', fontWeight: 600 }}>
+                          {row.ia1 != null ? (
+                            <span className="badge badge-info">{row.ia1}</span>
+                          ) : (
+                            <span style={{ color: 'var(--color-slate-400)' }}>—</span>
+                          )}
+                        </td>
+                        <td style={{ textAlign: 'center', fontWeight: 600 }}>
+                          {row.ia2 != null ? (
+                            <span className="badge badge-info">{row.ia2}</span>
+                          ) : (
+                            <span style={{ color: 'var(--color-slate-400)' }}>—</span>
+                          )}
+                        </td>
+                        <td style={{ textAlign: 'center', fontWeight: 600 }}>
+                          {row.endSem != null ? (
+                            <span className="badge badge-success">{row.endSem}</span>
+                          ) : (
+                            <span style={{ color: 'var(--color-slate-400)' }}>—</span>
+                          )}
+                        </td>
+                      </>
+                    ) : (
+                      <>
+                        {(['IA1', 'IA2', 'END_SEM'] as MarkEntryType[]).map((type) => (
+                          <td key={type} style={{ textAlign: 'center' }}>
+                            {editable(type) ? (
+                              <input
+                                type="number"
+                                min={0}
+                                max={MARK_MAX[type]}
+                                step="any"
+                                style={{ width: '70px', padding: '0.3rem 0.4rem' }}
+                                value={d[MARK_KEY[type]] ?? ''}
+                                placeholder="—"
+                                onChange={(e) => setDraft(row.id, MARK_KEY[type], e.target.value)}
+                              />
+                            ) : d[MARK_KEY[type]] !== '' && d[MARK_KEY[type]] != null ? (
+                              d[MARK_KEY[type]]
+                            ) : (
+                              <span style={{ color: 'var(--color-slate-400)' }}>—</span>
+                            )}
+                          </td>
+                        ))}
+                        <td style={{ whiteSpace: 'nowrap' }}>
+                          <div style={{ display: 'flex', gap: '0.4rem' }}>
+                            {editable('IA1') || editable('IA2') || editable('END_SEM') ? (
+                              <button
+                                type="button"
+                                className="btn btn-primary btn-sm"
+                                onClick={() => handleSave(row)}
+                                disabled={savingId === row.id || !draftChanged(row)}
+                              >
+                                {savingId === row.id ? 'Saving…' : 'Save'}
+                              </button>
+                            ) : (
+                              <span style={{ fontSize: '0.72rem', color: 'var(--color-slate-400)' }}>
+                                read-only
+                              </span>
+                            )}
+                            <button
+                              type="button"
+                              className="btn btn-outline btn-sm"
+                              onClick={() => openCorrection(row)}
+                              title="Raise a correction request with a reason (approved by Admin)"
+                            >
+                              <FilePlus2 size={13} /> Correction
+                            </button>
+                          </div>
+                        </td>
+                      </>
+                    )}
                   </tr>
                 );
               })}
@@ -407,6 +459,7 @@ export const InternalMarksMentorPanel: React.FC<Props> = ({ studentId, registerN
       )}
 
       {/* Correction requests for this student */}
+      {!viewOnly && (
       <div style={{ marginTop: '1rem', borderTop: '1px solid var(--color-slate-200)', paddingTop: '0.75rem' }}>
         <div
           style={{
@@ -478,6 +531,7 @@ export const InternalMarksMentorPanel: React.FC<Props> = ({ studentId, registerN
           </div>
         )}
       </div>
+      )}
 
       {/* ==================== MODAL: Raise correction ==================== */}
       <Modal

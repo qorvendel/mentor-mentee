@@ -2,6 +2,11 @@ import { Response } from 'express';
 import { AuthRequest } from '../../middleware/auth.middleware.js';
 import { sendError, sendSuccess } from '../../utils/response.js';
 import {
+  sendUniversalExport,
+  type UniversalExportTable,
+  UNIVERSAL_EXPORT_FORMATS,
+} from '../../utils/universal-export.util.js';
+import {
   Student,
   AcademicRecord,
   InternalMark,
@@ -599,6 +604,149 @@ export async function getEarlyWarningAlerts(req: AuthRequest, res: Response) {
   } catch (err: any) {
     console.error('getEarlyWarningAlerts error:', err);
     return sendError(res, 'Failed to compute early-warning alerts.', 500);
+  }
+}
+
+/* ==========================================================================
+ * GET /api/early-warning/export
+ * Universal 3-format export (xlsx, csv, pdf) for Slow Learner alerts.
+ * Server-scoped to caller's access role and respects active query filters.
+ * ========================================================================== */
+
+export async function exportEarlyWarningAlerts(req: AuthRequest, res: Response) {
+  const user = req.user;
+  if (!user) return sendError(res, 'Authentication required.', 401);
+
+  try {
+    const q = req.query as Record<string, string>;
+    const format = String(q.format || 'xlsx').trim().toLowerCase();
+    if (!(UNIVERSAL_EXPORT_FORMATS as readonly string[]).includes(format)) {
+      return sendError(res, `format must be one of: ${UNIVERSAL_EXPORT_FORMATS.join(', ')}.`, 400);
+    }
+
+    const search = (q.search || '').trim().toLowerCase();
+    const departmentFilter = (q.departmentId || '').trim();
+    const batchFilter = (q.batchId || '').trim();
+    const sectionFilter = (q.section || '').trim().toUpperCase();
+    const typeFilter = (q.warningType || '').trim();
+    const severityFilter = (q.severity || '').trim();
+    const statusFilter = (q.status || '').trim();
+
+    if (typeFilter && !(WARNING_TYPES as readonly string[]).includes(typeFilter)) {
+      return sendError(res, `warningType must be one of: ${WARNING_TYPES.join(', ')}.`, 400);
+    }
+    if (severityFilter && !(SEVERITY_ORDER as readonly string[]).includes(severityFilter)) {
+      return sendError(res, `severity must be one of: ${SEVERITY_ORDER.join(', ')}.`, 400);
+    }
+    if (statusFilter && !isFollowUpStatus(statusFilter)) {
+      return sendError(res, `status must be one of: ${FOLLOW_UP_STATUSES.join(', ')}.`, 400);
+    }
+
+    const { filter, scope } = await resolveStudentScope(user);
+    const scanFilter: Record<string, any> = { ...filter };
+    if (scope.role !== 'STUDENT') scanFilter.isActive = true;
+
+    const { rules } = await loadEffectiveSeverityRules();
+    const data = await loadScopedData(scanFilter);
+
+    const rows: Array<Array<string | number | boolean | null | undefined>> = [];
+
+    for (const student of data.students) {
+      const studentId = toId(student._id);
+      const alerts = computeStudentAlerts(
+        student,
+        data.marksByStudent.get(studentId) || [],
+        data.recordsByStudent.get(studentId) || [],
+        data.followUpsByStudent.get(studentId) || new Map(),
+        rules
+      );
+      if (alerts.length === 0) continue;
+
+      const dept: any = student.department || {};
+      const batch: any = student.batch || {};
+      const departmentId = toId(dept) || toId(student.department);
+      const batchId = toId(batch) || toId(student.batch);
+
+      let display = alerts
+        .filter((a) => {
+          if (typeFilter && a.type !== typeFilter) return false;
+          if (severityFilter && a.severity !== severityFilter) return false;
+          if (statusFilter && a.status !== statusFilter) return false;
+          return true;
+        })
+        .sort(compareAlerts);
+
+      if (display.length === 0) continue;
+      if (departmentFilter && departmentId !== departmentFilter) continue;
+      if (batchFilter && batchId !== batchFilter) continue;
+      if (sectionFilter && String(student.section || '').toUpperCase() !== sectionFilter) continue;
+
+      if (search) {
+        const identity = `${label(student.fullName)} ${label(student.registerNumber)}`.toLowerCase();
+        if (!identity.includes(search)) {
+          const subjectMatches = display.filter((a) =>
+            `${a.subjectCode} ${a.subjectName}`.toLowerCase().includes(search)
+          );
+          if (subjectMatches.length === 0) continue;
+          display = subjectMatches;
+        }
+      }
+
+      const mentor = data.mentorNameByStudent.get(studentId);
+      const mentorName = mentor?.name || 'Unassigned';
+
+      for (const a of display) {
+        const followUp = data.followUpsByStudent.get(studentId)?.get(a.alertKey);
+        rows.push([
+          label(student.registerNumber),
+          label(student.fullName),
+          label(dept.code) || label(dept.name),
+          student.year ? `Year ${student.year}` : label(batch.name) || 'N/A',
+          label(student.section) || 'N/A',
+          mentorName,
+          a.typeLabel,
+          a.severityLabel,
+          a.subjectCode || 'N/A',
+          a.subjectName || 'N/A',
+          a.semester ? `Semester ${a.semester}` : 'N/A',
+          a.evidence || a.severityReason || 'N/A',
+          a.statusLabel,
+          followUp?.note || '',
+        ]);
+      }
+    }
+
+    const headers = [
+      'Register Number',
+      'Student Name',
+      'Department',
+      'Year / Batch',
+      'Section',
+      'Mentor',
+      'Category',
+      'Severity',
+      'Subject Code',
+      'Subject Name',
+      'Semester',
+      'Metrics & Evidence',
+      'Follow-Up Status',
+      'Latest Action Note',
+    ];
+
+    const table: UniversalExportTable = {
+      title: 'Slow Learner & Academic Early Warning Report',
+      subtitle: 'Comprehensive audit of identified academic indicators, severity, and mentor follow-up',
+      scopeLabel: scope.label || 'Scope',
+      scopeDescription: `${rows.length} alert condition(s) across in-scope students`,
+      columns: headers,
+      rows,
+      orientation: 'landscape',
+    };
+
+    return await sendUniversalExport(res, table, format as any, 'Slow_Learners_Report');
+  } catch (err: any) {
+    console.error('exportEarlyWarningAlerts error:', err);
+    return sendError(res, 'Failed to export slow learner alerts.', 500);
   }
 }
 

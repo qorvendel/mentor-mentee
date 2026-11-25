@@ -211,7 +211,7 @@ export const MentorPlacementPanel: React.FC<{ studentId: string }> = ({ studentI
             </small>
           </div>
 
-          <div className="form-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '1rem' }}>
+          <div className="form-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(220px, 100%), 1fr))', gap: '1rem' }}>
             <div className="form-group">
               <label htmlFor="pe-training-status">Training status</label>
               <select

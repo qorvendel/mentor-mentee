@@ -170,7 +170,7 @@ export const MenteeProgressDashboard: React.FC<MenteeProgressDashboardProps> = (
       <div
         style={{
           display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))',
+          gridTemplateColumns: 'repeat(auto-fit, minmax(min(180px, 100%), 1fr))',
           gap: '1rem',
         }}
       >
@@ -410,7 +410,7 @@ export const MenteeProgressDashboard: React.FC<MenteeProgressDashboardProps> = (
           </p>
         </div>
       ) : (
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(360px, 1fr))', gap: '1.25rem' }}>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(360px, 100%), 1fr))', gap: '1.25rem' }}>
           {filteredRecords.map((r) => {
                     // Authoritative capabilities for THIS reviewer, computed by
                     // the backend. The lock is no longer re-derived on the

@@ -356,7 +356,7 @@ export const AdminStudentDocuments: React.FC<AdminStudentDocumentsProps> = ({ st
           </div>
 
           {/* Document information */}
-          <div style={{ padding: '1.25rem', display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: '0.9rem 1.25rem' }}>
+          <div style={{ padding: '1.25rem', display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(210px, 100%), 1fr))', gap: '0.9rem 1.25rem' }}>
             <Info label="Document Name" value={viewing.fileName || '—'} />
             <Info label="Category" value={categoryLabel(viewing)} />
             <Info label="Student Name" value={student.full_name || '—'} icon={<User size={13} />} />

@@ -442,9 +442,9 @@ async function main() {
     assert(r.body?.data?.scope?.label === 'Institution-wide', `scope ${r.body?.data?.scope?.label}`);
     for (const item of items) {
       assert(Array.isArray(item.columns) && item.columns.length > 0, `${item.id} has no columns`);
-      assert(item.formats.join(',') === 'xlsx,csv', `${item.id} formats ${item.formats}`);
+      assert(item.formats.includes('xlsx') && item.formats.includes('csv') && item.formats.includes('pdf'), `${item.id} formats ${item.formats}`);
     }
-    return `4 reports, scope "Institution-wide", each with columns + xlsx/csv`;
+    return `4 reports, scope "Institution-wide", each with columns + xlsx/csv/pdf`;
   });
 
   await check('The catalogue scope banner reflects the caller\'s role', async () => {
@@ -469,10 +469,21 @@ async function main() {
 
   await check('An unknown report id is 404 and an invalid format is 400', async () => {
     const unknown = await download('no-such-report', 'csv', adminToken);
-    const badFormat = await download('placement-readiness', 'pdf', adminToken);
+    const badFormat = await download('placement-readiness', 'invalid_format', adminToken);
     assert(unknown.status === 404, `unknown report → ${unknown.status}`);
-    assert(badFormat.status === 400, `format=pdf → ${badFormat.status}`);
-    return 'unknown report → 404; format=pdf → 400 (verbatim message)';
+    assert(badFormat.status === 400, `format=invalid_format → ${badFormat.status}`);
+    return 'unknown report → 404; invalid format → 400 (verbatim message)';
+  });
+
+  await check('PDF export generates a genuine PDF document with institutional header', async () => {
+    const pdfRes = await download('placement-readiness', 'pdf', adminToken);
+    assert(pdfRes.status === 200, `returned ${pdfRes.status}`);
+    const contentType = pdfRes.headers.get('content-type') || '';
+    const disposition = pdfRes.headers.get('content-disposition') || '';
+    assert(contentType.includes('application/pdf'), `content-type ${contentType}`);
+    assert(disposition.includes('.pdf'), `disposition ${disposition}`);
+    assert(pdfRes.buffer.subarray(0, 5).toString('ascii') === '%PDF-', `not a PDF document (starts with ${pdfRes.buffer.subarray(0, 5).toString('ascii')})`);
+    return `PDF validated: size=${pdfRes.buffer.length} bytes, magic=%PDF-, content-type=${contentType}`;
   });
 
   // ══════════════════════════════════════════════════════════════════════════

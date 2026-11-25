@@ -2,7 +2,8 @@ import { Response } from 'express';
 import { AuthRequest } from '../../middleware/auth.middleware.js';
 import { sendError, sendSuccess } from '../../utils/response.js';
 import { logAudit } from '../../middleware/audit.middleware.js';
-import { Batch, Department, InternalMark, Student, Subject } from '../../models/index.js';
+import { Batch, Department, InternalMark, Student, Subject, User } from '../../models/index.js';
+import { ROLES } from '../../config/constants.js';
 import {
   SUBJECT_SEMESTER_MAX,
   SUBJECT_SEMESTER_MIN,
@@ -15,10 +16,63 @@ import {
   subjectDepartments,
   subjectRegulations,
   subjectSemesters,
+  subjectYears,
   type SubjectStatus,
 } from '../../models/Subject.model.js';
 import { parseStrictNumber } from '../../utils/validation.util.js';
 import { toLocalId } from '../../services/localId.js';
+import { sendUniversalExport, type UniversalExportTable } from '../../utils/universal-export.util.js';
+
+/**
+ * ============================================================================
+ * SUBJECT MANAGEMENT — Admin & HOD Subject Catalogue
+ * ============================================================================
+ *
+ * Supported roles:
+ *   - ADMIN: institutional-wide access (manage all departments and cohorts).
+ *   - HOD: department-scoped access (manage subjects for authorized departments).
+ */
+
+/**
+ * Resolves the authorized department IDs for a user.
+ * - ADMIN: unrestricted (returns empty array; caller checks req.user.role === ROLES.ADMIN).
+ * - HOD: returns all department IDs the HOD is authorized to manage.
+ *   Fails closed (empty array) if no department is linked.
+ */
+export async function resolveAuthorizedDepartmentIds(user: any): Promise<string[]> {
+  if (!user) return [];
+  if (user.role === ROLES.ADMIN) return [];
+  const ids = new Set<string>();
+
+  if (Array.isArray(user.departmentIds)) {
+    for (const d of user.departmentIds) {
+      const idStr = typeof d === 'object' && d?._id ? String(d._id) : String(d || '');
+      if (idStr) ids.add(idStr);
+    }
+  }
+
+  if (user.departmentId) ids.add(String(user.departmentId));
+  if (user.department) {
+    const dStr = typeof user.department === 'object' && user.department?._id ? String(user.department._id) : String(user.department);
+    if (dStr) ids.add(dStr);
+  }
+
+  if (ids.size === 0 && user.id) {
+    const dbUser: any = await User.findById(user.id).lean();
+    if (dbUser?.department) {
+      const dStr = typeof dbUser.department === 'object' && dbUser.department?._id ? String(dbUser.department._id) : String(dbUser.department);
+      if (dStr) ids.add(dStr);
+    }
+    if (Array.isArray(dbUser?.departmentIds)) {
+      for (const d of dbUser.departmentIds) {
+        const idStr = typeof d === 'object' && d?._id ? String(d._id) : String(d || '');
+        if (idStr) ids.add(idStr);
+      }
+    }
+  }
+
+  return Array.from(ids);
+}
 
 /**
  * ============================================================================
@@ -75,6 +129,7 @@ interface SubjectInput {
   semesters: number[];
   academicYears: string[];
   regulations: string[];
+  years: number[];
   subjectType: string;
   maxMarks: number;
   passMarks: number;
@@ -231,6 +286,13 @@ async function parseSubjectInput(body: any): Promise<ParsedSubject | InvalidSubj
 
   if (errors.length > 0) return { ok: false, error: errors.join(' ') };
 
+  // Study years (1..4) — union of explicit years and semester-derived years
+  const explicitYears = toNumberList(body?.years ?? body?.year).filter(
+    (y) => Number.isInteger(y) && y >= 1 && y <= 4
+  );
+  const derivedYears = semesters.map((s) => Math.ceil(s / 2));
+  const years = Array.from(new Set([...explicitYears, ...derivedYears])).sort((a, b) => a - b);
+
   return {
     ok: true,
     value: {
@@ -240,6 +302,7 @@ async function parseSubjectInput(body: any): Promise<ParsedSubject | InvalidSubj
       semesters: semesters.map((s) => Number(s)),
       academicYears,
       regulations,
+      years,
       subjectType: subjectType!,
       maxMarks: maxParsed.value!,
       passMarks: passParsed.value!,
@@ -376,6 +439,7 @@ function serialiseSubject(
   const semesters = subjectSemesters(subject);
   const academicYears = subjectAcademicYears(subject);
   const regulations = subjectRegulations(subject);
+  const years = subjectYears(subject);
 
   return {
     id: String(subject._id),
@@ -389,6 +453,8 @@ function serialiseSubject(
     semesters,
     academicYears,
     regulations,
+    years,
+    yearLabels: years.map((y) => `Year ${y}`),
 
     // First-element mirrors (backward-compatible shape)
     departmentId: primary?.id ?? '',
@@ -422,6 +488,15 @@ function serialiseSubject(
  */
 export async function getSubjects(req: AuthRequest, res: Response): Promise<any> {
   try {
+    const isHod = req.user?.role === ROLES.HOD;
+    let authorizedDeptIds: string[] = [];
+    if (isHod) {
+      authorizedDeptIds = await resolveAuthorizedDepartmentIds(req.user);
+      if (authorizedDeptIds.length === 0) {
+        return sendError(res, 'Your account is not linked to a department. HOD access requires one.', 403);
+      }
+    }
+
     const search = String(req.query.search ?? '').trim().toLowerCase();
     const departmentId = String(req.query.departmentId ?? req.query.department ?? '').trim();
     const academicYear = String(req.query.academicYear ?? '').trim();
@@ -436,12 +511,22 @@ export async function getSubjects(req: AuthRequest, res: Response): Promise<any>
       return sendError(res, 'semester must be an integer between 1 and 8.', 400);
     }
 
+    const yearRaw = req.query.year;
+    const hasYear = yearRaw !== undefined && yearRaw !== null && String(yearRaw).trim() !== '';
+    const yearFilter = hasYear ? Number(yearRaw) : undefined;
+    if (hasYear && (!Number.isInteger(yearFilter) || (yearFilter as number) < 1 || (yearFilter as number) > 4)) {
+      return sendError(res, 'year must be an integer between 1 and 4.', 400);
+    }
+
     let departmentFilterId = '';
     if (departmentId) {
       try {
         departmentFilterId = toLocalId(departmentId);
       } catch {
         return sendSuccess(res, { subjects: [], total: 0, page: 1, limit: 0, pageCount: 0 });
+      }
+      if (isHod && !authorizedDeptIds.includes(departmentFilterId)) {
+        return sendError(res, 'You are not authorized to view subjects for this department.', 403);
       }
     }
 
@@ -452,8 +537,13 @@ export async function getSubjects(req: AuthRequest, res: Response): Promise<any>
 
     const filtered = (all as any[])
       .filter((s) => {
+        if (isHod) {
+          const sDepts = subjectDepartments(s);
+          if (!sDepts.some((d) => authorizedDeptIds.includes(d))) return false;
+        }
         if (departmentFilterId && !subjectDepartments(s).includes(departmentFilterId)) return false;
         if (semester !== undefined && !subjectSemesters(s).includes(semester)) return false;
+        if (yearFilter !== undefined && !subjectYears(s).includes(yearFilter)) return false;
         if (academicYear && !subjectAcademicYears(s).includes(academicYear)) return false;
         if (regulation && !subjectRegulations(s).includes(regulation)) return false;
         if (subjectType && String(s.subjectType ?? '').toUpperCase() !== subjectType) return false;
@@ -500,6 +590,124 @@ export async function getSubjects(req: AuthRequest, res: Response): Promise<any>
 }
 
 /**
+ * GET /api/admin/subjects/export & /api/hod/subjects/export
+ * Universal 3-format export (xlsx, csv, pdf) for subject catalogue.
+ */
+export async function exportSubjects(req: AuthRequest, res: Response): Promise<any> {
+  try {
+    const isHod = req.user?.role === ROLES.HOD;
+    const authorizedDeptIds = isHod ? await resolveAuthorizedDepartmentIds(req.user) : [];
+
+    const format = String(req.query.format || 'xlsx').trim().toLowerCase();
+    if (!['xlsx', 'csv', 'pdf'].includes(format)) {
+      return sendError(res, 'format must be one of: xlsx, csv, pdf.', 400);
+    }
+
+    const departmentId = typeof req.query.departmentId === 'string' ? req.query.departmentId.trim() : '';
+    const semesterRaw = req.query.semester;
+    const hasSemester = semesterRaw !== undefined && semesterRaw !== null && String(semesterRaw).trim() !== '';
+    const semester = hasSemester ? Number(semesterRaw) : undefined;
+
+    const yearRaw = req.query.year;
+    const hasYear = yearRaw !== undefined && yearRaw !== null && String(yearRaw).trim() !== '';
+    const yearFilter = hasYear ? Number(yearRaw) : undefined;
+
+    const academicYear = typeof req.query.academicYear === 'string' ? req.query.academicYear.trim() : '';
+    const regulation = typeof req.query.regulation === 'string' ? req.query.regulation.trim().toUpperCase() : '';
+    const subjectType = typeof req.query.subjectType === 'string' ? req.query.subjectType.trim().toUpperCase() : '';
+    const status = typeof req.query.status === 'string' ? req.query.status.trim().toUpperCase() : '';
+    const search = typeof req.query.search === 'string' ? req.query.search.trim().toLowerCase() : '';
+
+    let departmentFilterId = '';
+    if (departmentId) {
+      try {
+        departmentFilterId = toLocalId(departmentId);
+      } catch {
+        // empty filter
+      }
+      if (isHod && !authorizedDeptIds.includes(departmentFilterId)) {
+        return sendError(res, 'You are not authorized to view subjects for this department.', 403);
+      }
+    }
+
+    const all = await Subject.find({}).lean<any>();
+    const departmentMap = await loadDepartmentMap();
+
+    const filtered = (all as any[])
+      .filter((s) => {
+        if (isHod) {
+          const sDepts = subjectDepartments(s);
+          if (!sDepts.some((d) => authorizedDeptIds.includes(d))) return false;
+        }
+        if (departmentFilterId && !subjectDepartments(s).includes(departmentFilterId)) return false;
+        if (semester !== undefined && !subjectSemesters(s).includes(semester)) return false;
+        if (yearFilter !== undefined && !subjectYears(s).includes(yearFilter)) return false;
+        if (academicYear && !subjectAcademicYears(s).includes(academicYear)) return false;
+        if (regulation && !subjectRegulations(s).includes(regulation)) return false;
+        if (subjectType && String(s.subjectType ?? '').toUpperCase() !== subjectType) return false;
+        if (status && String(s.status ?? '').toUpperCase() !== status) return false;
+        if (search) {
+          const hay = `${String(s.code ?? '').toLowerCase()} ${String(s.name ?? '').toLowerCase()}`;
+          if (!hay.includes(search)) return false;
+        }
+        return true;
+      })
+      .sort(
+        (a, b) =>
+          String(subjectAcademicYears(b)[0] ?? '').localeCompare(String(subjectAcademicYears(a)[0] ?? '')) ||
+          (subjectSemesters(a)[0] ?? 0) - (subjectSemesters(b)[0] ?? 0) ||
+          String(a.code).localeCompare(String(b.code))
+      );
+
+    const usage = await computeSubjectUsage(filtered);
+    const serialised = filtered.map((s: any) =>
+      serialiseSubject(s, usage.get(String(s._id)), departmentMap)
+    );
+
+    const rows = serialised.map((s) => [
+      s.code,
+      s.name,
+      s.subjectType,
+      s.departments.map((d: any) => d.code).join(', ') || 'N/A',
+      s.semesters.map((sem: number) => `Sem ${sem}`).join(', '),
+      s.years.map((y: number) => `Year ${y}`).join(', '),
+      s.academicYears.join(', '),
+      s.maxMarks,
+      s.passMarks,
+      s.status,
+    ]);
+
+    const headers = [
+      'Subject Code',
+      'Subject Name',
+      'Type',
+      'Departments',
+      'Semesters',
+      'Years',
+      'Academic Years',
+      'Max Marks',
+      'Pass Marks',
+      'Status',
+    ];
+
+    const table: UniversalExportTable = {
+      title: 'Subject Master Catalogue',
+      subtitle: isHod ? 'Authorized Department Subjects' : 'Institution-wide Subject Directory',
+      scopeLabel: isHod ? 'Department Subjects' : 'All Departments',
+      scopeDescription: `${rows.length} subject(s)`,
+      columns: headers,
+      rows,
+      orientation: 'landscape',
+    };
+
+    return await sendUniversalExport(res, table, format as any, 'Subjects_Catalogue');
+  } catch (err: any) {
+    console.error('exportSubjects error:', err);
+    return sendError(res, 'Failed to export subjects.', 500);
+  }
+}
+
+/**
  * GET /api/admin/subjects/meta
  * The filter vocabulary for the management screen (API-driven, not hard-coded).
  * Academic years and regulations are unioned across the catalogue, the batches
@@ -508,6 +716,15 @@ export async function getSubjects(req: AuthRequest, res: Response): Promise<any>
  */
 export async function getSubjectMeta(req: AuthRequest, res: Response): Promise<any> {
   try {
+    const isHod = req.user?.role === ROLES.HOD;
+    let authorizedDeptIds: string[] = [];
+    if (isHod) {
+      authorizedDeptIds = await resolveAuthorizedDepartmentIds(req.user);
+      if (authorizedDeptIds.length === 0) {
+        return sendError(res, 'Your account is not linked to a department. HOD access requires one.', 403);
+      }
+    }
+
     const [departments, subjects, batches] = await Promise.all([
       Department.find().sort({ code: 1 }).lean<any>(),
       Subject.find({}).lean<any>(),
@@ -526,11 +743,16 @@ export async function getSubjectMeta(req: AuthRequest, res: Response): Promise<a
       if (ACADEMIC_YEAR_PATTERN.test(name)) academicYears.add(name);
     }
 
+    const deptList = (departments as any[])
+      .filter((d) => !isHod || authorizedDeptIds.includes(String(d._id)))
+      .map((d) => ({ id: String(d._id), code: d.code, name: d.name }));
+
     return sendSuccess(res, {
-      departments: (departments as any[]).map((d) => ({ id: String(d._id), code: d.code, name: d.name })),
+      departments: deptList,
       regulations: Array.from(regulations).sort(),
       academicYears: Array.from(academicYears).sort(),
       semesters: [1, 2, 3, 4, 5, 6, 7, 8],
+      years: [1, 2, 3, 4],
       subjectTypes: SUBJECT_TYPES.map((t) => ({ value: t, label: SUBJECT_TYPE_LABEL[t] })),
       statuses: SUBJECT_STATUSES.slice(),
     });
@@ -545,6 +767,15 @@ export async function getSubjectById(req: AuthRequest, res: Response): Promise<a
   try {
     const subject: any = await Subject.findById(req.params.subjectId).lean();
     if (!subject) return sendError(res, 'Subject not found.', 404);
+
+    if (req.user?.role === ROLES.HOD) {
+      const authorizedDeptIds = await resolveAuthorizedDepartmentIds(req.user);
+      const sDepts = subjectDepartments(subject);
+      if (!sDepts.some((d) => authorizedDeptIds.includes(d))) {
+        return sendError(res, 'You are not authorized to view this subject.', 403);
+      }
+    }
+
     const [usage, departmentMap] = await Promise.all([computeSubjectUsage([subject]), loadDepartmentMap()]);
     return sendSuccess(res, serialiseSubject(subject, usage.get(String(subject._id)), departmentMap));
   } catch (err: any) {
@@ -554,8 +785,9 @@ export async function getSubjectById(req: AuthRequest, res: Response): Promise<a
 }
 
 /**
- * POST /api/admin/subjects
- * Create a subject (ADMIN). Rejects a duplicate code whose scope overlaps.
+ * POST /api/admin/subjects & /api/hod/subjects
+ * Create a subject (ADMIN or HOD). Rejects a duplicate code whose scope overlaps.
+ * HOD is restricted to departments they are authorized to manage.
  */
 export async function createSubject(req: AuthRequest, res: Response): Promise<any> {
   try {
@@ -563,6 +795,21 @@ export async function createSubject(req: AuthRequest, res: Response): Promise<an
     if (!parsed.ok) return sendError(res, parsed.error, 400);
 
     const { value } = parsed;
+
+    if (req.user?.role === ROLES.HOD) {
+      const authorizedDeptIds = await resolveAuthorizedDepartmentIds(req.user);
+      if (authorizedDeptIds.length === 0) {
+        return sendError(res, 'Your account is not linked to a department. HOD access requires one.', 403);
+      }
+      const unauthorized = value.departmentIds.filter((id) => !authorizedDeptIds.includes(id));
+      if (unauthorized.length > 0) {
+        return sendError(
+          res,
+          'You are not authorized to create or assign subjects for departments outside your jurisdiction.',
+          403
+        );
+      }
+    }
 
     const conflict = await findScopeConflict(value.code, value);
     if (conflict) {
@@ -580,6 +827,7 @@ export async function createSubject(req: AuthRequest, res: Response): Promise<an
       semesters: value.semesters,
       academicYears: value.academicYears,
       regulations: value.regulations,
+      years: value.years,
       ...primaryScope(value),
       subjectType: value.subjectType,
       maxMarks: value.maxMarks,
@@ -618,18 +866,42 @@ export async function createSubject(req: AuthRequest, res: Response): Promise<an
 }
 
 /**
- * PUT /api/admin/subjects/:subjectId
- * Edit a subject (ADMIN). Never touches existing InternalMark rows.
+ * PUT /api/admin/subjects/:subjectId & /api/hod/subjects/:subjectId
+ * Edit a subject (ADMIN or HOD). Never touches existing InternalMark rows.
+ * HOD is restricted to departments they are authorized to manage.
  */
 export async function updateSubject(req: AuthRequest, res: Response): Promise<any> {
   try {
     const current: any = await Subject.findById(req.params.subjectId).lean();
     if (!current) return sendError(res, 'Subject not found.', 404);
 
+    if (req.user?.role === ROLES.HOD) {
+      const authorizedDeptIds = await resolveAuthorizedDepartmentIds(req.user);
+      if (authorizedDeptIds.length === 0) {
+        return sendError(res, 'Your account is not linked to a department. HOD access requires one.', 403);
+      }
+      const currentDepts = subjectDepartments(current);
+      if (!currentDepts.some((d) => authorizedDeptIds.includes(d))) {
+        return sendError(res, 'You are not authorized to edit this subject.', 403);
+      }
+    }
+
     const parsed = await parseSubjectInput(req.body);
     if (!parsed.ok) return sendError(res, parsed.error, 400);
 
     const { value } = parsed;
+
+    if (req.user?.role === ROLES.HOD) {
+      const authorizedDeptIds = await resolveAuthorizedDepartmentIds(req.user);
+      const unauthorized = value.departmentIds.filter((id) => !authorizedDeptIds.includes(id));
+      if (unauthorized.length > 0) {
+        return sendError(
+          res,
+          'You are not authorized to assign subjects to departments outside your jurisdiction.',
+          403
+        );
+      }
+    }
 
     // Duplicate check against the (possibly changed) scope, excluding self.
     const conflict = await findScopeConflict(value.code, value, String(current._id));
@@ -651,6 +923,7 @@ export async function updateSubject(req: AuthRequest, res: Response): Promise<an
           semesters: value.semesters,
           academicYears: value.academicYears,
           regulations: value.regulations,
+          years: value.years,
           ...primaryScope(value),
           subjectType: value.subjectType,
           maxMarks: value.maxMarks,
@@ -691,8 +964,8 @@ export async function updateSubject(req: AuthRequest, res: Response): Promise<an
 }
 
 /**
- * PATCH /api/admin/subjects/:subjectId/status
- * Activate / deactivate a subject (ADMIN). Deactivation is the intended way to
+ * PATCH /api/admin/subjects/:subjectId/status & /api/hod/subjects/:subjectId/status
+ * Activate / deactivate a subject (ADMIN or HOD). Deactivation is the intended way to
  * retire a subject: historical marks stay readable and the subject simply
  * stops being offered for new uploads.
  */
@@ -700,6 +973,17 @@ export async function setSubjectStatus(req: AuthRequest, res: Response): Promise
   try {
     const current: any = await Subject.findById(req.params.subjectId).lean();
     if (!current) return sendError(res, 'Subject not found.', 404);
+
+    if (req.user?.role === ROLES.HOD) {
+      const authorizedDeptIds = await resolveAuthorizedDepartmentIds(req.user);
+      if (authorizedDeptIds.length === 0) {
+        return sendError(res, 'Your account is not linked to a department. HOD access requires one.', 403);
+      }
+      const currentDepts = subjectDepartments(current);
+      if (!currentDepts.some((d) => authorizedDeptIds.includes(d))) {
+        return sendError(res, 'You are not authorized to modify this subject.', 403);
+      }
+    }
 
     const raw = req.body?.status ?? (typeof req.body?.isActive === 'boolean' ? (req.body.isActive ? 'ACTIVE' : 'INACTIVE') : undefined);
     const status = String(raw ?? '').trim().toUpperCase();
@@ -737,7 +1021,7 @@ export async function setSubjectStatus(req: AuthRequest, res: Response): Promise
 }
 
 /**
- * DELETE /api/admin/subjects/:subjectId
+ * DELETE /api/admin/subjects/:subjectId & /api/hod/subjects/:subjectId
  * Hard-delete ONLY a subject that has no marks records. A subject with any
  * recorded marks is refused and must be deactivated instead, so historical
  * records are never orphaned.
@@ -746,6 +1030,17 @@ export async function deleteSubject(req: AuthRequest, res: Response): Promise<an
   try {
     const current: any = await Subject.findById(req.params.subjectId).lean();
     if (!current) return sendError(res, 'Subject not found.', 404);
+
+    if (req.user?.role === ROLES.HOD) {
+      const authorizedDeptIds = await resolveAuthorizedDepartmentIds(req.user);
+      if (authorizedDeptIds.length === 0) {
+        return sendError(res, 'Your account is not linked to a department. HOD access requires one.', 403);
+      }
+      const currentDepts = subjectDepartments(current);
+      if (!currentDepts.some((d) => authorizedDeptIds.includes(d))) {
+        return sendError(res, 'You are not authorized to delete this subject.', 403);
+      }
+    }
 
     const usage = await computeSubjectUsage([current]);
     const entry = usage.get(String(current._id));

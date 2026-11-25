@@ -440,7 +440,13 @@ export const EvidenceUploader: React.FC<EvidenceUploaderProps> = ({
                         </>
                       ) : null}
                       {item.capturedBy ? ` · by ${item.capturedBy}` : ''}
-                      {item.uploadedAt ? ` · uploaded ${new Date(item.uploadedAt).toLocaleString()}` : ''}
+                      {item.uploadedAt ? (() => {
+                        const d = new Date(item.uploadedAt);
+                        if (isNaN(d.getTime())) return '';
+                        const dateStr = `${String(d.getDate()).padStart(2, '0')}-${String(d.getMonth() + 1).padStart(2, '0')}-${d.getFullYear()}`;
+                        const timeStr = d.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hour12: true });
+                        return ` · Uploaded Date: ${dateStr} · Uploaded Time: ${timeStr}`;
+                      })() : ''}
                     </div>
                   </div>
                   {removing ? (

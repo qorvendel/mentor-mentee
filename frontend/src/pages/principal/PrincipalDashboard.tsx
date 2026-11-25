@@ -39,6 +39,8 @@ import { EarlyWarningDashboard } from '../../components/earlyWarning/EarlyWarnin
 import { InstitutionAnalytics } from '../../components/analytics/InstitutionAnalytics';
 import { LeaderboardView } from '../../components/leaderboard/LeaderboardView';
 import { ExportCentre } from '../../components/reports/ExportCentre';
+import { SnhDashboard } from '../../components/snh/SnhDashboard';
+import { PrincipalInternalMarksView } from '../../components/marks/PrincipalInternalMarksView';
 import {
   Activity,
   AlertTriangle,
@@ -64,6 +66,7 @@ import {
   UserCheck,
   UserCog,
   Users,
+  Shuffle,
 } from 'lucide-react';
 
 /**
@@ -100,8 +103,9 @@ const TABS = [
   { key: 'mentoring-departments', label: 'Department Overview', icon: Building2 },
   { key: 'mentoring-comparison', label: 'Department Comparison', icon: Award },
   { key: 'mentoring-analytics', label: 'Analytics', icon: PieChartIcon },
-  { key: 'mentoring-early-warning', label: 'Early Warning', icon: ShieldAlert },
+  { key: 'mentoring-early-warning', label: 'Slow Learners', icon: ShieldAlert },
   { key: 'mentoring-reports', label: 'Institutional Reports', icon: FileText },
+  { key: 'snh-overview', label: 'SNH Cross-Dept Overview', icon: Shuffle },
 ] as const;
 
 interface DrillState {
@@ -134,7 +138,10 @@ export const PrincipalDashboard: React.FC<PrincipalDashboardProps> = ({
 }) => {
   const toast = useToast();
 
-  const activeTab = currentTab.startsWith('mentoring-') ? currentTab : DEFAULT_TAB;
+  const activeTab =
+    currentTab.startsWith('mentoring-') || currentTab === 'snh-overview' || currentTab === 'internal-marks'
+      ? currentTab
+      : DEFAULT_TAB;
 
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<ApiError | null>(null);
@@ -281,44 +288,6 @@ export const PrincipalDashboard: React.FC<PrincipalDashboardProps> = ({
   const summary = dashboard?.summary;
   const deptRows = useMemo(() => departments?.departments || [], [departments]);
 
-  /* --------------------------------------------------- early warning (view-only) */
-  // The Principal's Early Warning surface is self-loading, so it renders before
-  // the shared admin-overview loading/error gates below. The API grants a
-  // Principal an institution-wide READ of the at-risk roster; follow-up editing
-  // is withheld server-side (scope.canManageFollowUp === false).
-  if (activeTab === 'mentoring-early-warning') {
-    return <EarlyWarningDashboard />;
-  }
-
-  // Institution Analytics (Step 5) — self-loading, READ-ONLY, institution-wide
-  // for the Principal. The server scopes every figure and withholds student
-  // profile access (`scope.canOpenStudentProfile === false`), so no profile link
-  // is ever rendered for this role.
-  if (activeTab === 'mentoring-analytics') {
-    return <InstitutionAnalytics />;
-  }
-
-  // Achievement Leaderboard (Step 6) — self-loading, READ-ONLY, institution-wide
-  // for the Principal. No `onViewStudent` is passed: the backend refuses the
-  // per-student detail route for PRINCIPAL (mirrors the Step 5
-  // `canOpenStudentProfile: false` policy), so no profile navigation renders.
-  if (activeTab === 'mentoring-leaderboard') {
-    return <LeaderboardView />;
-  }
-
-  /* --------------------------------------------------------------- loading */
-  if (loading) return <PrincipalDashboardSkeleton />;
-
-  if (loadError) {
-    if (loadError.type === 'NETWORK_ERROR' || loadError.statusCode === 0) {
-      return <NetworkErrorState onRetry={loadData} fullPage={false} />;
-    }
-    if (loadError.type === 'SERVICE_UNAVAILABLE' || loadError.statusCode === 503) {
-      return <ServiceUnavailableState onRetry={loadData} fullPage={false} />;
-    }
-    return <ServerErrorState onRetry={loadData} fullPage={false} />;
-  }
-
   /* -------------------------------------------------------- shared chrome */
   const tabBar = (
     <nav className="pd-tabs" role="tablist" aria-label="Principal dashboard sections">
@@ -340,6 +309,78 @@ export const PrincipalDashboard: React.FC<PrincipalDashboardProps> = ({
       })}
     </nav>
   );
+
+  /* --------------------------------------------------- early warning (view-only) */
+  // The Principal's Early Warning surface is self-loading, so it renders before
+  // the shared admin-overview loading/error gates below. The API grants a
+  // Principal an institution-wide READ of the at-risk roster; follow-up editing
+  // is withheld server-side (scope.canManageFollowUp === false).
+  if (activeTab === 'snh-overview') {
+    return (
+      <div className="pd-root">
+        {tabBar}
+        <SnhDashboard role="PRINCIPAL" />
+      </div>
+    );
+  }
+
+  if (activeTab === 'mentoring-early-warning') {
+    return (
+      <div className="pd-root">
+        {tabBar}
+        <EarlyWarningDashboard />
+      </div>
+    );
+  }
+
+  // Institution Analytics (Step 5) — self-loading, READ-ONLY, institution-wide
+  // for the Principal. The server scopes every figure and withholds student
+  // profile access (`scope.canOpenStudentProfile === false`), so no profile link
+  // is ever rendered for this role.
+  if (activeTab === 'mentoring-analytics') {
+    return (
+      <div className="pd-root">
+        {tabBar}
+        <InstitutionAnalytics />
+      </div>
+    );
+  }
+
+  // Achievement Leaderboard (Step 6) — self-loading, READ-ONLY, institution-wide
+  // for the Principal. No `onViewStudent` is passed: the backend refuses the
+  // per-student detail route for PRINCIPAL (mirrors the Step 5
+  // `canOpenStudentProfile: false` policy), so no profile navigation renders.
+  if (activeTab === 'mentoring-leaderboard') {
+    return (
+      <div className="pd-root">
+        {tabBar}
+        <LeaderboardView />
+      </div>
+    );
+  }
+
+  // Institutional Internal Assessment Marks Overview (View-Only)
+  if (activeTab === 'internal-marks') {
+    return (
+      <div className="pd-root">
+        {tabBar}
+        <PrincipalInternalMarksView />
+      </div>
+    );
+  }
+
+  /* --------------------------------------------------------------- loading */
+  if (loading) return <PrincipalDashboardSkeleton />;
+
+  if (loadError) {
+    if (loadError.type === 'NETWORK_ERROR' || loadError.statusCode === 0) {
+      return <NetworkErrorState onRetry={loadData} fullPage={false} />;
+    }
+    if (loadError.type === 'SERVICE_UNAVAILABLE' || loadError.statusCode === 503) {
+      return <ServiceUnavailableState onRetry={loadData} fullPage={false} />;
+    }
+    return <ServerErrorState onRetry={loadData} fullPage={false} />;
+  }
 
   const monthControl = (
     <label className="pd-toolbar" style={{ gap: '0.5rem' }}>

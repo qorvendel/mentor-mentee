@@ -1,4 +1,4 @@
-﻿import express from 'express';
+import express from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
 import dotenv from 'dotenv';
@@ -42,6 +42,7 @@ import followUpRoutes from './modules/follow-ups/follow-up.routes.js';
 import growthPlanRoutes from './modules/growth-plans/growth-plan.routes.js';
 import placementReadinessRoutes from './modules/placement-readiness/placement-readiness.routes.js';
 import certificateRoutes from './modules/certificates/certificate.routes.js';
+import snhRoutes from './modules/snh/snh.routes.js';
 import {
   scheduleMeetingNotificationSync,
 } from './modules/notifications/notification.service.js';
@@ -138,6 +139,7 @@ app.use('/api/admin/overview', adminOverviewRoutes);
 // Subject catalogue (Admin). Registered BEFORE the general `/api/admin` router
 // so `/api/admin/subjects` is matched here first, never by a wildcard below.
 app.use('/api/admin/subjects', subjectRoutes);
+app.use('/api/hod/subjects', subjectRoutes);
 app.use('/api/admin', adminRoutes);
 // Non-admin-safe reference lists (departments / batches) for any authenticated
 // user. Identity dropdowns must not depend on an ADMIN-only route.
@@ -145,6 +147,7 @@ app.use('/api/reference', referenceRoutes);
 app.use('/api/students', studentRoutes);
 app.use('/api/mentorship', mentorshipRoutes);
 app.use('/api/mentor', mentorshipRoutes); // Alias for mentor-scoped paths
+app.use('/api/snh', snhRoutes);
 app.use('/api/meetings', meetingRoutes);
 app.use('/api/counselling', counsellingRoutes);
 app.use('/api/hod', hodRoutes);
@@ -166,6 +169,7 @@ app.use('/api/students/progress', studentProgressRoutes);
 // Internal marks + Admin-controlled mark entry (permission, subject-wise marks,
 // post-expiry correction requests). Server-authoritative expiry lives here.
 app.use('/api/marks', internalMarksRoutes);
+app.use('/api/internal-marks', internalMarksRoutes);
 
 // Placement monitoring (final-year students), achievement points and the
 // deterministic achievement leaderboard. Scope is enforced per request.

@@ -1,4 +1,4 @@
-﻿import { Router } from 'express';
+import { Router } from 'express';
 import { authenticate } from '../../middleware/auth.middleware.js';
 import { ROLES } from '../../config/constants.js';
 import { sendError } from '../../utils/response.js';
@@ -33,6 +33,12 @@ import {
   marksUploadMiddleware,
   getClassesForYear,
   getClassStudents,
+  downloadAttendanceTemplate,
+  validateAttendanceUploadEndpoint,
+  importAttendanceUploadEndpoint,
+  getClassAttendanceRecordsEndpoint,
+  getClassAttendanceMonthsEndpoint,
+  downloadClassAttendanceExport,
 } from './hod.controller.js';
 
 const router = Router();
@@ -98,6 +104,12 @@ router.get('/marks/report', getMarksReport);
 // --- Class Management (own department only) --------------------------------
 router.get('/class-management/classes', getClassesForYear);
 router.get('/class-management/students', getClassStudents);
+router.get('/class-management/attendance/template', downloadAttendanceTemplate);
+router.post('/class-management/attendance/validate', marksUploadMiddleware, validateAttendanceUploadEndpoint);
+router.post('/class-management/attendance/import', marksUploadMiddleware, importAttendanceUploadEndpoint);
+router.get('/class-management/attendance/records', getClassAttendanceRecordsEndpoint);
+router.get('/class-management/attendance/months', getClassAttendanceMonthsEndpoint);
+router.get('/class-management/attendance/export', downloadClassAttendanceExport);
 
 // --- Marks Bulk Upload (Excel .xlsx only, HOD only) ------------------------
 router.post('/marks/upload/validate', marksUploadMiddleware, validateMarksUpload);

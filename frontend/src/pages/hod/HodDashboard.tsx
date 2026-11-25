@@ -20,6 +20,7 @@ import { LeaderboardView } from '../../components/leaderboard/LeaderboardView';
 import { StudentDetailsView } from '../common/StudentDetailsView';
 import { HodMarksManagement } from './HodMarksManagement';
 import { HodClassManagement } from './HodClassManagement';
+import { AdminSubjectManagement } from '../admin/AdminSubjectManagement';
 import { EarlyWarningDashboard } from '../../components/earlyWarning/EarlyWarningDashboard';
 import { FollowUpCenter } from '../../components/followUps/FollowUpCenter';
 import { GrowthPlanCenter } from '../../components/growthPlan/GrowthPlanCenter';
@@ -31,11 +32,13 @@ import { Modal } from '../../components/common/Modal';
 import { PageHeader } from '../../components/common/PageHeader';
 import { NotificationCentre } from '../../components/notifications/NotificationCentre';
 import { ExportCentre } from '../../components/reports/ExportCentre';
+import { ExportDropdown } from '../../components/common/ExportDropdown';
 import { EmptyState } from '../../components/common/EmptyState';
 import { FacultyMentorCard } from '../../components/faculty/FacultyMentorCard';
 import { FacultyDetailView } from '../../components/faculty/FacultyDetailView';
 import { facultyMatchesQuery } from '../../utils/facultySearch';
 import { BulkAssignMentees } from '../../components/mentorship/BulkAssignMentees';
+import { SnhDashboard } from '../../components/snh/SnhDashboard';
 import {
   DashboardSkeleton,
   StudentsSkeleton,
@@ -567,6 +570,11 @@ export const HodDashboard: React.FC<HodDashboardProps> = ({ currentTab, onSelect
     return <StudentDetailsView studentId={selectedStudentId} onBack={() => setSelectedStudentId(null)} />;
   }
 
+  // SNH Cross-Department Overview (view-only for HOD)
+  if (currentTab === 'snh-overview') {
+    return <SnhDashboard role="HOD" />;
+  }
+
   // Early Warning System — self-loading, so it renders before the shared
   // department loading/error gates below. Scope is enforced by the API.
   if (currentTab === 'early-warning') {
@@ -894,9 +902,12 @@ export const HodDashboard: React.FC<HodDashboardProps> = ({ currentTab, onSelect
                 <button className="btn btn-gold" onClick={() => setShowReassignModal(true)}>
                   <UserCog size={16} /> Assign Department Mentor
                 </button>
-                <button className="btn btn-secondary" onClick={() => api.reports.downloadCsv()}>
-                  <Download size={16} /> Export Department CSV
-                </button>
+                <ExportDropdown
+                  onExport={async (fmt) => {
+                    await api.reports.exportStudents({ format: fmt });
+                  }}
+                  label="Export Department Roster"
+                />
               </div>
               {overview ? (
                 <div className="overview-summary-grid" style={{ marginTop: '1.25rem' }}>
@@ -1029,7 +1040,13 @@ export const HodDashboard: React.FC<HodDashboardProps> = ({ currentTab, onSelect
             title="Department Mentees Directory"
             subtitle="Search, mentor and maintain the students enrolled in your department."
             actions={
-              <>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                <ExportDropdown
+                  onExport={async (fmt) => {
+                    await api.reports.exportStudents({ format: fmt });
+                  }}
+                  label="Export Mentees"
+                />
                 <div style={{ position: 'relative', width: '220px' }}>
                   <Search size={14} style={{ position: 'absolute', left: '10px', top: '10px', color: 'var(--color-slate-400)' }} />
                   <input
@@ -1044,7 +1061,7 @@ export const HodDashboard: React.FC<HodDashboardProps> = ({ currentTab, onSelect
                 <button className="btn btn-gold" onClick={openStudentAdd}>
                   <UserPlus size={16} /> Add Student
                 </button>
-              </>
+              </div>
             }
           />
 
@@ -1123,9 +1140,17 @@ export const HodDashboard: React.FC<HodDashboardProps> = ({ currentTab, onSelect
             title="Department Faculty Mentors"
             subtitle="Faculty mentors in your department and the mentees assigned to them."
             actions={
-              <button className="btn btn-gold" onClick={openFacultyAdd}>
-                <UserPlus size={16} /> Add Faculty
-              </button>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                <ExportDropdown
+                  onExport={async (fmt) => {
+                    await api.reports.exportFaculty({ format: fmt });
+                  }}
+                  label="Export Faculty"
+                />
+                <button className="btn btn-gold" onClick={openFacultyAdd}>
+                  <UserPlus size={16} /> Add Faculty
+                </button>
+              </div>
             }
           />
 
@@ -1290,6 +1315,9 @@ export const HodDashboard: React.FC<HodDashboardProps> = ({ currentTab, onSelect
       {/* ============================ CLASS MANAGEMENT ============================ */}
       {currentTab === 'class-management' && <HodClassManagement />}
 
+      {/* ============================ SUBJECT MANAGEMENT ============================ */}
+      {currentTab === 'subjects' && <AdminSubjectManagement />}
+
       {/* ============================ PLACEMENT ============================ */}
       {currentTab === 'placement' && <HodPlacementPanel />}
 
@@ -1357,9 +1385,12 @@ export const HodDashboard: React.FC<HodDashboardProps> = ({ currentTab, onSelect
             title="Department Mentoring Analytics"
             subtitle="Month-wise and 30-day mentoring coverage across your department's faculty and students."
             actions={
-              <button className="btn btn-primary" onClick={() => api.reports.downloadCsv()}>
-                <Download size={16} /> Download Department Roster (CSV)
-              </button>
+              <ExportDropdown
+                onExport={async (fmt) => {
+                  await api.reports.exportStudents({ format: fmt });
+                }}
+                label="Export Department Roster"
+              />
             }
           />
 

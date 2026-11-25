@@ -191,7 +191,8 @@ interface MentorSmartOverviewProps {
   /** Jump to the mentor's Early Warning tab. */
   onOpenEarlyWarning: () => void;
   /** Open a mentee's counselling history tab. */
-  onOpenCounselling: (studentId: string) => void;
+  /** Omitted while 5-Domain Mentoring is hidden; the activity list stays read-only. */
+  onOpenCounselling?: (studentId: string) => void;
 }
 
 export const MentorSmartOverview: React.FC<MentorSmartOverviewProps> = ({
@@ -317,7 +318,7 @@ export const MentorSmartOverview: React.FC<MentorSmartOverviewProps> = ({
                 <ShieldAlert size={18} />
               </span>
               <div>
-                <div className="msd-card-label">Students at risk</div>
+                <div className="msd-card-label">Slow Learners</div>
                 <div className="msd-card-value">{warnings?.studentsAtRisk ?? 0}</div>
                 <div className="msd-card-hint">
                   {warnings?.byType.MARKS_DECLINE ?? 0} decline ·{' '}
@@ -393,14 +394,20 @@ export const MentorSmartOverview: React.FC<MentorSmartOverviewProps> = ({
                 <ul className="msd-list">
                   {counselling?.recent.map((r) => (
                     <li className="msd-list-item" key={r.id}>
-                      <button
-                        type="button"
-                        className="msd-list-name"
-                        onClick={() => onOpenCounselling(r.studentId)}
-                        title="Open this mentee's counselling history"
-                      >
-                        {r.fullName}
-                      </button>
+                      {onOpenCounselling ? (
+                        <button
+                          type="button"
+                          className="msd-list-name"
+                          onClick={() => onOpenCounselling(r.studentId)}
+                          title="Open this mentee's counselling history"
+                        >
+                          {r.fullName}
+                        </button>
+                      ) : (
+                        <span className="msd-list-name" title="Mentoring history is currently hidden by the administrator">
+                          {r.fullName}
+                        </span>
+                      )}
                       <span className="msd-list-date">{r.date || 'date not recorded'}</span>
                       <span className={`msd-kind msd-kind-${r.recordKind.toLowerCase()}`}>
                         {r.recordKind === 'SATURDAY_COMMON' ? 'Saturday' : 'Individual'}

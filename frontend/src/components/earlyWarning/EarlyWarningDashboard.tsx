@@ -10,10 +10,12 @@ import {
 } from '../../api/client';
 import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
-import { PageHeader } from '../common/PageHeader';
+import { ExportDropdown } from '../common/ExportDropdown';
 import { EmptyState } from '../common/EmptyState';
+import { getInitials } from '../../utils/avatar';
 import {
   ShieldAlert,
+  ShieldCheck,
   RefreshCw,
   Search,
   TrendingDown,
@@ -23,52 +25,103 @@ import {
   ChevronRight,
   Save,
   Info,
-  UserRound,
+  Users,
+  AlertTriangle,
+  AlertCircle,
+  RotateCcw,
+  X,
+  UserCheck,
 } from 'lucide-react';
 
 /**
  * ============================================================================
- * EARLY WARNING DASHBOARD — one shared, role-aware at-risk surface
+ * EARLY WARNING / SLOW LEARNERS DASHBOARD — Premium Institutional Analytics
  * ============================================================================
- * ONE component serves Admin, Principal, HOD and mentor. It is a pure consumer
- * of `GET /api/early-warning/alerts`: the SERVER decides which students the
- * caller may see (student self, mentor mentees, HOD department, Admin/Principal
- * institution-wide) and the client only supplies filters. Nothing is computed
- * on the client, so the UI can never disagree with the API.
- *
- * Two independently-verified conditions are shown SEPARATELY (never one hidden
- * behind the other): an IA1→IA2 marks decline and an uncleared (active) arrear.
- * Students verified by BOTH are surfaced first, with the server's own
- * human-readable `priorityReasons` — there is no hidden "risk score".
- *
- * Follow-up controls are rendered only when the server says the caller may
- * manage them (`scope.canManageFollowUp`), so a Principal/Student never sees a
- * control the API would refuse. ATTENDANCE ALERTS ARE INTENTIONALLY DEFERRED
- * and are not represented anywhere here.
+ * Central institutional early warning surface.
+ * - Server-driven RBAC: Principal/Admin see college-wide; HOD sees department;
+ *   Faculty sees assigned mentees; Student sees self-scoped records.
+ * - Two verified conditions reported separately: IA1→IA2 drop & active arrears.
+ * - Strictly view-only for Principal and Student.
+ * - Fully responsive, accessible, with K.S.R. College of Engineering branding.
  */
-
-const SEVERITY_CLASS: Record<string, string> = {
-  HIGH: 'ew-sev-high',
-  MEDIUM: 'ew-sev-medium',
-  LOW: 'ew-sev-low',
-};
-
-const STATUS_CLASS: Record<string, string> = {
-  OPEN: 'ew-status-open',
-  ACKNOWLEDGED: 'ew-status-ack',
-  IN_PROGRESS: 'ew-status-progress',
-  RESOLVED: 'ew-status-resolved',
-  DISMISSED: 'ew-status-dismissed',
-};
 
 const PAGE_SIZE = 25;
 
-/**
- * The empty-state explanation shown to a STUDENT when they have no warnings.
- * It is driven purely by the server's presence counts, so a missing IA1/IA2 or
- * an absent arrear declaration is described as unavailable data — never as a
- * zero, and never as a cleared arrear.
- */
+const SEVERITY_CONFIG: Record<string, { label: string; bg: string; text: string; border: string }> = {
+  HIGH: {
+    label: 'High Severity',
+    bg: '#FEE2E2',
+    text: '#991B1B',
+    border: '#FCA5A5',
+  },
+  MEDIUM: {
+    label: 'Medium Severity',
+    bg: '#FEF3C7',
+    text: '#92400E',
+    border: '#FCD34D',
+  },
+  LOW: {
+    label: 'Low Severity',
+    bg: '#EFF6FF',
+    text: '#1E40AF',
+    border: '#BFDBFE',
+  },
+};
+
+const STATUS_CONFIG: Record<string, { label: string; bg: string; text: string; border: string }> = {
+  OPEN: { label: 'Open', bg: '#EFF6FF', text: '#1E40AF', border: '#BFDBFE' },
+  ACKNOWLEDGED: { label: 'Acknowledged', bg: '#F3E8FF', text: '#6B21A8', border: '#D8B4FE' },
+  IN_PROGRESS: { label: 'In Progress', bg: '#FEF3C7', text: '#92400E', border: '#FCD34D' },
+  RESOLVED: { label: 'Resolved', bg: '#ECFDF5', text: '#065F46', border: '#A7F3D0' },
+  DISMISSED: { label: 'Dismissed', bg: '#F1F5F9', text: '#475569', border: '#CBD5E1' },
+};
+
+function formatFollowUpDate(dateStr?: string | null): string {
+  if (!dateStr) return '';
+  try {
+    const d = new Date(dateStr);
+    return d.toLocaleDateString('en-IN', {
+      day: 'numeric',
+      month: 'short',
+      year: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+    });
+  } catch {
+    return dateStr;
+  }
+}
+
+function formatAcademicIssue(warning: EarlyWarningAlert): { primary: string; secondary?: string } {
+  if (warning.type === 'MARKS_DECLINE') {
+    if (warning.ia1Percentage !== null && warning.ia2Percentage !== null) {
+      const dropPp =
+        warning.declinePercentagePoints !== null
+          ? Math.abs(warning.declinePercentagePoints)
+          : Math.round(warning.ia1Percentage - warning.ia2Percentage);
+      return {
+        primary: `IA1: ${warning.ia1Percentage}% → IA2: ${warning.ia2Percentage}% (-${dropPp}% drop)`,
+        secondary:
+          warning.evidence &&
+          warning.evidence !== `IA1 ${warning.ia1Percentage}% → IA2 ${warning.ia2Percentage}% (-${dropPp}% drop)`
+            ? warning.evidence
+            : undefined,
+      };
+    }
+    return { primary: warning.evidence || 'Internal assessment marks drop detected' };
+  }
+
+  if (warning.type === 'ACTIVE_ARREAR') {
+    const count = warning.activeArrearCount ?? 1;
+    return {
+      primary: `${count} active uncleared ${count === 1 ? 'arrear' : 'arrears'} on record`,
+      secondary: warning.evidence,
+    };
+  }
+
+  return { primary: warning.evidence || 'Academic attention required' };
+}
+
 function studentEmptyDescription(availability: EarlyWarningDataAvailability | undefined): string {
   if (!availability) {
     return 'Your recorded IA1/IA2 marks and arrear declarations are used to verify warnings. Missing information is never treated as zero or as a cleared warning.';
@@ -106,6 +159,7 @@ export const EarlyWarningDashboard: React.FC = () => {
   const { user } = useAuth();
   const toast = useToast();
   const isStudent = user?.role === 'STUDENT';
+  const isPrincipal = user?.role === 'PRINCIPAL';
 
   const [data, setData] = useState<EarlyWarningAlertsResponse | null>(null);
   const [loading, setLoading] = useState(true);
@@ -123,7 +177,7 @@ export const EarlyWarningDashboard: React.FC = () => {
 
   const fetchId = useRef(0);
 
-  // Debounce the free-text search so typing does not fire a request per keystroke.
+  // Debounce free-text search input
   useEffect(() => {
     const t = setTimeout(() => {
       setSearch(searchInput.trim());
@@ -148,7 +202,7 @@ export const EarlyWarningDashboard: React.FC = () => {
         page,
         limit: PAGE_SIZE,
       });
-      if (id !== fetchId.current) return; // a newer request superseded this one
+      if (id !== fetchId.current) return;
       setData(res.data);
     } catch (err: any) {
       if (id !== fetchId.current) return;
@@ -183,281 +237,408 @@ export const EarlyWarningDashboard: React.FC = () => {
     setPage(1);
   };
 
+  const handleExportAlerts = async (format: 'xlsx' | 'csv' | 'pdf') => {
+    try {
+      await api.earlyWarning.exportAlerts({
+        format,
+        search: search || undefined,
+        departmentId: departmentId || undefined,
+        batchId: batchId || undefined,
+        section: section || undefined,
+        warningType: (warningType as any) || undefined,
+        severity: (severity as any) || undefined,
+        status: (status as any) || undefined,
+      });
+      toast.success(`Slow learner alerts exported in ${format.toUpperCase()}.`);
+    } catch (err: any) {
+      toast.error('Failed to export slow learners: ' + (err?.message || 'Unknown error'));
+    }
+  };
+
   const summary = data?.summary;
   const scope = data?.scope;
 
   return (
     <div className="ew-root">
-      <PageHeader
-        eyebrow="Early Warning System"
-        title={isStudent ? 'Your academic warnings' : 'Students at risk'}
-        subtitle={
-          scope
-            ? isStudent
-              ? 'Only your own verified warnings are shown — computed solely from your stored IA1 → IA2 marks and your arrear record. This view is read-only.'
-              : `${scope.description} Two independently verified conditions — an IA1→IA2 marks decline and an uncleared arrear — are reported separately.`
-            : 'Verified academic warnings across the institution.'
-        }
-        actions={
-          <button type="button" className="btn btn-secondary btn-sm" onClick={() => void load()} disabled={loading}>
-            <RefreshCw size={15} className={loading ? 'ew-spin' : undefined} /> Refresh
-          </button>
-        }
-      />
-
-      {/* Scope banner — makes the enforced, server-side scope explicit. */}
-      {scope && (
-        <div className={`ew-scope ${scope.canManageFollowUp ? '' : 'ew-scope-readonly'}`}>
-          <ShieldAlert size={16} aria-hidden="true" />
-          <span>
-            <strong>{scope.label}.</strong>{' '}
+      {/* 1. Page Heading */}
+      <header className="ew-header">
+        <div className="ew-header-main">
+          <div className="ew-eyebrow">
+            <span className="ew-eyebrow-dot" />
+            <span className="ew-eyebrow-text">Early Warning System</span>
+            <span className="ew-eyebrow-badge">
+              {isPrincipal ? 'Institutional Oversight' : isStudent ? 'Personal Records' : 'Department Oversight'}
+            </span>
+          </div>
+          <h1 className="ew-title">
+            {isStudent ? 'Your academic warnings' : 'Slow Learners'}
+          </h1>
+          <p className="ew-subtitle">
             {isStudent
-              ? 'Only your own verified warnings are listed. This view cannot change marks, arrears or mentor follow-up records.'
-              : scope.canManageFollowUp
-                ? 'You can record a follow-up against any warning below.'
-                : 'This view is read-only — follow-up editing is not available for your role.'}
-          </span>
+              ? 'Only your own verified warnings are shown — computed solely from your stored IA1 → IA2 marks and your arrear record.'
+              : 'Monitor students requiring academic attention across all departments.'}
+          </p>
+        </div>
+
+        <div className="ew-header-actions">
+          <ExportDropdown
+            onExport={handleExportAlerts}
+            label={isStudent ? 'Export Warnings' : 'Export Slow Learners'}
+          />
+          <button
+            type="button"
+            className="ew-btn-refresh"
+            onClick={() => void load()}
+            disabled={loading}
+            title="Refresh academic warnings"
+          >
+            <RefreshCw size={15} className={loading ? 'ew-spin' : undefined} />
+            <span>Refresh</span>
+          </button>
+        </div>
+      </header>
+
+      {/* 2. Read-Only Institutional Oversight Notice */}
+      {isPrincipal && (
+        <section className="ew-readonly-banner" role="status" aria-label="Read-only notice">
+          <ShieldCheck size={19} className="ew-readonly-icon" aria-hidden="true" />
+          <div className="ew-readonly-content">
+            <div className="ew-readonly-head">
+              <span className="ew-readonly-title">Institutional Academic Oversight · View-Only Access</span>
+            </div>
+            <p className="ew-readonly-desc">
+              This dashboard provides institutional academic monitoring to track students needing intervention. All figures reflect verified IA1→IA2 performance drops and active uncleared arrears. Follow-up interventions are recorded and managed by Faculty Mentors and Heads of Department.
+            </p>
+          </div>
+        </section>
+      )}
+
+      {/* Scope banner for other roles */}
+      {!isPrincipal && scope && (
+        <div className="ew-readonly-banner" role="status">
+          <ShieldAlert size={19} className="ew-readonly-icon" aria-hidden="true" />
+          <div className="ew-readonly-content">
+            <div className="ew-readonly-head">
+              <span className="ew-readonly-title">{scope.label}</span>
+            </div>
+            <p className="ew-readonly-desc">
+              {isStudent
+                ? 'Only your own verified warnings are listed. This view cannot change marks, arrears or mentor follow-up records.'
+                : scope.canManageFollowUp
+                  ? 'You can record mentor follow-ups against any warning below to guide academic improvement.'
+                  : 'This view is read-only — follow-up editing is not available for your role.'}
+            </p>
+          </div>
         </div>
       )}
 
-      {/* Tale of two conditions — separate cards so neither hides the other. */}
+      {/* 3. Summary Analytics Cards (4 Key Metrics) */}
       {summary && (
-        <div className="ew-stats">
-          {isStudent ? (
-            <>
-              <div className="ew-stat">
-                <span className="ew-stat-label">Your Academic Warnings</span>
-                <span className="ew-stat-value">{summary.totalWarnings}</span>
-                <span className="ew-stat-hint">
-                  {summary.multiConditionStudents > 0 ? 'Both conditions verified' : 'Verified on your record'}
-                </span>
+        <section className="ew-kpi-grid" aria-label="Summary academic metrics">
+          {/* Card 1: Slow Learners */}
+          <div className="ew-kpi-card ew-kpi-navy">
+            <div className="ew-kpi-top">
+              <span className="ew-kpi-label">
+                {isStudent ? 'Academic Warnings' : 'Slow Learners'}
+              </span>
+              <div className="ew-kpi-icon-wrap ew-kpi-icon-navy" aria-hidden="true">
+                <Users size={19} />
               </div>
-              <div className="ew-stat">
-                <span className="ew-stat-label">Your Marks Declines</span>
-                <span className="ew-stat-value">{summary.byType.MARKS_DECLINE}</span>
-                <span className="ew-stat-hint">IA1 → IA2 falls</span>
+            </div>
+            <div className="ew-kpi-val">
+              {isStudent ? summary.totalWarnings : summary.totalStudents}
+            </div>
+            <div className="ew-kpi-sub">
+              {isStudent
+                ? summary.multiConditionStudents > 0
+                  ? 'Multiple conditions verified'
+                  : 'Verified on your record'
+                : summary.multiConditionStudents > 0
+                  ? `${summary.multiConditionStudents} with multiple conditions`
+                  : 'Flagged for academic intervention'}
+            </div>
+          </div>
+
+          {/* Card 2: Marks Declines */}
+          <div className="ew-kpi-card ew-kpi-amber">
+            <div className="ew-kpi-top">
+              <span className="ew-kpi-label">Marks Declines</span>
+              <div className="ew-kpi-icon-wrap ew-kpi-icon-amber" aria-hidden="true">
+                <TrendingDown size={19} />
               </div>
-              <div className="ew-stat">
-                <span className="ew-stat-label">Your Active Arrears</span>
-                <span className="ew-stat-value">{summary.byType.ACTIVE_ARREAR}</span>
-                <span className="ew-stat-hint">Uncleared subjects</span>
+            </div>
+            <div className="ew-kpi-val">{summary.byType.MARKS_DECLINE ?? 0}</div>
+            <div className="ew-kpi-sub">Internal IA1 → IA2 score drops</div>
+          </div>
+
+          {/* Card 3: Active Arrears */}
+          <div className="ew-kpi-card ew-kpi-rose">
+            <div className="ew-kpi-top">
+              <span className="ew-kpi-label">Active Arrears</span>
+              <div className="ew-kpi-icon-wrap ew-kpi-icon-rose" aria-hidden="true">
+                <BookX size={19} />
               </div>
-              <div className="ew-stat">
-                <span className="ew-stat-label">Your High-Severity Warnings</span>
-                <span className="ew-stat-value">{summary.bySeverity.HIGH}</span>
-                <span className="ew-stat-hint">
-                  of {summary.totalWarnings} warning{summary.totalWarnings === 1 ? '' : 's'}
-                </span>
+            </div>
+            <div className="ew-kpi-val">{summary.byType.ACTIVE_ARREAR ?? 0}</div>
+            <div className="ew-kpi-sub">Standing uncleared subject arrears</div>
+          </div>
+
+          {/* Card 4: High Severity */}
+          <div className="ew-kpi-card ew-kpi-red">
+            <div className="ew-kpi-top">
+              <span className="ew-kpi-label">High Severity</span>
+              <div className="ew-kpi-icon-wrap ew-kpi-icon-red" aria-hidden="true">
+                <AlertTriangle size={19} />
               </div>
-            </>
-          ) : (
-            <>
-              <div className="ew-stat">
-                <span className="ew-stat-label">Students at risk</span>
-                <span className="ew-stat-value">{summary.totalStudents}</span>
-                <span className="ew-stat-hint">
-                  {summary.multiConditionStudents} with multiple conditions
-                </span>
-              </div>
-              <div className="ew-stat">
-                <span className="ew-stat-label">Marks declines</span>
-                <span className="ew-stat-value">{summary.byType.MARKS_DECLINE}</span>
-                <span className="ew-stat-hint">IA1 → IA2 falls</span>
-              </div>
-              <div className="ew-stat">
-                <span className="ew-stat-label">Active arrears</span>
-                <span className="ew-stat-value">{summary.byType.ACTIVE_ARREAR}</span>
-                <span className="ew-stat-hint">Uncleared subjects</span>
-              </div>
-              <div className="ew-stat">
-                <span className="ew-stat-label">High severity</span>
-                <span className="ew-stat-value">{summary.bySeverity.HIGH}</span>
-                <span className="ew-stat-hint">of {summary.totalWarnings} warnings</span>
-              </div>
-            </>
-          )}
-        </div>
+            </div>
+            <div className="ew-kpi-val">{summary.bySeverity.HIGH ?? 0}</div>
+            <div className="ew-kpi-sub">
+              of {summary.totalWarnings} total warning{summary.totalWarnings === 1 ? '' : 's'}
+            </div>
+          </div>
+        </section>
       )}
 
-      {/* Filter bar. */}
+      {/* 4. Search and Filter Section */}
       {data && (
-        <div className="ew-filters" role="search">
-          <label className="ew-search">
-            <Search size={15} aria-hidden="true" />
-            <input
-              type="search"
-              className="ew-input"
-              placeholder={
-                isStudent
-                  ? 'Search your subjects or subject codes…'
-                  : 'Search student name, register number or subject…'
-              }
-              value={searchInput}
-              onChange={(e) => setSearchInput(e.target.value)}
-              aria-label={isStudent ? 'Search your warnings' : 'Search warnings'}
-            />
-          </label>
+        <section className="ew-filter-card" role="search" aria-label="Filter slow learners">
+          {/* Search Row */}
+          <div className="ew-filter-search-row">
+            <div className="ew-filter-search-field">
+              <Search size={16} className="ew-filter-search-icon" aria-hidden="true" />
+              <input
+                type="search"
+                className="ew-filter-search-input"
+                placeholder={
+                  isStudent
+                    ? 'Search your subjects or subject codes…'
+                    : 'Search by student name, register number, or subject…'
+                }
+                value={searchInput}
+                onChange={(e) => setSearchInput(e.target.value)}
+                aria-label={isStudent ? 'Search your warnings' : 'Search slow learners'}
+              />
+              {searchInput && (
+                <button
+                  type="button"
+                  className="ew-filter-search-clear"
+                  onClick={() => {
+                    setSearchInput('');
+                    setSearch('');
+                  }}
+                  aria-label="Clear search text"
+                >
+                  <X size={14} />
+                </button>
+              )}
+            </div>
 
-          {!isStudent && data.filters.departments.length > 1 && (
-            <select
-              className="ew-select"
-              value={departmentId}
-              onChange={(e) => setFilter(setDepartmentId)(e.target.value)}
-              aria-label="Filter by department"
-            >
-              <option value="">All departments</option>
-              {data.filters.departments.map((d) => (
-                <option key={d.id} value={d.id}>
-                  {d.code ? `${d.code} — ${d.name}` : d.name}
-                </option>
-              ))}
-            </select>
-          )}
+            <div className="ew-filter-count-badge">
+              <span className="ew-filter-count-num">{data.pagination.total}</span>
+              <span className="ew-filter-count-label">
+                {data.pagination.total === 1 ? 'student flagged' : 'students flagged'}
+              </span>
+            </div>
+          </div>
 
-          {!isStudent && data.filters.batches.length > 0 && (
-            <select
-              className="ew-select"
-              value={batchId}
-              onChange={(e) => setFilter(setBatchId)(e.target.value)}
-              aria-label="Filter by batch"
-            >
-              <option value="">All batches</option>
-              {data.filters.batches.map((b) => (
-                <option key={b.id} value={b.id}>
-                  {b.name}
-                </option>
-              ))}
-            </select>
-          )}
+          {/* Dropdown Filters Row */}
+          <div className="ew-filter-controls-row">
+            {!isStudent && data.filters.departments.length > 1 && (
+              <div className="ew-select-wrapper">
+                <select
+                  className="ew-filter-select"
+                  value={departmentId}
+                  onChange={(e) => setFilter(setDepartmentId)(e.target.value)}
+                  aria-label="Filter by department"
+                >
+                  <option value="">All Departments</option>
+                  {data.filters.departments.map((d) => (
+                    <option key={d.id} value={d.id}>
+                      {d.code ? `${d.code} — ${d.name}` : d.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
 
-          {!isStudent && data.filters.sections.length > 0 && (
-            <select
-              className="ew-select"
-              value={section}
-              onChange={(e) => setFilter(setSection)(e.target.value)}
-              aria-label="Filter by section"
-            >
-              <option value="">All sections</option>
-              {data.filters.sections.map((s) => (
-                <option key={s} value={s}>
-                  Section {s}
-                </option>
-              ))}
-            </select>
-          )}
+            {!isStudent && data.filters.batches.length > 0 && (
+              <div className="ew-select-wrapper">
+                <select
+                  className="ew-filter-select"
+                  value={batchId}
+                  onChange={(e) => setFilter(setBatchId)(e.target.value)}
+                  aria-label="Filter by batch"
+                >
+                  <option value="">All Batches</option>
+                  {data.filters.batches.map((b) => (
+                    <option key={b.id} value={b.id}>
+                      {b.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
 
-          <select
-            className="ew-select"
-            value={warningType}
-            onChange={(e) => setFilter(setWarningType)(e.target.value)}
-            aria-label="Filter by warning type"
-          >
-            <option value="">All warning types</option>
-            {data.filters.warningTypes.map((t) => (
-              <option key={t.value} value={t.value}>
-                {t.label}
-              </option>
-            ))}
-          </select>
+            {!isStudent && data.filters.sections.length > 0 && (
+              <div className="ew-select-wrapper">
+                <select
+                  className="ew-filter-select"
+                  value={section}
+                  onChange={(e) => setFilter(setSection)(e.target.value)}
+                  aria-label="Filter by section"
+                >
+                  <option value="">All Sections</option>
+                  {data.filters.sections.map((s) => (
+                    <option key={s} value={s}>
+                      Section {s}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
 
-          <select
-            className="ew-select"
-            value={severity}
-            onChange={(e) => setFilter(setSeverity)(e.target.value)}
-            aria-label="Filter by severity"
-          >
-            <option value="">All severities</option>
-            {data.filters.severities.map((s) => (
-              <option key={s.value} value={s.value}>
-                {s.label}
-              </option>
-            ))}
-          </select>
+            <div className="ew-select-wrapper">
+              <select
+                className="ew-filter-select"
+                value={warningType}
+                onChange={(e) => setFilter(setWarningType)(e.target.value)}
+                aria-label="Filter by warning type"
+              >
+                <option value="">All Warning Types</option>
+                {data.filters.warningTypes.map((t) => (
+                  <option key={t.value} value={t.value}>
+                    {t.label}
+                  </option>
+                ))}
+              </select>
+            </div>
 
-          <select
-            className="ew-select"
-            value={status}
-            onChange={(e) => setFilter(setStatus)(e.target.value)}
-            aria-label="Filter by follow-up status"
-          >
-            <option value="">All statuses</option>
-            {data.filters.statuses.map((s) => (
-              <option key={s.value} value={s.value}>
-                {s.label}
-              </option>
-            ))}
-          </select>
+            <div className="ew-select-wrapper">
+              <select
+                className="ew-filter-select"
+                value={severity}
+                onChange={(e) => setFilter(setSeverity)(e.target.value)}
+                aria-label="Filter by severity"
+              >
+                <option value="">All Severities</option>
+                {data.filters.severities.map((s) => (
+                  <option key={s.value} value={s.value}>
+                    {s.label}
+                  </option>
+                ))}
+              </select>
+            </div>
 
-          {hasFilters && (
-            <button type="button" className="btn btn-ghost btn-sm" onClick={clearFilters}>
-              Clear
-            </button>
-          )}
-        </div>
+            <div className="ew-select-wrapper">
+              <select
+                className="ew-filter-select"
+                value={status}
+                onChange={(e) => setFilter(setStatus)(e.target.value)}
+                aria-label="Filter by follow-up status"
+              >
+                <option value="">All Statuses</option>
+                {data.filters.statuses.map((s) => (
+                  <option key={s.value} value={s.value}>
+                    {s.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            {hasFilters && (
+              <button
+                type="button"
+                className="ew-filter-reset-btn"
+                onClick={clearFilters}
+                title="Reset all filters"
+              >
+                <RotateCcw size={14} aria-hidden="true" />
+                <span>Reset Filters</span>
+              </button>
+            )}
+          </div>
+        </section>
       )}
 
-      {/* Results. */}
+      {/* Loading Skeleton */}
       {loading && !data && <EwSkeleton />}
 
+      {/* Error State */}
       {error && (
-        <div className="ew-error" role="alert">
-          <Info size={16} aria-hidden="true" />
-          <span>{error}</span>
-          <button type="button" className="btn btn-secondary btn-sm" onClick={() => void load()}>
-            Retry
-          </button>
+        <div className="ew-readonly-banner" style={{ borderLeftColor: '#dc2626' }} role="alert">
+          <AlertTriangle size={18} style={{ color: '#dc2626', flexShrink: 0, marginTop: '2px' }} />
+          <div className="ew-readonly-content">
+            <span className="ew-readonly-title" style={{ color: '#991b1b' }}>Failed to load slow learner data</span>
+            <p className="ew-readonly-desc" style={{ color: '#b91c1c' }}>{error}</p>
+            <button
+              type="button"
+              className="ew-btn-refresh"
+              style={{ marginTop: '0.65rem' }}
+              onClick={() => void load()}
+            >
+              Retry
+            </button>
+          </div>
         </div>
       )}
 
+      {/* Empty State */}
       {data && !error && data.students.length === 0 && (
         <EmptyState
-          icon={<ShieldAlert size={26} />}
+          icon={<ShieldCheck size={32} style={{ color: '#1e3a8a' }} />}
           title={
             hasFilters
               ? 'No warnings match these filters'
               : isStudent
                 ? 'You currently have no verified academic warnings.'
-                : 'No students at risk'
+                : 'No Slow Learners'
           }
           description={
             hasFilters
               ? 'Try widening or clearing the filters above. Only warnings verified by a recorded IA1→IA2 decline or an active arrear appear here.'
               : isStudent
                 ? studentEmptyDescription(data.dataAvailability)
-                : 'No student currently has a verified IA1→IA2 marks decline or an active arrear. Nothing is inferred from missing data.'
+                : 'No student currently has a verified IA1→IA2 marks decline or an active arrear across the selected scope.'
           }
           action={
             hasFilters ? (
-              <button type="button" className="btn btn-secondary btn-sm" onClick={clearFilters}>
-                Clear filters
+              <button type="button" className="ew-filter-reset-btn" onClick={clearFilters}>
+                <RotateCcw size={14} /> Clear filters
               </button>
             ) : undefined
           }
         />
       )}
 
+      {/* Student Warning Cards List */}
       {data && !error && data.students.length > 0 && (
         <>
           {isStudent &&
             data.dataAvailability &&
             (data.dataAvailability.comparableAssessments === 0 ||
               data.dataAvailability.incompleteAssessments > 0) && (
-              <p className="ew-availability" role="note">
-                <Info size={13} aria-hidden="true" />{' '}
-                {data.dataAvailability.comparableAssessments === 0
-                  ? 'A marks decline cannot be assessed yet — both IA1 and IA2 must be recorded. Missing marks are never treated as zero.'
-                  : data.dataAvailability.incompleteAssessments === 1
-                    ? '1 of your assessments is incomplete and was not compared. Missing marks are never treated as zero.'
-                    : `${data.dataAvailability.incompleteAssessments} of your assessments are incomplete and were not compared. Missing marks are never treated as zero.`}
-              </p>
+              <div className="ew-readonly-banner" role="note">
+                <Info size={16} className="ew-readonly-icon" aria-hidden="true" />
+                <div className="ew-readonly-content">
+                  <p className="ew-readonly-desc">
+                    {data.dataAvailability.comparableAssessments === 0
+                      ? 'A marks decline cannot be assessed yet — both IA1 and IA2 must be recorded. Missing marks are never treated as zero.'
+                      : data.dataAvailability.incompleteAssessments === 1
+                        ? '1 of your assessments is incomplete and was not compared. Missing marks are never treated as zero.'
+                        : `${data.dataAvailability.incompleteAssessments} of your assessments are incomplete and were not compared. Missing marks are never treated as zero.`}
+                  </p>
+                </div>
+              </div>
             )}
-          <div className="ew-list" aria-live="polite">
+
+          <div className="ew-student-list" aria-live="polite">
             {data.students.map((group) => (
               <StudentWarningCard
                 key={group.studentId}
                 group={group}
                 isStudent={isStudent}
-                canManageFollowUp={Boolean(scope?.canManageFollowUp)}
+                isPrincipal={isPrincipal}
+                canManageFollowUp={Boolean(scope?.canManageFollowUp && !isPrincipal)}
                 onSaved={() => void load()}
                 onError={(m) => toast.error(m)}
                 onSuccess={(m) => toast.success(m)}
@@ -465,28 +646,30 @@ export const EarlyWarningDashboard: React.FC = () => {
             ))}
           </div>
 
+          {/* Bottom Pagination */}
           {data.pagination.pages > 1 && (
-            <div className="ew-pagination">
+            <nav className="ew-pagination" aria-label="Slow learner pagination">
               <button
                 type="button"
-                className="btn btn-secondary btn-sm"
+                className="ew-btn-refresh"
                 disabled={page <= 1 || loading}
                 onClick={() => setPage((p) => Math.max(1, p - 1))}
               >
                 <ChevronLeft size={15} /> Previous
               </button>
               <span className="ew-pageinfo">
-                Page {data.pagination.page} of {data.pagination.pages} · {data.pagination.total} students
+                Page <strong>{data.pagination.page}</strong> of <strong>{data.pagination.pages}</strong> ·{' '}
+                {data.pagination.total} students
               </span>
               <button
                 type="button"
-                className="btn btn-secondary btn-sm"
+                className="ew-btn-refresh"
                 disabled={!data.pagination.hasMore || loading}
                 onClick={() => setPage((p) => p + 1)}
               >
                 Next <ChevronRight size={15} />
               </button>
-            </div>
+            </nav>
           )}
         </>
       )}
@@ -495,12 +678,13 @@ export const EarlyWarningDashboard: React.FC = () => {
 };
 
 /* --------------------------------------------------------------------------
- * Student card — one row per student, every warning shown separately.
+ * Student Card Component
  * ------------------------------------------------------------------------ */
 
 interface StudentCardProps {
   group: EarlyWarningStudentGroup;
   isStudent: boolean;
+  isPrincipal: boolean;
   canManageFollowUp: boolean;
   onSaved: () => void;
   onError: (message: string) => void;
@@ -510,58 +694,95 @@ interface StudentCardProps {
 const StudentWarningCard: React.FC<StudentCardProps> = ({
   group,
   isStudent,
+  isPrincipal,
   canManageFollowUp,
   onSaved,
   onError,
   onSuccess,
 }) => {
+  const highestSev = SEVERITY_CONFIG[group.highestSeverity] || SEVERITY_CONFIG.LOW;
+
   return (
-    <section className="ew-card">
-      <header className="ew-card-head">
-        <div className="ew-card-id">
-          <div className="ew-avatar" aria-hidden="true">
-            <UserRound size={18} />
+    <article className="ew-student-card">
+      {/* Card Header */}
+      <header className="ew-student-card-head">
+        <div className="ew-student-profile-info">
+          <div className="ew-student-avatar" aria-hidden="true">
+            {getInitials(group.fullName)}
           </div>
-          <div>
-            <h3 className="ew-student-name">
-              {group.fullName}
+          <div className="ew-student-name-col">
+            <div className="ew-student-name-row">
+              <h3 className="ew-student-name">{group.fullName}</h3>
               {group.hasMultipleConditions && (
-                <span className="ew-chip ew-chip-multi" title="Verified by both warning conditions">
-                  <Layers size={12} aria-hidden="true" /> Multiple conditions
+                <span
+                  className="ew-chip-multi"
+                  title="Verified by both IA marks decline and active arrears"
+                >
+                  <Layers size={12} aria-hidden="true" /> Multiple Conditions
                 </span>
               )}
-            </h3>
-            <p className="ew-student-meta">
-              {group.registerNumber}
-              {group.departmentCode ? ` · ${group.departmentCode}` : group.departmentName ? ` · ${group.departmentName}` : ''}
-              {group.section ? ` · Section ${group.section}` : ''}
-              {group.batchName ? ` · ${group.batchName}` : ''}
-              {group.mentorName ? ` · Mentor: ${group.mentorName}` : ''}
-            </p>
+            </div>
+            <div className="ew-student-meta-row">
+              <span className="ew-meta-badge ew-meta-reg">{group.registerNumber}</span>
+              {(group.departmentCode || group.departmentName) && (
+                <span className="ew-meta-badge ew-meta-dept">
+                  {group.departmentCode || group.departmentName}
+                </span>
+              )}
+              {group.year !== null && group.year !== undefined && (
+                <span className="ew-meta-item">Year {group.year}</span>
+              )}
+              {group.section && (
+                <span className="ew-meta-item">Sec {group.section}</span>
+              )}
+              {group.batchName && (
+                <span className="ew-meta-item">{group.batchName}</span>
+              )}
+              {group.mentorName && (
+                <span className="ew-meta-item ew-meta-mentor">
+                  Mentor: {group.mentorName}
+                </span>
+              )}
+            </div>
           </div>
         </div>
-        <div className="ew-card-chips">
-          <span className={`ew-chip ${SEVERITY_CLASS[group.highestSeverity] || ''}`}>
-            Highest: {group.highestSeverity}
+
+        <div className="ew-student-badges-right">
+          <span
+            className="ew-severity-pill"
+            style={{
+              backgroundColor: highestSev.bg,
+              color: highestSev.text,
+              borderColor: highestSev.border,
+            }}
+          >
+            <AlertTriangle size={13} aria-hidden="true" />
+            {highestSev.label}
           </span>
-          <span className="ew-chip ew-chip-neutral">
-            {group.warningCount} warning{group.warningCount === 1 ? '' : 's'}
+          <span className="ew-warning-count-pill">
+            {group.warningCount} {group.warningCount === 1 ? 'Warning' : 'Warnings'}
           </span>
         </div>
       </header>
 
+      {/* Prioritization explanation ribbon */}
       {!isStudent && group.priorityReasons.length > 0 && (
-        <p className="ew-priority">
-          <Info size={13} aria-hidden="true" /> Prioritised because: {group.priorityReasons.join(' · ')}
-        </p>
+        <div className="ew-student-priority-bar">
+          <AlertCircle size={14} className="ew-priority-icon" aria-hidden="true" />
+          <span>
+            <strong>Prioritised:</strong> {group.priorityReasons.join(' · ')}
+          </span>
+        </div>
       )}
 
-      <div className="ew-warnings">
+      {/* Warning Details Section */}
+      <div className="ew-student-warnings-list">
         {group.warnings.map((warning) => (
           <WarningRow
             key={warning.alertKey}
             warning={warning}
             isStudent={isStudent}
+            isPrincipal={isPrincipal}
             canManageFollowUp={canManageFollowUp}
             onSaved={onSaved}
             onError={onError}
@@ -569,17 +790,18 @@ const StudentWarningCard: React.FC<StudentCardProps> = ({
           />
         ))}
       </div>
-    </section>
+    </article>
   );
 };
 
 /* --------------------------------------------------------------------------
- * One warning + its follow-up editor.
+ * Warning Row Component
  * ------------------------------------------------------------------------ */
 
 interface WarningRowProps {
   warning: EarlyWarningAlert;
   isStudent: boolean;
+  isPrincipal: boolean;
   canManageFollowUp: boolean;
   onSaved: () => void;
   onError: (message: string) => void;
@@ -589,6 +811,7 @@ interface WarningRowProps {
 const WarningRow: React.FC<WarningRowProps> = ({
   warning,
   isStudent,
+  isPrincipal,
   canManageFollowUp,
   onSaved,
   onError,
@@ -596,12 +819,12 @@ const WarningRow: React.FC<WarningRowProps> = ({
 }) => {
   const [open, setOpen] = useState(false);
   const [draftStatus, setDraftStatus] = useState<EarlyWarningFollowUpStatus>(warning.status);
-  const [draftNote, setDraftNote] = useState(warning.note);
+  const [draftNote, setDraftNote] = useState(warning.note || '');
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
     setDraftStatus(warning.status);
-    setDraftNote(warning.note);
+    setDraftNote(warning.note || '');
   }, [warning.status, warning.note]);
 
   const save = async () => {
@@ -612,7 +835,7 @@ const WarningRow: React.FC<WarningRowProps> = ({
         status: draftStatus,
         note: draftNote.trim(),
       });
-      onSuccess('Follow-up saved.');
+      onSuccess('Follow-up saved successfully.');
       setOpen(false);
       onSaved();
     } catch (err: any) {
@@ -623,56 +846,92 @@ const WarningRow: React.FC<WarningRowProps> = ({
   };
 
   const isMarks = warning.type === 'MARKS_DECLINE';
+  const issue = formatAcademicIssue(warning);
+  const sevCfg = SEVERITY_CONFIG[warning.severity] || SEVERITY_CONFIG.LOW;
+  const statusCfg = STATUS_CONFIG[warning.status] || STATUS_CONFIG.OPEN;
 
   return (
-    <article className="ew-warning">
+    <div className="ew-warning-item">
       <div className="ew-warning-main">
-        <div className="ew-warning-tags">
-          <span className={`ew-chip ${SEVERITY_CLASS[warning.severity] || ''}`}>{warning.severityLabel}</span>
-          <span className="ew-chip ew-chip-type">
+        {/* Category, Severity, Status, Semester Tags */}
+        <div className="ew-warning-tags-row">
+          <span className={`ew-category-pill ${isMarks ? 'ew-cat-marks' : 'ew-cat-arrear'}`}>
             {isMarks ? <TrendingDown size={12} aria-hidden="true" /> : <BookX size={12} aria-hidden="true" />}
             {warning.typeLabel}
           </span>
-          <span className={`ew-chip ${STATUS_CLASS[warning.status] || ''}`}>
+
+          <span
+            className="ew-mini-badge"
+            style={{ backgroundColor: sevCfg.bg, color: sevCfg.text, borderColor: sevCfg.border }}
+          >
+            {warning.severityLabel}
+          </span>
+
+          <span
+            className="ew-mini-badge"
+            style={{ backgroundColor: statusCfg.bg, color: statusCfg.text, borderColor: statusCfg.border }}
+          >
             {isStudent ? `Follow-up: ${warning.statusLabel}` : warning.statusLabel}
           </span>
+
+          {warning.semester !== null && (
+            <span className="ew-mini-badge ew-badge-sem">Semester {warning.semester}</span>
+          )}
         </div>
 
-        <p className="ew-warning-title">
-          <strong>{warning.subjectCode}</strong> — {warning.subjectName}
-          {warning.semester !== null && <span className="ew-warning-sem"> · Semester {warning.semester}</span>}
-        </p>
+        {/* Subject Heading */}
+        <div className="ew-warning-subject">
+          <span className="ew-subject-code">{warning.subjectCode}</span>
+          <span className="ew-subject-sep">—</span>
+          <span className="ew-subject-name">{warning.subjectName}</span>
+        </div>
 
-        <p className="ew-warning-evidence">{warning.evidence}</p>
+        {/* Academic Issue Description Box */}
+        <div className="ew-issue-box">
+          <span className="ew-issue-primary">{issue.primary}</span>
+          {issue.secondary && <span className="ew-issue-secondary">· {issue.secondary}</span>}
+        </div>
 
-        <p className="ew-warning-why">{warning.severityReason}</p>
+        {/* Reason / Severity trigger explanation */}
+        {warning.severityReason && (
+          <div className="ew-warning-reason">
+            <Info size={13} aria-hidden="true" />
+            <span>{warning.severityReason}</span>
+          </div>
+        )}
 
+        {/* Historical Follow-Up Note (View-Only display for Principal and staff) */}
         {(warning.updatedAt || warning.note) && (
-          <p className="ew-warning-updated">
-            {warning.updatedAt && (
-              <>
-                Follow-up by {warning.updatedByName || 'a staff member'} ·{' '}
-                {new Date(warning.updatedAt).toLocaleString()}
-                {warning.note ? ' — ' : ''}
-              </>
-            )}
-            {warning.note}
-          </p>
+          <div className="ew-followup-history-card">
+            <div className="ew-followup-history-head">
+              <UserCheck size={13} aria-hidden="true" />
+              <span>
+                Follow-up by <strong>{warning.updatedByName || 'Faculty Mentor'}</strong>
+                {warning.updatedAt ? ` · ${formatFollowUpDate(warning.updatedAt)}` : ''}
+              </span>
+            </div>
+            {warning.note && <p className="ew-followup-history-note">"{warning.note}"</p>}
+          </div>
         )}
       </div>
 
-      {canManageFollowUp && (
+      {/* Follow-up Action: strictly hidden for Principal and students */}
+      {canManageFollowUp && !isPrincipal && (
         <div className="ew-warning-actions">
           {!open ? (
-            <button type="button" className="btn btn-secondary btn-sm" onClick={() => setOpen(true)}>
+            <button
+              type="button"
+              className="ew-btn-refresh"
+              onClick={() => setOpen(true)}
+            >
               {warning.status === 'OPEN' ? 'Record follow-up' : 'Update follow-up'}
             </button>
           ) : (
-            <div className="ew-followup">
+            <div className="ew-followup-form">
               <label className="ew-followup-label">
-                Status
+                Follow-up Status
                 <select
-                  className="ew-select ew-select-sm"
+                  className="ew-followup-select"
                   value={draftStatus}
                   onChange={(e) => setDraftStatus(e.target.value as EarlyWarningFollowUpStatus)}
                 >
@@ -683,19 +942,26 @@ const WarningRow: React.FC<WarningRowProps> = ({
                   <option value="DISMISSED">Dismissed</option>
                 </select>
               </label>
+
               <label className="ew-followup-label">
-                Note
+                Follow-up Note
                 <textarea
-                  className="ew-textarea"
+                  className="ew-followup-textarea"
                   rows={2}
                   maxLength={1000}
-                  placeholder="What action was taken? (visible to your department/mentees)"
+                  placeholder="Record mentor intervention or remedial actions taken..."
                   value={draftNote}
                   onChange={(e) => setDraftNote(e.target.value)}
                 />
               </label>
-              <div className="ew-followup-buttons">
-                <button type="button" className="btn btn-primary btn-sm" onClick={() => void save()} disabled={saving}>
+
+              <div className="ew-followup-btns">
+                <button
+                  type="button"
+                  className="btn btn-primary btn-sm"
+                  onClick={() => void save()}
+                  disabled={saving}
+                >
                   <Save size={14} /> {saving ? 'Saving…' : 'Save'}
                 </button>
                 <button
@@ -704,7 +970,7 @@ const WarningRow: React.FC<WarningRowProps> = ({
                   onClick={() => {
                     setOpen(false);
                     setDraftStatus(warning.status);
-                    setDraftNote(warning.note);
+                    setDraftNote(warning.note || '');
                   }}
                   disabled={saving}
                 >
@@ -715,19 +981,19 @@ const WarningRow: React.FC<WarningRowProps> = ({
           )}
         </div>
       )}
-    </article>
+    </div>
   );
 };
 
 /* --------------------------------------------------------------------------
- * Loading skeleton.
+ * Skeleton Loader
  * ------------------------------------------------------------------------ */
 
 const EwSkeleton: React.FC = () => (
   <div className="ew-skeleton" role="status" aria-label="Loading early-warning alerts">
-    <div className="ew-skeleton-stats">
+    <div className="ew-skeleton-kpis">
       {[0, 1, 2, 3].map((i) => (
-        <div className="ew-skeleton-stat" key={i} />
+        <div className="ew-skeleton-kpi" key={i} />
       ))}
     </div>
     {[0, 1, 2].map((i) => (

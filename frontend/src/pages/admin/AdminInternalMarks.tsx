@@ -255,7 +255,7 @@ export const AdminInternalMarks: React.FC = () => {
         <div
           style={{
             display: 'grid',
-            gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))',
+            gridTemplateColumns: 'repeat(auto-fit, minmax(min(260px, 100%), 1fr))',
             gap: '1.25rem',
           }}
         >
@@ -414,7 +414,7 @@ export const AdminInternalMarks: React.FC = () => {
             }
           />
         ) : (
-          <div style={{ overflowX: 'auto' }}>
+          <div className="table-responsive" style={{ overflowX: 'auto' }}>
             <table className="table">
               <thead>
                 <tr>

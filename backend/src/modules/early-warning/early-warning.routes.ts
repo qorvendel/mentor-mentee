@@ -4,6 +4,7 @@ import { authorize } from '../../middleware/rbac.middleware.js';
 import { ROLES } from '../../config/constants.js';
 import {
   getEarlyWarningAlerts,
+  exportEarlyWarningAlerts,
   updateEarlyWarningFollowUp,
   getEarlyWarningSettings,
   updateEarlyWarningSettings,
@@ -38,6 +39,13 @@ router.get(
   '/alerts',
   authorize(ROLES.ADMIN, ROLES.PRINCIPAL, ROLES.HOD, ROLES.FACULTY, ROLES.STUDENT),
   getEarlyWarningAlerts
+);
+
+// Universal export (xlsx, csv, pdf) for slow learner alerts
+router.get(
+  '/export',
+  authorize(ROLES.ADMIN, ROLES.PRINCIPAL, ROLES.HOD, ROLES.FACULTY, ROLES.STUDENT),
+  exportEarlyWarningAlerts
 );
 
 // Mentor / HOD / Admin follow-up on one alert.

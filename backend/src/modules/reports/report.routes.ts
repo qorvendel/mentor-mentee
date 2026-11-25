@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { getDepartmentReport, exportStudentsCsv } from './report.controller.js';
+import { getDepartmentReport, exportStudents, exportStudentsCsv, exportFaculty } from './report.controller.js';
 import { getExportCatalogue, downloadReportExport } from './export-centre.controller.js';
 import { exportMentorMenteesExcel } from '../mentorship/mentorship.controller.js';
 import { authenticate } from '../../middleware/auth.middleware.js';
@@ -11,6 +11,8 @@ const router = Router();
 router.use(authenticate);
 
 router.get('/departments', authorize(ROLES.ADMIN, ROLES.HOD), getDepartmentReport);
+router.get('/export/students', authorize(ROLES.ADMIN, ROLES.PRINCIPAL, ROLES.HOD, ROLES.FACULTY), exportStudents);
+router.get('/export/faculty', authorize(ROLES.ADMIN, ROLES.PRINCIPAL, ROLES.HOD), exportFaculty);
 router.get('/export/csv', authorize(ROLES.ADMIN, ROLES.HOD, ROLES.FACULTY), exportStudentsCsv);
 router.get('/export/mentor-mentees', authorize(ROLES.ADMIN, ROLES.HOD, ROLES.FACULTY), exportMentorMenteesExcel);
 

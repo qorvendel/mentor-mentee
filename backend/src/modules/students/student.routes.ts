@@ -11,6 +11,7 @@ import {
   submitStudentProfile,
   resetStudentPassword,
   toggleStudentStatus,
+  getStudentMonthlyAttendance,
 } from './student.controller.js';
 import {
   createIdentityEditRequest,
@@ -105,6 +106,7 @@ router.post('/', authorize(ROLES.ADMIN), createStudent);
  * student = self, mentor = assigned mentee, HOD = own department, admin = all.
  */
 router.get('/:id', getStudentById);
+router.get('/:id/monthly-attendance', getStudentMonthlyAttendance);
 
 /**
  * Update profile info.

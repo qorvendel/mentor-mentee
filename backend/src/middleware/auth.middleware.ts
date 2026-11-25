@@ -41,6 +41,7 @@ export interface AuthUser {
   email: string;
   fullName: string;
   departmentId: string | null;
+  departmentIds?: string[];
   facultyId?: string | null;
   studentId?: string | null;
   /**

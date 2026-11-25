@@ -18,6 +18,11 @@ import { authorize } from '../../middleware/rbac.middleware.js';
 import { ROLES } from '../../config/constants.js';
 import { evidenceUploadArray } from './evidence.service.js';
 import {
+  isFiveDomainMentoringEnabled,
+  requireFiveDomainMentoring,
+} from '../../utils/five-domain-feature.util.js';
+import { sendSuccess } from '../../utils/response.js';
+import {
   createCounsellingAction,
   deleteCounsellingAction,
   getCounsellingActions,
@@ -27,6 +32,12 @@ import {
 const router = Router();
 
 router.use(authenticate);
+
+// Feature status for every authenticated role. Reads the same JSON-backed
+// SystemSetting row as the admin toggle; a missing row fails closed.
+router.get('/status', async (_req, res) => {
+  return sendSuccess(res, { enabled: await isFiveDomainMentoringEnabled() });
+});
 
 // 1. Separate AI Bot for Mentors (Q&A Advisory - Does NOT save or alter records)
 router.post(
@@ -125,12 +136,20 @@ router.delete(
   deleteCounsellingAction
 );
 
+// ---------------------------------------------------------------------------
+// FORMAL 5-DOMAIN MENTORING RECORDS — gated by the admin switch.
+// Saturday Meetings use their own /api/meetings routes and the deliberately
+// ungated /evidence/saturday + shared evidence helpers above, so they keep
+// working when this feature is hidden.
+// ---------------------------------------------------------------------------
+
 // 6. Mentoring records for a student
-router.get('/:studentId', getCounsellingRecords);
+router.get('/:studentId', requireFiveDomainMentoring, getCounsellingRecords);
 
 // 7. Official Save (Only when mentor types and clicks Save)
 router.post(
   '/',
+  requireFiveDomainMentoring,
   authorize(ROLES.FACULTY, ROLES.HOD, ROLES.ADMIN),
   evidenceUploadArray('evidence'),
   createCounsellingRecord
@@ -139,6 +158,7 @@ router.post(
 // 8. Update Mentoring Record (Existing evidence is preserved and appended to)
 router.put(
   '/:id',
+  requireFiveDomainMentoring,
   authorize(ROLES.FACULTY, ROLES.HOD, ROLES.ADMIN),
   evidenceUploadArray('evidence'),
   updateCounsellingRecord
@@ -148,6 +168,7 @@ router.put(
 //    retained on disk, never deleted.
 router.delete(
   '/:id/evidence',
+  requireFiveDomainMentoring,
   authorize(ROLES.FACULTY, ROLES.HOD, ROLES.ADMIN),
   removeCounsellingEvidence
 );

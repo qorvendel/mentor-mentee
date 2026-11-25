@@ -38,6 +38,9 @@ async function buildTokenPayload(user: any) {
     email: user.email,
     fullName: user.fullName,
     departmentId: toIdString(user.department),
+    departmentIds: Array.isArray(user.departmentIds) && user.departmentIds.length > 0
+      ? user.departmentIds.map((d: any) => toIdString(d)).filter(Boolean)
+      : user.department ? [toIdString(user.department)] : [],
     facultyId,
     studentId,
     profileCompleted,

@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import {
   getSubjects,
+  exportSubjects,
   getSubjectMeta,
   getSubjectById,
   createSubject,
@@ -14,26 +15,25 @@ import { ROLES } from '../../config/constants.js';
 
 /**
  * ============================================================================
- * /api/admin/subjects — Admin subject catalogue
+ * /api/admin/subjects & /api/hod/subjects — Subject catalogue
  * ============================================================================
  *
- * Every route is ADMIN-only at the router level AND each handler re-checks the
- * role, so a Student / Faculty / Mentor / HOD account is rejected with 403 by
- * the server regardless of what the client renders. Mounted before the general
- * `/api/admin` router in index.ts so this surface is matched first.
+ * Accessible by ADMIN (institutional-wide) and HOD (department-scoped).
+ * Server-side RBAC guards every route so unauthorized roles (Student / Faculty)
+ * are rejected with 403, and unauthenticated requests are rejected with 401.
  */
 
 const router = Router();
 
 router.use(authenticate);
-// Router-wide ADMIN guard. Placed once here, deliberately, so no future route
-// added below can forget it.
-router.use(authorize(ROLES.ADMIN));
+// Router-wide guard: ADMIN and HOD only.
+router.use(authorize(ROLES.ADMIN, ROLES.HOD));
 
 // Filter vocabulary for the management screen.
 router.get('/meta', getSubjectMeta);
 
 router.get('/', getSubjects);
+router.get('/export', exportSubjects);
 router.post('/', createSubject);
 
 router.get('/:subjectId', getSubjectById);

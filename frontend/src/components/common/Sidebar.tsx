@@ -1,5 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { useAuth } from '../../context/AuthContext';
+import { useFeatureFlags } from '../../context/FeatureFlagsContext';
+import { api } from '../../api/client';
 import {
   LayoutDashboard,
   Users,
@@ -35,6 +37,7 @@ import {
   ListChecks,
   Target,
   Bot,
+  Shuffle,
   type LucideIcon,
 } from 'lucide-react';
 
@@ -79,6 +82,7 @@ const NAV_BY_ROLE: Record<string, NavSection[]> = {
         { key: 'identity-requests', label: 'Identity Edit Requests', icon: FileCheck },
         { key: 'assignment', label: 'Mentor Assignment', icon: UserCheck },
         { key: 'reassignment', label: 'Mentor Reassignment', icon: UserCog },
+        { key: 'snh-management', label: 'SNH Cross-Dept Mentoring', icon: Shuffle },
       ],
     },
     {
@@ -120,8 +124,10 @@ const NAV_BY_ROLE: Record<string, NavSection[]> = {
         { key: 'mentoring-departments', label: 'Department Overview', icon: Building2 },
         { key: 'mentoring-comparison', label: 'Department Comparison', icon: BarChart3 },
         { key: 'mentoring-leaderboard', label: 'Achievement Leaderboard', icon: Trophy },
-        { key: 'mentoring-early-warning', label: 'Early Warning', icon: ShieldAlert },
+        { key: 'mentoring-early-warning', label: 'Slow Learners', icon: ShieldAlert },
         { key: 'mentoring-reports', label: 'Institutional Reports', icon: FileText },
+        { key: 'internal-marks', label: 'Internal Assessment', icon: ClipboardList },
+        { key: 'snh-overview', label: 'SNH Cross-Dept Overview', icon: Shuffle },
       ],
     },
   ],
@@ -137,7 +143,9 @@ const NAV_BY_ROLE: Record<string, NavSection[]> = {
         { key: 'faculty', label: 'Faculty Mentors', icon: Users },
         { key: 'marks', label: 'Marks Management', icon: ClipboardList },
         { key: 'class-management', label: 'Class Management', icon: Building },
+        { key: 'subjects', label: 'Subject Management', icon: BookOpen },
         { key: 'reassignment', label: 'Mentor Reassignment', icon: UserCog },
+        { key: 'snh-overview', label: 'SNH Mentoring Overview', icon: Shuffle },
       ],
     },
     {
@@ -151,7 +159,7 @@ const NAV_BY_ROLE: Record<string, NavSection[]> = {
     {
       label: 'PERFORMANCE',
       items: [
-        { key: 'early-warning', label: 'Early Warning', icon: ShieldAlert },
+        { key: 'early-warning', label: 'Slow Learners', icon: ShieldAlert },
         { key: 'analytics', label: 'Department Analytics', icon: PieChart },
         { key: 'placement', label: 'Placement Monitoring', icon: Briefcase },
         { key: 'placement-readiness', label: 'Placement Readiness', icon: ListChecks },
@@ -195,7 +203,7 @@ const NAV_BY_ROLE: Record<string, NavSection[]> = {
     {
       label: 'PERFORMANCE',
       items: [
-        { key: 'early-warning', label: 'Early Warning', icon: ShieldAlert },
+        { key: 'early-warning', label: 'Slow Learners', icon: ShieldAlert },
         { key: 'leaderboard', label: 'Achievement Leaderboard', icon: Trophy },
       ],
     },
@@ -220,6 +228,7 @@ const NAV_BY_ROLE: Record<string, NavSection[]> = {
       label: 'ACADEMIC',
       items: [
         { key: 'academics', label: 'Academic Ledger (Sem 1-8)', icon: GraduationCap },
+        { key: 'internal-marks', label: 'Internal Assessment', icon: ClipboardList },
         { key: 'early-warning', label: 'My Academic Alerts', icon: ShieldAlert },
       ],
     },
@@ -245,6 +254,7 @@ const NAV_BY_ROLE: Record<string, NavSection[]> = {
       items: [
         { key: 'documents', label: 'My Documents', icon: FileCheck },
         { key: 'pdf', label: 'Official Record Book (PDF)', icon: FileText },
+        { key: 'exports', label: 'Reports & Exports', icon: Download },
       ],
     },
   ],
@@ -271,8 +281,17 @@ export const getNavLabel = (role: string | undefined, tab: string): string | und
 export const hasNavItem = (role: string | undefined, tab: string): boolean =>
   getNavLabel(role, tab) !== undefined;
 
+/**
+ * Navigation keys that belong to the 5-Domain Mentoring feature. Hidden for
+ * EVERY role while the admin switch is disabled; Saturday Meetings uses the
+ * separate `meetings` key and is never filtered here.
+ */
+export const FIVE_DOMAIN_NAV_KEYS = new Set(['counselling', 'mentoring-history']);
+export const isFiveDomainNavKey = (tab: string): boolean => FIVE_DOMAIN_NAV_KEYS.has(tab);
+
 export const Sidebar: React.FC<SidebarProps> = ({ currentTab, onSelectTab, isOpen = false, onClose }) => {
   const { user, logout } = useAuth();
+  const { fiveDomainMentoringEnabled } = useFeatureFlags();
   const [collapsed, setCollapsed] = useState<boolean>(() => {
     try {
       return localStorage.getItem(COLLAPSE_KEY) === '1';
@@ -308,8 +327,34 @@ export const Sidebar: React.FC<SidebarProps> = ({ currentTab, onSelectTab, isOpe
     if (onClose) onClose();
   };
 
+  const [growthPlanEnabled, setGrowthPlanEnabled] = useState<boolean>(false);
+
+  useEffect(() => {
+    api.growthPlans.getStatus()
+      .then((res: any) => {
+        if (res.success && res.data) {
+          setGrowthPlanEnabled(Boolean(res.data.enabled));
+        }
+      })
+      .catch(() => setGrowthPlanEnabled(false));
+  }, []);
+
   const role = user?.role || '';
-  const sections = NAV_BY_ROLE[role] || [];
+  const rawSections = NAV_BY_ROLE[role] || [];
+  const sections = rawSections
+    .map((sec) => ({
+      ...sec,
+      items: sec.items.filter((item) => {
+        if (item.key === 'growth-plans' && role !== 'ADMIN' && !growthPlanEnabled) {
+          return false;
+        }
+        if (!fiveDomainMentoringEnabled && isFiveDomainNavKey(item.key)) {
+          return false;
+        }
+        return true;
+      }),
+    }))
+    .filter((sec) => sec.items.length > 0);
 
   const displayName = user?.fullName?.includes('Balasubramanian')
     ? 'System admin'

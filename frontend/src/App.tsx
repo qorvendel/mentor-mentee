@@ -1,10 +1,11 @@
 import React, { Suspense, useEffect, useState } from 'react';
 import { Routes, Route, useNavigate } from 'react-router-dom';
 import { useAuth } from './context/AuthContext';
+import { useFeatureFlags } from './context/FeatureFlagsContext';
 import { LoginPage } from './pages/auth/LoginPage';
 import { ChangePasswordPage } from './pages/auth/ChangePasswordPage';
 import { Navbar } from './components/common/Navbar';
-import { Sidebar, getNavLabel, hasNavItem } from './components/common/Sidebar';
+import { Sidebar, getNavLabel, hasNavItem, isFiveDomainNavKey } from './components/common/Sidebar';
 import { PwaInstallBanner } from './components/common/PwaInstallBanner';
 import { DashboardSkeleton } from './components/common/SkeletonLoader';
 import { NotFoundPage } from './pages/error/NotFoundPage';
@@ -68,6 +69,7 @@ const PortalFallback: React.FC = () => (
 
 export const App: React.FC = () => {
   const { user, isAuthenticated, isLoading, refreshUser } = useAuth();
+  const { fiveDomainMentoringEnabled } = useFeatureFlags();
   const navigate = useNavigate();
   const [currentTab, setCurrentTab] = useState<string>('overview');
   const [justCompletedProfile, setJustCompletedProfile] = useState<boolean>(false);
@@ -78,7 +80,11 @@ export const App: React.FC = () => {
   // dashboard. (PrincipalDashboard also guards this, but doing it here keeps the
   // sidebar highlight and topbar label in sync.)
   useEffect(() => {
-    if (user?.role === 'PRINCIPAL' && !currentTab.startsWith('mentoring-')) {
+    if (
+      user?.role === 'PRINCIPAL' &&
+      !currentTab.startsWith('mentoring-') &&
+      currentTab !== 'snh-overview'
+    ) {
       setCurrentTab('mentoring-dashboard');
     }
   }, [user?.role, currentTab]);
@@ -101,6 +107,16 @@ export const App: React.FC = () => {
       setCurrentTab('overview');
     }
   }, [user?.role, currentTab]);
+
+  // 5-Domain Mentoring is hidden for every role while the admin switch is off.
+  // A tab left over from an earlier session (or a direct frontend navigation)
+  // is normalised here, in addition to the sidebar filter and per-dashboard
+  // guards, so no role can land on the hidden surface.
+  useEffect(() => {
+    if (!fiveDomainMentoringEnabled && isFiveDomainNavKey(currentTab)) {
+      setCurrentTab('overview');
+    }
+  }, [fiveDomainMentoringEnabled, currentTab]);
 
   // Resolve the active role portal here, above every conditional return, so the
   // hook order is identical on every render. Previously this `useMemo` sat after

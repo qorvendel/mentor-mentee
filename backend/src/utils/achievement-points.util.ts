@@ -24,6 +24,7 @@ export const ACHIEVEMENT_POINT_TABLE: Readonly<Record<string, number>> = Object.
   Workshop: 5,
   'Competition / Event': 5,
   'Project / Technical Achievement': 10,
+  'Saturday Meeting Attendance': 2,
 });
 
 const HACKATHON_RESULT_POINTS: Readonly<Record<HackathonResult, number>> = Object.freeze({
@@ -40,6 +41,7 @@ const FLAT_POINT_CATEGORIES: Readonly<Partial<Record<AchievementCategory, number
   Workshop: ACHIEVEMENT_POINT_TABLE['Workshop'],
   'Competition / Event': ACHIEVEMENT_POINT_TABLE['Competition / Event'],
   'Project / Technical Achievement': ACHIEVEMENT_POINT_TABLE['Project / Technical Achievement'],
+  'Saturday Meeting Attendance': ACHIEVEMENT_POINT_TABLE['Saturday Meeting Attendance'],
 });
 
 /** Human label for a row, used in refusal messages and audit details. */

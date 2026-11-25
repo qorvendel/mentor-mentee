@@ -12,6 +12,10 @@
     "db:bootstrap": "tsx src/database/bootstrap.ts",
     "db:clean": "tsx src/database/clean-demo-data.ts",
     "db:repair-files": "tsx src/database/repair-missing-document-files.ts",
+    "test:master-five-requirements": "tsx src/tests/master-five-requirements.test.ts",
+    "test:system-wide-exports": "tsx src/tests/system-wide-exports.test.ts",
+    "test:snh": "tsx src/tests/snh-module.test.ts",
+    "test:monthly-attendance": "tsx src/tests/monthly-attendance.test.ts",
     "test:critical": "tsx src/tests/critical-reassignment.test.ts",
     "test:directory": "tsx src/tests/student-directory-pagination.test.ts",
     "test:profile-completion": "tsx src/tests/profile-completion.test.ts",
@@ -25,6 +29,7 @@
     "bench:grammar": "tsx src/tests/grammar-bench.ts",
     "test:hod": "tsx src/tests/hod-scope.test.ts",
     "test:hod-class-management": "tsx src/tests/hod-class-management.test.ts",
+    "test:hod-subject-management": "tsx src/tests/hod-subject-management.test.ts",
     "test:academic-year": "tsx src/tests/academic-year.util.test.ts",
     "test:faculty-notifications": "tsx src/tests/faculty-notifications.test.ts",
     "test:follow-ups": "tsx src/tests/follow-ups.test.ts",
@@ -72,7 +77,8 @@
     "test:academic-performance": "tsx src/tests/academic-performance.test.ts",
     "test:early-warning": "tsx src/tests/early-warning.test.ts",
     "test:mentor-dashboard": "tsx src/tests/mentor-dashboard.test.ts",
-    "test:growth-timeline": "tsx src/tests/growth-timeline.test.ts"
+    "test:growth-timeline": "tsx src/tests/growth-timeline.test.ts",
+    "test:five-domain-feature": "tsx src/tests/five-domain-feature.test.ts"
   },
   "dependencies": {
     "@google/genai": "^2.30.0",

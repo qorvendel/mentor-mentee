@@ -119,8 +119,16 @@ async function main() {
   await connectDB();
 
 // Seed one mentor, one HOD and one student, exactly as production does.
-  const { Faculty, Department, Batch, Student, User, MentorAssignment, StudentDocument, CounsellingRecord, StudentProgress } =
+  const { Faculty, Department, Batch, Student, User, MentorAssignment, StudentDocument, CounsellingRecord, StudentProgress, SystemSetting } =
     await import('../models/index.js');
+
+  // This suite saves real 5-domain records to verify grammar assistance; turn
+  // the admin switch on in the isolated store before the app boots.
+  await SystemSetting.findOneAndUpdate(
+    { key: 'five_domain_mentoring_enabled' },
+    { value: 'ENABLED' },
+    { upsert: true }
+  );
 
   const hash = bcrypt.hashSync('Mentor@123', 10);
   const dept: any = await Department.create({ name: 'Computer Science', code: 'CSE' });

@@ -701,7 +701,7 @@ export const InstitutionAnalytics: React.FC<{
             <MetricValue block={overview.warnings} value={overview.warnings.totalWarnings} />
             <span className="aa-kpi-hint">
               {overview.warnings.available
-                ? `${overview.warnings.studentsAtRisk} at risk · ${overview.warnings.pendingFollowUps} pending follow-ups`
+                ? `${overview.warnings.studentsAtRisk} slow learner${overview.warnings.studentsAtRisk === 1 ? '' : 's'} · ${overview.warnings.pendingFollowUps} pending follow-ups`
                 : overview.warnings.unavailableReason}
             </span>
           </div>

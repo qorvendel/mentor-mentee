@@ -71,6 +71,11 @@ export async function ensureSystemBootstrap(): Promise<void> {
     { key: 'saturday_meeting_time', value: '10:30 AM', description: 'Institutionally configured Saturday meeting time' },
     { key: 'saturday_meeting_location', value: 'Faculty Cabin / Mentoring Room', description: 'Default institutional meeting venue' },
     { key: 'saturday_meeting_frequency', value: 'Weekly', description: 'Weekly Saturday frequency' },
+    {
+      key: 'five_domain_mentoring_enabled',
+      value: 'DISABLED',
+      description: 'Admin-controlled 5-Domain Mentoring visibility (default disabled)',
+    },
   ];
 
   for (const s of settingsData) {

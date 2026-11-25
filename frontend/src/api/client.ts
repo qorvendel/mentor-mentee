@@ -813,6 +813,196 @@ function extractFilename(disposition: string | null): string | null {
  * the photo carried one, otherwise null. GPS is sent separately as a single
  * `evidenceLocation` field on the submission (see utils/evidence.ts).
  */
+export async function downloadExportFile(url: string, defaultFilename: string): Promise<string> {
+  const token = getAuthToken();
+  const res = await fetch(url, {
+    headers: token ? { Authorization: `Bearer ${token}` } : {},
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => null);
+    throw new Error(err?.message || 'Download failed.');
+  }
+  const disposition = res.headers.get('content-disposition');
+  const filename = extractFilename(disposition) || defaultFilename;
+  const blob = await res.blob();
+  const blobUrl = window.URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = blobUrl;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  window.URL.revokeObjectURL(blobUrl);
+  document.body.removeChild(a);
+  return filename;
+}
+
+export interface MonthlyAttendanceRecord {
+  id?: string;
+  _id?: string;
+  studentId?: string;
+  registerNumber?: string;
+  studentName?: string;
+  month?: string;
+  year?: number;
+  monthYear?: string;
+  academicYear?: string;
+  workingDays: number;
+  presentDays: number;
+  absentDays: number;
+  attendancePercentage: number;
+  isLowAttendance?: boolean;
+  status?: string;
+  uploadedAt?: string;
+  uploadedBy?: string;
+}
+
+export interface ClassAttendanceRecordsResponse {
+  year: number;
+  section: string;
+  academicYear?: string;
+  month?: string;
+  availableMonths?: string[];
+  totalStudents: number;
+  recordedStudents?: number;
+  workingDays: number;
+  averagePercentage?: number;
+  averageAttendancePercentage: number;
+  lowAttendanceCount?: number;
+  normalAttendanceCount?: number;
+  studentsBelow75Count: number;
+  records: MonthlyAttendanceRecord[];
+}
+
+export interface AttendanceValidationRow {
+  rowNumber: number;
+  registerNumber: string;
+  studentName?: string;
+  workingDays: number;
+  presentDays: number;
+  absentDays: number;
+  attendancePercentage: number;
+  isValid: boolean;
+  errors: string[];
+}
+
+export interface AttendanceValidationResponse {
+  valid: boolean;
+  isValid?: boolean;
+  totalRows: number;
+  validRows: number;
+  errorRows: number;
+  validCount?: number;
+  invalidCount?: number;
+  month?: string;
+  alreadyExists: boolean;
+  existingCount?: number;
+  rows: AttendanceValidationRow[];
+  preview?: any[];
+  errors?: Array<{ rowNumber: number; message: string }>;
+}
+
+export interface SnhMentorRow {
+  id: string;
+  mentor_id?: string;
+  faculty_id?: string;
+  name?: string;
+  full_name?: string;
+  employee_id?: string;
+  department: string;
+  department_name?: string;
+  department_code?: string;
+  designation?: string;
+  capacity?: number;
+  allocated_count?: number;
+  current_mentees?: number;
+  remaining_capacity?: number;
+  available_capacity?: number;
+  assigned_count?: number;
+  snh_mentees_count?: number;
+  snh_assigned_count?: number;
+  is_at_capacity?: boolean;
+  email?: string;
+  phone?: string;
+}
+
+export interface SnhStudentRow {
+  id: string;
+  student_id?: string;
+  register_number: string;
+  name?: string;
+  full_name?: string;
+  department: string;
+  department_name?: string;
+  department_code?: string;
+  year?: number;
+  section?: string;
+  assigned_mentor_id?: string | null;
+  assigned_mentor_name?: string | null;
+  assignment_status?: string;
+  has_snh_mentor?: boolean;
+  snh_mentor_name?: string | null;
+  snh_mentor_department?: string | null;
+  is_cross_department?: boolean;
+  cgpa?: number;
+  arrears?: number;
+  admission_type?: string;
+}
+
+export interface SnhRecordRow {
+  id: string;
+  student_id: string;
+  student_name: string;
+  student_register_number: string;
+  register_number?: string;
+  student_department: string;
+  student_department_code?: string;
+  mentor_id: string;
+  mentor_name: string;
+  mentor_employee_id?: string;
+  mentor_department: string;
+  mentor_department_code?: string;
+  assigned_date: string;
+  assigned_from?: string;
+  assigned_by_name?: string;
+  change_reason?: string;
+  is_cross_department?: boolean;
+  status: any;
+  notes?: string;
+}
+
+export interface SnhMenteeItem {
+  id: string;
+  assignment_id: string;
+  student_id: string;
+  register_number: string;
+  name?: string;
+  full_name?: string;
+  department: string;
+  department_code?: string;
+  student_department_code?: string;
+  year?: number;
+  section?: string;
+  assigned_date: string;
+  assigned_from?: string;
+  is_cross_department?: boolean;
+  status?: string;
+}
+
+export interface SnhDashboardData {
+  totalSnhStudents: number;
+  allocatedStudents: number;
+  unallocatedStudents: number;
+  totalSnhMentors: number;
+  activeAssignments: number;
+  allocationPercentage: number;
+  departmentBreakdown?: any[];
+  departments?: any[];
+  crossDepartmentCount?: number;
+  crossDepartmentFlows?: any[];
+  recentAllocations?: any[];
+  summary?: any;
+}
+
 export interface EvidencePhotoInput {
   file: File;
   captureTime?: string | null;
@@ -3177,6 +3367,19 @@ export const api = {
         }),
       remove: (subjectId: string) =>
         request<{ id: string }>(`/admin/subjects/${subjectId}`, { method: 'DELETE' }),
+      exportSubjects: async (params: { format?: string; departmentId?: string; regulation?: string; semester?: number; type?: string; academicYear?: string; subjectType?: string; status?: string; search?: string; isHod?: boolean; [key: string]: any }) => {
+        const q = new URLSearchParams();
+        if (params.format) q.set('format', params.format);
+        if (params.departmentId) q.set('departmentId', params.departmentId);
+        if (params.regulation) q.set('regulation', params.regulation);
+        if (params.semester) q.set('semester', String(params.semester));
+        if (params.type || params.subjectType) q.set('type', (params.type || params.subjectType)!);
+        if (params.academicYear) q.set('academicYear', params.academicYear);
+        if (params.status) q.set('status', params.status);
+        if (params.search) q.set('search', params.search);
+        const fmt = params.format || 'xlsx';
+        return downloadExportFile(`${API_BASE}/admin/subjects/export?${q.toString()}`, `Subjects_Export.${fmt}`);
+      },
     },
     getFaculty: () => request('/admin/faculty'),
     createFaculty: (fac: any) =>
@@ -3377,6 +3580,8 @@ export const api = {
     getMyEditRequests: () =>
       request('/students/identity-edit-request/my'),
     /** Year and Section are the ONLY academic fields a student edits directly. */
+    getMonthlyAttendance: (studentId: string) =>
+      request<{ records: MonthlyAttendanceRecord[]; summary: any }>(`/students/${studentId}/attendance/monthly`),
     updateYearSection: (id: string, data: { year?: number; section?: string }) =>
       request(`/students/${id}/year-section`, { method: 'PUT', body: JSON.stringify(data) }),
   },
@@ -3431,6 +3636,14 @@ export const api = {
      * Faculty-only — other roles are refused by the route.
      */
     getDashboard: () => request<MentorDashboardResponse>('/mentorship/dashboard'),
+    downloadOverallMenteesUniversal: async (params?: { mentorId?: string; academicYear?: string; format?: 'xlsx' | 'csv' | 'pdf' }) => {
+      const q = new URLSearchParams();
+      if (params?.mentorId) q.append('mentorId', params.mentorId);
+      if (params?.academicYear) q.append('academicYear', params.academicYear);
+      if (params?.format) q.append('format', params.format);
+      const fmt = params?.format || 'xlsx';
+      return downloadExportFile(`${API_BASE}/mentor/export/mentees?${q.toString()}`, `Mentees_Export.${fmt}`);
+    },
     downloadOverallMenteesExcel: async (params?: { mentorId?: string; academicYear?: string }) => {
       const token = getAuthToken();
       const q = new URLSearchParams();
@@ -3478,11 +3691,23 @@ export const api = {
     },
     create: (data: any) =>
       request('/meetings', { method: 'POST', body: JSON.stringify(data) }),
+    createSaturdayCommon: (data: any) =>
+      request('/meetings/saturday/common', { method: 'POST', body: JSON.stringify(data) }),
+    getSaturdayHistory: (param?: string | { mentorId?: string }) => {
+      const mId = typeof param === 'string' ? param : param?.mentorId;
+      return request(`/meetings/saturday/history${mId ? `?mentorId=${mId}` : ''}`);
+    },
+    getSaturdayPending: (param?: string | { mentorId?: string }) => {
+      const mId = typeof param === 'string' ? param : param?.mentorId;
+      return request(`/meetings/saturday/pending${mId ? `?mentorId=${mId}` : ''}`);
+    },
   },
 
   // Counselling & AI Assistant (internally still "counselling"; user-facing
   // term is Mentoring. See PROJECT_PROGRESS.md.)
   counselling: {
+    /** Server-authoritative feature status; defaults to disabled on any error. */
+    getStatus: () => request<{ enabled: boolean }>('/counselling/status'),
     getByStudent: (studentId: string) => request(`/counselling/${studentId}`),
     create: (data: any) =>
       request('/counselling', { method: 'POST', body: JSON.stringify(data) }),
@@ -3816,6 +4041,10 @@ return { success: true, filename: fileName };
 
   // Internal Marks + Admin-controlled mark entry
   marks: {
+    getInstitutionalOverview: (params: Record<string, string> = {}) => {
+      const q = new URLSearchParams(params).toString();
+      return request(`/marks/overview${q ? `?${q}` : ''}`);
+    },
     getPermission: () => request<{ permission: MarkEntryPermissionState }>('/marks/permission'),
     setPermission: (data: { enabled: boolean; markTypes?: string[]; durationDays?: number }) =>
       request<{ permission: MarkEntryPermissionState }>('/marks/permission', {
@@ -3915,6 +4144,17 @@ return { success: true, filename: fileName };
         };
       }>('/early-warning/follow-ups', { method: 'POST', body: JSON.stringify(data) }),
     getSettings: () => request<EarlyWarningSeverityRules>('/early-warning/settings'),
+    exportAlerts: async (params: { format?: string; search?: string; departmentId?: string; batchId?: string; section?: string; warningType?: string; severity?: string; status?: string }) => {
+      const q = new URLSearchParams();
+      if (params.format) q.set('format', params.format);
+      if (params.search) q.set('search', params.search);
+      if (params.departmentId) q.set('departmentId', params.departmentId);
+      if (params.batchId) q.set('batchId', params.batchId);
+      if (params.section) q.set('section', params.section);
+      if (params.warningType) q.set('warningType', params.warningType);
+      const fmt = params.format || 'xlsx';
+      return downloadExportFile(`${API_BASE}/early-warning/export?${q.toString()}`, `Slow_Learners_Export.${fmt}`);
+    },
     updateSettings: (rules: EarlyWarningSettingsInput) =>
       request<EarlyWarningSeverityRules>('/early-warning/settings', {
         method: 'PUT',
@@ -4014,6 +4254,7 @@ return { success: true, filename: fileName };
    * value — those are refused or stamped server-side).
    */
   growthPlans: {
+    getStatus: () => request<{ enabled: boolean }>('/growth-plans/status'),
     list: (params?: {
       search?: string;
       status?: string;
@@ -4209,9 +4450,115 @@ return { success: true, filename: fileName };
     },
   },
 
+  subjects: {
+    list: (params: Record<string, string | number> = {}) => {
+      const q = new URLSearchParams(
+        Object.entries(params).reduce((acc, [k, v]) => {
+          if (v !== undefined && v !== null && String(v) !== '') acc[k] = String(v);
+          return acc;
+        }, {} as Record<string, string>)
+      ).toString();
+      return request<SubjectListResponse>(`/admin/subjects${q ? `?${q}` : ''}`);
+    },
+    meta: () => request<SubjectMeta>('/admin/subjects/meta'),
+    create: (data: any) =>
+      request<{ subject: SubjectRow }>('/admin/subjects', {
+        method: 'POST',
+        body: JSON.stringify(data),
+      }),
+    update: (id: string, data: any) =>
+      request<{ subject: SubjectRow }>(`/admin/subjects/${id}`, {
+        method: 'PUT',
+        body: JSON.stringify(data),
+      }),
+    remove: (id: string) =>
+      request<{ deleted: boolean }>(`/admin/subjects/${id}`, {
+        method: 'DELETE',
+      }),
+    setStatus: (subjectId: string, status: SubjectStatus) =>
+      request<SubjectRow>(`/admin/subjects/${subjectId}/status`, {
+        method: 'PATCH',
+        body: JSON.stringify({ status }),
+      }),
+    exportSubjects: async (params: { format?: string; departmentId?: string; regulation?: string; semester?: number; type?: string; academicYear?: string; subjectType?: string; status?: string; search?: string; isHod?: boolean; [key: string]: any }) => {
+      const q = new URLSearchParams();
+      if (params.format) q.set('format', params.format);
+      if (params.departmentId) q.set('departmentId', params.departmentId);
+      if (params.regulation) q.set('regulation', params.regulation);
+      if (params.semester) q.set('semester', String(params.semester));
+      if (params.type || params.subjectType) q.set('type', (params.type || params.subjectType)!);
+      if (params.academicYear) q.set('academicYear', params.academicYear);
+      if (params.status) q.set('status', params.status);
+      if (params.search) q.set('search', params.search);
+      const fmt = params.format || 'xlsx';
+      return downloadExportFile(`${API_BASE}/admin/subjects/export?${q.toString()}`, `Subjects_Export.${fmt}`);
+    },
+  },
+
+  snh: {
+    getDashboard: (params?: any) => {
+      const q = new URLSearchParams(params as Record<string, string>).toString();
+      return request<SnhDashboardData>(`/snh/dashboard${q ? `?${q}` : ''}`);
+    },
+    getMentors: (params?: any) => {
+      const q = new URLSearchParams(params as Record<string, string>).toString();
+      return request<any>(`/snh/mentors${q ? `?${q}` : ''}`);
+    },
+    getStudents: (params?: any) => {
+      const q = new URLSearchParams(params as Record<string, string>).toString();
+      return request<{ students: SnhStudentRow[]; total: number }>(`/snh/students${q ? `?${q}` : ''}`);
+    },
+    getRecords: (params?: any) => {
+      const q = new URLSearchParams(params as Record<string, string>).toString();
+      return request<{ records: SnhRecordRow[]; total: number }>(`/snh/records${q ? `?${q}` : ''}`);
+    },
+    createRecord: (data: any) =>
+      request<{ record: SnhRecordRow }>('/snh/records', {
+        method: 'POST',
+        body: JSON.stringify(data),
+      }),
+    updateRecord: (id: string, data: any) =>
+      request<{ record: SnhRecordRow }>(`/snh/records/${id}`, {
+        method: 'PUT',
+        body: JSON.stringify(data),
+      }),
+    deleteRecord: (id: string) =>
+      request<any>(`/snh/records/${id}`, {
+        method: 'DELETE',
+      }),
+    allocate: (data: any) =>
+      request<any>('/snh/allocate', {
+        method: 'POST',
+        body: JSON.stringify(data),
+      }),
+    getMentorMentees: (mentorId: string, params?: any) => {
+      const q = new URLSearchParams(params as Record<string, string>).toString();
+      return request<{ mentees: SnhMenteeItem[]; total: number }>(`/snh/mentors/${mentorId}/mentees${q ? `?${q}` : ''}`);
+    },
+    exportData: async (format: string = 'xlsx', params?: any) => {
+      const q = new URLSearchParams({ format, ...(params || {}) }).toString();
+      return downloadExportFile(`${API_BASE}/snh/export?${q}`, `SNH_Allocation_Report.${format}`);
+    },
+  },
   // Reports
   reports: {
     getDepartmentReport: () => request('/reports/departments'),
+    exportStudents: async (params?: { format?: string; departmentId?: string; year?: number; section?: string }) => {
+      const q = new URLSearchParams();
+      if (params?.format) q.set('format', params.format);
+      if (params?.departmentId) q.set('departmentId', params.departmentId);
+      if (params?.year) q.set('year', String(params.year));
+      if (params?.section) q.set('section', params.section);
+      const fmt = params?.format || 'xlsx';
+      return downloadExportFile(`${API_BASE}/reports/export/students?${q.toString()}`, `Students_Roster.${fmt}`);
+    },
+    exportFaculty: async (params?: { format?: string; departmentId?: string }) => {
+      const q = new URLSearchParams();
+      if (params?.format) q.set('format', params.format);
+      if (params?.departmentId) q.set('departmentId', params.departmentId);
+      const fmt = params?.format || 'xlsx';
+      return downloadExportFile(`${API_BASE}/reports/export/faculty?${q.toString()}`, `Faculty_Roster.${fmt}`);
+    },
     downloadCsv: async () => {
       const token = getAuthToken();
       const res = await fetch(`${API_BASE}/reports/export/csv`, {
@@ -4431,6 +4778,115 @@ return { success: true, filename: fileName };
     /** HOD only: the notices this HOD's department faculty have sent. */
     departmentNotifications: () =>
       request<HodDepartmentNotificationPayload>('/hod/notifications'),
+        attendance: {
+      getMonths: (params: { year: number; section: string }) => {
+        const q = new URLSearchParams({ year: String(params.year), section: params.section }).toString();
+        return request<string[]>(`/hod/class-management/attendance/months?${q}`);
+      },
+      getRecords: (params: { year: number; section: string; academicYear?: string; month?: string }) => {
+        const q = new URLSearchParams({ year: String(params.year), section: params.section });
+        if (params.academicYear) q.set('academicYear', params.academicYear);
+        if (params.month) q.set('month', params.month);
+        return request<ClassAttendanceRecordsResponse>(`/hod/class-management/attendance?${q.toString()}`);
+      },
+      downloadTemplate: async (params: { year: number; section: string; academicYear?: string; month?: string }) => {
+        const q = new URLSearchParams({ year: String(params.year), section: params.section });
+        if (params.academicYear) q.set('academicYear', params.academicYear);
+        if (params.month) q.set('month', params.month);
+        return downloadExportFile(`${API_BASE}/hod/class-management/attendance/template?${q.toString()}`, `Attendance_Template_Y${params.year}_${params.section}.xlsx`);
+      },
+      validateUpload: async (file: File, params: { year: number; section: string; academicYear?: string; month: string }) => {
+        const token = getAuthToken();
+        const form = new FormData();
+        form.append('file', file);
+        form.append('year', String(params.year));
+        form.append('section', params.section);
+        if (params.academicYear) form.append('academicYear', params.academicYear);
+        form.append('month', params.month);
+        const res = await fetch(`${API_BASE}/hod/class-management/attendance/validate`, {
+          method: 'POST',
+          headers: token ? { Authorization: `Bearer ${token}` } : {},
+          body: form,
+        });
+        if (!res.ok) {
+          const err = await res.json().catch(() => ({ message: 'Validation failed' }));
+          throw new Error(err.message || 'Validation failed');
+        }
+        return res.json();
+      },
+      importUpload: async (file: File, params: { year: number; section: string; academicYear?: string; month: string; allowUpdate?: boolean }) => {
+        const token = getAuthToken();
+        const form = new FormData();
+        form.append('file', file);
+        form.append('year', String(params.year));
+        form.append('section', params.section);
+        if (params.academicYear) form.append('academicYear', params.academicYear);
+        form.append('month', params.month);
+        if (params.allowUpdate) form.append('allowUpdate', 'true');
+        const res = await fetch(`${API_BASE}/hod/class-management/attendance/import`, {
+          method: 'POST',
+          headers: token ? { Authorization: `Bearer ${token}` } : {},
+          body: form,
+        });
+        if (!res.ok) {
+          const err = await res.json().catch(() => ({ message: 'Import failed' }));
+          throw new Error(err.message || 'Import failed');
+        }
+        return res.json();
+      },
+      exportClassAttendance: async (params: { year: number; section: string; academicYear?: string; month?: string; format?: string }) => {
+        const q = new URLSearchParams({ year: String(params.year), section: params.section });
+        if (params.academicYear) q.set('academicYear', params.academicYear);
+        if (params.month) q.set('month', params.month);
+        if (params.format) q.set('format', params.format);
+        const fmt = params.format || 'xlsx';
+        return downloadExportFile(`${API_BASE}/hod/class-management/attendance/export?${q.toString()}`, `Attendance_Y${params.year}_${params.section}_${params.month || 'overall'}.${fmt}`);
+      },
+    },
+    subjects: {
+      list: (params: Record<string, string | number> = {}) => {
+        const q = new URLSearchParams(
+          Object.entries(params).reduce((acc, [k, v]) => {
+            if (v !== undefined && v !== null && String(v) !== '') acc[k] = String(v);
+            return acc;
+          }, {} as Record<string, string>)
+        ).toString();
+        return request<SubjectListResponse>(`/hod/subjects${q ? `?${q}` : ''}`);
+      },
+      meta: () => request<SubjectMeta>('/hod/subjects/meta'),
+      create: (data: any) =>
+        request<{ subject: SubjectRow }>('/hod/subjects', {
+          method: 'POST',
+          body: JSON.stringify(data),
+        }),
+      update: (id: string, data: any) =>
+        request<{ subject: SubjectRow }>(`/hod/subjects/${id}`, {
+          method: 'PUT',
+          body: JSON.stringify(data),
+        }),
+      remove: (id: string) =>
+        request<{ deleted: boolean }>(`/hod/subjects/${id}`, {
+          method: 'DELETE',
+        }),
+      setStatus: (subjectId: string, status: SubjectStatus) =>
+        request<SubjectRow>(`/hod/subjects/${subjectId}/status`, {
+          method: 'PATCH',
+          body: JSON.stringify({ status }),
+        }),
+      exportSubjects: async (params: { format?: string; departmentId?: string; regulation?: string; semester?: number; type?: string; academicYear?: string; subjectType?: string; status?: string; search?: string; isHod?: boolean; [key: string]: any }) => {
+        const q = new URLSearchParams();
+        if (params.format) q.set('format', params.format);
+        if (params.departmentId) q.set('departmentId', params.departmentId);
+        if (params.regulation) q.set('regulation', params.regulation);
+        if (params.semester) q.set('semester', String(params.semester));
+        if (params.type || params.subjectType) q.set('type', (params.type || params.subjectType)!);
+        if (params.academicYear) q.set('academicYear', params.academicYear);
+        if (params.status) q.set('status', params.status);
+        if (params.search) q.set('search', params.search);
+        const fmt = params.format || 'xlsx';
+        return downloadExportFile(`${API_BASE}/hod/subjects/export?${q.toString()}`, `Subjects_Export.${fmt}`);
+      },
+    },
     // Marks Management
     marks: {
       getSubjects: (params: { academicYear: string; year: number; section: string }) => {
@@ -4561,6 +5017,17 @@ return { success: true, filename: fileName };
           throw new Error(err.message || 'Import failed');
         }
         return res.json();
+      },
+      exportReportUniversal: async (params: { academicYear: string; year?: number; section?: string; subjectCode?: string; semesterNumber?: number; format?: string }) => {
+        const q = new URLSearchParams();
+        if (params.academicYear) q.set('academicYear', params.academicYear);
+        if (params.year !== undefined) q.set('year', String(params.year));
+        if (params.section) q.set('section', params.section);
+        if (params.subjectCode) q.set('subjectCode', params.subjectCode);
+        if (params.semesterNumber !== undefined) q.set('semesterNumber', String(params.semesterNumber));
+        if (params.format) q.set('format', params.format);
+        const fmt = params.format || 'xlsx';
+        return downloadExportFile(`${API_BASE}/hod/marks/export?${q.toString()}`, `Marks_Export_${params.academicYear}.${fmt}`);
       },
       exportReport: async (params: { academicYear: string; year?: number; section?: string; subjectCode?: string; semesterNumber?: number }) => {
         const token = getAuthToken();

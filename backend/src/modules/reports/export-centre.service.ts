@@ -29,6 +29,7 @@ import { ROLES, INSTITUTION_INFO } from '../../config/constants.js';
 import { loadAnalytics } from '../analytics/analytics.controller.js';
 import { buildAnalytics } from '../analytics/analytics.service.js';
 import { sanitizeFileName } from '../mentorship/mentor-export.service.js';
+import { generatePdf } from '../../utils/universal-export.util.js';
 
 /**
  * SMART REPORTS & EXPORT CENTRE (STEP 17) — SERVER-SIDE FILE GENERATION
@@ -54,8 +55,8 @@ import { sanitizeFileName } from '../mentorship/mentor-export.service.js';
  *     achievement exports 0 points, exactly like the dashboards award.
  */
 
-export type ExportFormat = 'xlsx' | 'csv';
-export const EXPORT_FORMATS: readonly ExportFormat[] = Object.freeze(['xlsx', 'csv']);
+export type ExportFormat = 'xlsx' | 'csv' | 'pdf';
+export const EXPORT_FORMATS: readonly ExportFormat[] = Object.freeze(['xlsx', 'csv', 'pdf']);
 
 export interface ExportScope {
   role: string;
@@ -339,7 +340,7 @@ const DEPARTMENT_COLUMNS = [
   'Share of Scope (%)',
   'Active Arrears',
   'Students with Active Arrears',
-  'Students at Risk',
+  'Slow Learners',
   'Counselling Sessions',
   'Verified Achievements',
   'Growth Plans (recorded)',
@@ -573,6 +574,23 @@ export async function buildExportFile(
       filename: `${base}.csv`,
       contentType: 'text/csv; charset=utf-8',
       buffer: renderCsv(table),
+      rowCount: table.rows.length,
+      columnCount: table.columns.length,
+    };
+  }
+
+  if (format === 'pdf') {
+    return {
+      filename: `${base}.pdf`,
+      contentType: 'application/pdf',
+      buffer: await generatePdf({
+        title: table.title,
+        scopeLabel: scope.label,
+        scopeDescription: scope.description,
+        columns: table.columns,
+        rows: table.rows,
+        generatedAt,
+      }),
       rowCount: table.rows.length,
       columnCount: table.columns.length,
     };

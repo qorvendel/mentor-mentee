@@ -2,6 +2,8 @@ import { Router } from 'express';
 import { authenticate } from '../../middleware/auth.middleware.js';
 import { authorize } from '../../middleware/rbac.middleware.js';
 import { ROLES } from '../../config/constants.js';
+import { SystemSetting } from '../../models/index.js';
+import { sendError, sendSuccess } from '../../utils/response.js';
 import {
   createGrowthPlan,
   deleteGrowthPlan,
@@ -10,33 +12,37 @@ import {
   updateGrowthPlan,
 } from './growth-plan.controller.js';
 
-/**
- * ============================================================================
- * /api/growth-plans — Student Growth Plan (Step 10)
- * ============================================================================
- *
- * AUTHORISATION IS ENFORCED HERE AND RE-CHECKED IN EVERY HANDLER.
- *
- *   GET          ADMIN, PRINCIPAL, HOD, FACULTY, STUDENT — each handler
- *                resolves the caller's student scope on the SERVER (STUDENT
- *                own record, FACULTY assigned mentees, HOD own department,
- *                ADMIN/PRINCIPAL institution-wide).
- *   GET /student/:studentId — same five roles; the target student passes the
- *                central `loadAccessibleStudent` check (explicit PRINCIPAL
- *                read branch in the handler).
- *   POST/PATCH/  ADMIN, HOD, FACULTY only. PRINCIPAL is view-only and STUDENT
- *   DELETE       cannot edit goals. Handlers additionally pass the student
- *                through the central access check, so a mentor may only set
- *                goals for their own mentees and a HOD only their department.
- *
- * WHAT THE CLIENT MAY SEND: studentId, category (one of the 5 mentoring
- * domains), title, description, targetDate ("YYYY-MM-DD"), note, and (PATCH)
- * status. Everything else — status on create, completion identity, createdBy,
- * and any derived progress — is refused or stamped server-side.
- */
 const router = Router();
 
 router.use(authenticate);
+
+// Public status check for all roles to conditionally render Growth Plan UI
+router.get('/status', async (_req, res) => {
+  try {
+    const setting = await SystemSetting.findOne({ key: 'my_growth_plan_enabled' });
+    const enabled = setting ? setting.value === 'ENABLED' : false;
+    return sendSuccess(res, { enabled });
+  } catch (err: any) {
+    return sendSuccess(res, { enabled: false });
+  }
+});
+
+// Admin toggle guard: When disabled, blocks non-Admin callers with 403 Forbidden
+router.use(async (req: any, res: any, next: any) => {
+  if (req.user?.role === ROLES.ADMIN) {
+    return next();
+  }
+  try {
+    const setting = await SystemSetting.findOne({ key: 'my_growth_plan_enabled' });
+    const enabled = setting ? setting.value === 'ENABLED' : false;
+    if (!enabled) {
+      return sendError(res, 'My Growth Plan is currently disabled by Administrator.', 403);
+    }
+  } catch (err: any) {
+    return sendError(res, 'My Growth Plan is currently disabled by Administrator.', 403);
+  }
+  next();
+});
 
 router.get('/', authorize(ROLES.ADMIN, ROLES.PRINCIPAL, ROLES.HOD, ROLES.FACULTY, ROLES.STUDENT), getGrowthPlans);
 router.get(

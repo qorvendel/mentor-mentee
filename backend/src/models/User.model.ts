@@ -23,6 +23,7 @@ export interface IUser extends LocalDocument {
   email: string;
   fullName: string;
   department?: LocalId;
+  departmentIds?: LocalId[];
   phoneNumber?: string;
   address?: string;
   isActive: boolean;
@@ -81,6 +82,10 @@ const UserSchema = new Schema<IUser>(
       type: 'ObjectId',
       ref: 'Department',
       index: true,
+    },
+    departmentIds: {
+      type: [String],
+      default: () => [],
     },
     phoneNumber: {
       type: String,

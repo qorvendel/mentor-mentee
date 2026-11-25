@@ -37,8 +37,8 @@ export const Skeleton: React.FC<SkeletonProps> = ({
             style={{
               height: '48px',
               width: '100%',
-              backgroundColor: i % 2 === 0 ? '#F8FAFC' : '#FFFFFF',
-              borderBottom: '1px solid #E2E8F0',
+              backgroundColor: i % 2 === 0 ? 'var(--surface-subtle)' : 'var(--surface)',
+              borderBottom: '1px solid var(--border-color)',
             }}
           />
         ))}

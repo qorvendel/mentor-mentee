@@ -45,6 +45,18 @@ export const EvidenceGallery: React.FC<EvidenceGalleryProps> = ({
   const withPlaceUpdate = (item: StoredEvidenceView): StoredEvidenceView =>
     placeUpdates[item.evidenceId] ? { ...item, ...placeUpdates[item.evidenceId] } : item;
 
+  const getFormattedDateTime = (rawDate: any) => {
+    if (!rawDate) return { dateStr: '-', timeStr: '-' };
+    const d = new Date(rawDate);
+    if (isNaN(d.getTime())) return { dateStr: '-', timeStr: '-' };
+    const day = String(d.getDate()).padStart(2, '0');
+    const month = String(d.getMonth() + 1).padStart(2, '0');
+    const yr = d.getFullYear();
+    const dateStr = `${day}-${month}-${yr}`;
+    const timeStr = d.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hour12: true });
+    return { dateStr, timeStr };
+  };
+
   const open = async (source: StoredEvidenceView) => {
     const item = withPlaceUpdate(source);
     setError('');
@@ -122,6 +134,7 @@ export const EvidenceGallery: React.FC<EvidenceGalleryProps> = ({
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.55rem' }}>
         {evidence.map((source) => {
           const item = withPlaceUpdate(source);
+          const { dateStr, timeStr } = getFormattedDateTime(item.serverUploadedAt || item.uploadedAt);
           return (
           <button
             key={item.evidenceId}
@@ -129,31 +142,40 @@ export const EvidenceGallery: React.FC<EvidenceGalleryProps> = ({
             onClick={() => open(item)}
             style={{
               position: 'relative',
-              width: '96px',
+              width: '148px',
               padding: 0,
               borderRadius: '8px',
               overflow: 'hidden',
               border: '1px solid var(--border-color)',
               backgroundColor: 'var(--surface-subtle)',
               cursor: 'pointer',
+              boxShadow: '0 1px 3px rgba(0,0,0,0.06)',
             }}
             title={item.fileName || 'Evidence photo'}
           >
             <div
               style={{
-                height: '68px',
+                height: '72px',
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
+                backgroundColor: 'var(--surface-tint)',
                 color: 'var(--text-tertiary)',
-                fontSize: '0.66rem',
+                fontSize: '0.68rem',
                 fontWeight: 700,
+                letterSpacing: '0.5px',
               }}
             >
-              PHOTO
+              📸 PHOTO
             </div>
-            <div style={{ padding: '0.3rem 0.35rem', textAlign: 'left' }}>
-              <div style={{ fontSize: '0.6rem', color: 'var(--text-tertiary)', marginTop: 1 }}>
+            <div style={{ padding: '0.4rem 0.45rem', textAlign: 'left', backgroundColor: 'var(--surface)' }}>
+              <div style={{ fontSize: '0.62rem', fontWeight: 700, color: 'var(--text-primary)', lineHeight: 1.3 }}>
+                Uploaded Date: {dateStr}
+              </div>
+              <div style={{ fontSize: '0.62rem', color: 'var(--text-secondary)', lineHeight: 1.3, marginTop: 2 }}>
+                Uploaded Time: {timeStr}
+              </div>
+              <div style={{ fontSize: '0.58rem', color: 'var(--text-tertiary)', marginTop: 2 }}>
                 {item.fileSize ? `${Math.round(item.fileSize / 1024)} KB` : ''}
               </div>
             </div>
@@ -202,7 +224,7 @@ export const EvidenceGallery: React.FC<EvidenceGalleryProps> = ({
             alignItems: 'center',
             justifyContent: 'center',
             padding: '1.25rem',
-            zIndex: 9999,
+            zIndex: 'var(--z-modal)' as any,
           }}
         >
           <div
@@ -267,12 +289,19 @@ export const EvidenceGallery: React.FC<EvidenceGalleryProps> = ({
             >
               <div style={{ display: 'flex', gap: '0.5rem', fontSize: '0.75rem' }}>
                 <span style={{ minWidth: '118px', color: 'var(--text-tertiary)', fontWeight: 600, display: 'flex', alignItems: 'center', gap: 4 }}>
-                  <Upload size={12} /> Uploaded
+                  <Upload size={12} /> Uploaded Date
                 </span>
-                <span style={{ color: 'var(--text-secondary)' }}>
-                  {viewing.item.serverUploadedAt || viewing.item.uploadedAt
-                    ? new Date((viewing.item.serverUploadedAt || viewing.item.uploadedAt) as string).toLocaleString()
-                    : 'Unknown'}
+                <span style={{ color: 'var(--text-primary)', fontWeight: 700 }}>
+                  Uploaded Date: {getFormattedDateTime(viewing.item.serverUploadedAt || viewing.item.uploadedAt).dateStr}
+                </span>
+              </div>
+
+              <div style={{ display: 'flex', gap: '0.5rem', fontSize: '0.75rem' }}>
+                <span style={{ minWidth: '118px', color: 'var(--text-tertiary)', fontWeight: 600, display: 'flex', alignItems: 'center', gap: 4 }}>
+                  <Clock size={12} /> Uploaded Time
+                </span>
+                <span style={{ color: 'var(--text-primary)', fontWeight: 700 }}>
+                  Uploaded Time: {getFormattedDateTime(viewing.item.serverUploadedAt || viewing.item.uploadedAt).timeStr}
                 </span>
               </div>
 
@@ -463,7 +492,7 @@ export const EvidenceGallery: React.FC<EvidenceGalleryProps> = ({
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center',
-            zIndex: 9999,
+            zIndex: 'var(--z-modal)' as any,
           }}
         >
           <div

@@ -1,4 +1,4 @@
-﻿import { Response } from 'express';
+import { Response } from 'express';
 import multer from 'multer';
 import bcrypt from 'bcryptjs';
 import {
@@ -47,6 +47,14 @@ import {
 import { loadDepartmentSubjects } from '../subjects/subject.controller.js';
 import { subjectRegulations, subjectSemesters } from '../../models/Subject.model.js';
 import { currentAcademicYear, getStudyYear, studentMatchesBatchYear } from '../../utils/academicYear.util.js';
+import {
+  generateAttendanceTemplate,
+  validateAttendanceUpload as validateAttendanceExcel,
+  importAttendanceUpload as executeAttendanceImport,
+  getClassAttendanceRecords as fetchClassAttendanceRecords,
+  getClassAttendanceMonths as fetchClassAttendanceMonths,
+} from './monthly-attendance.service.js';
+import { sendUniversalExport, type UniversalExportTable } from '../../utils/universal-export.util.js';
 
 /**
  * ============================================================================
@@ -2404,6 +2412,11 @@ export async function exportMarksReport(req: AuthRequest, res: Response): Promis
       return sendError(res, 'academicYear is required.', 400);
     }
 
+    const format = String(req.query.format || 'xlsx').trim().toLowerCase();
+    if (!['xlsx', 'csv', 'pdf'].includes(format)) {
+      return sendError(res, 'format must be one of: xlsx, csv, pdf.', 400);
+    }
+
     // Build student filter. The study year is batch-derived (identical rule to
     // the class list); when no year is requested every resolvable year matches.
     let students = scope.students.filter((s: any) => {
@@ -2414,11 +2427,38 @@ export async function exportMarksReport(req: AuthRequest, res: Response): Promis
       return resolved.known && resolved.year === year;
     });
 
+    const filenameParts = ['Marks_Export', academicYear];
+    if (year) filenameParts.push(`Y${year}`);
+    if (section) filenameParts.push(section);
+    if (subjectCode) filenameParts.push(subjectCode);
+    if (semesterNumber) filenameParts.push(`Sem${semesterNumber}`);
+    filenameParts.push(new Date().toISOString().slice(0, 10));
+
     if (students.length === 0) {
-      // Return empty workbook
+      if (format === 'csv' || format === 'pdf') {
+        const table: UniversalExportTable = {
+          title: `Internal Assessment Marks — ${scope.department?.name || 'Department'}`,
+          subtitle: `Academic Year: ${academicYear} | Year ${year || 'All'} - Section ${section || 'All'}${subjectCode ? ' | Subject: ' + subjectCode : ''}`,
+          columns: [
+            'Register Number',
+            'Student Name',
+            'Year',
+            'Section',
+            'Semester',
+            'Subject Code',
+            'Subject Name',
+            'IA1 (50)',
+            'IA2 (50)',
+            'End Sem (100)',
+            'Last Updated By',
+          ],
+          rows: [],
+        };
+        return await sendUniversalExport(res, table, format, filenameParts.join('_'));
+      }
       const buffer = await exportMarksExcel([], { academicYear, year, section, subjectCode, semesterNumber });
       res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
-      res.setHeader('Content-Disposition', `attachment; filename="Marks_Export_${academicYear}_${new Date().toISOString().slice(0,10)}.xlsx"`);
+      res.setHeader('Content-Disposition', `attachment; filename="${filenameParts.join('_')}.xlsx"`);
       return res.send(buffer);
     }
 
@@ -2453,14 +2493,42 @@ export async function exportMarksReport(req: AuthRequest, res: Response): Promis
       };
     });
 
+    if (format === 'csv' || format === 'pdf') {
+      const table: UniversalExportTable = {
+        title: `Internal Assessment Marks — ${scope.department?.name || 'Department'}`,
+        subtitle: `Academic Year: ${academicYear} | Year ${year || 'All'} - Section ${section || 'All'}${subjectCode ? ' | Subject: ' + subjectCode : ''}`,
+        columns: [
+          'Register Number',
+          'Student Name',
+          'Year',
+          'Section',
+          'Semester',
+          'Subject Code',
+          'Subject Name',
+          'IA1 (50)',
+          'IA2 (50)',
+          'End Sem (100)',
+          'Last Updated By',
+        ],
+        rows: result.map((r) => [
+          r.registerNumber,
+          r.studentName,
+          r.year ?? '',
+          r.section,
+          r.semesterNumber,
+          r.subjectCode,
+          r.subjectName,
+          r.ia1 ?? '—',
+          r.ia2 ?? '—',
+          r.endSem ?? '—',
+          r.updatedByName || '—',
+        ]),
+      };
+      return await sendUniversalExport(res, table, format, filenameParts.join('_'));
+    }
+
     const buffer = await exportMarksExcel(result, { academicYear, year, section, subjectCode, semesterNumber });
     
-    const filenameParts = ['Marks_Export', academicYear];
-    if (year) filenameParts.push(`Y${year}`);
-    if (section) filenameParts.push(section);
-    if (subjectCode) filenameParts.push(subjectCode);
-    if (semesterNumber) filenameParts.push(`Sem${semesterNumber}`);
-    filenameParts.push(new Date().toISOString().slice(0,10));
     
     res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
     res.setHeader('Content-Disposition', `attachment; filename="${filenameParts.join('_')}.xlsx"`);
@@ -2468,5 +2536,233 @@ export async function exportMarksReport(req: AuthRequest, res: Response): Promis
   } catch (err: any) {
     console.error('exportMarksReport error:', err);
     return sendError(res, 'Failed to export marks.', 500);
+  }
+}
+
+
+// ---------------------------------------------------------------------------
+// Class Management — Monthly Attendance Endpoints (HOD, department-scoped)
+// ---------------------------------------------------------------------------
+
+/**
+ * GET /class-management/attendance/template
+ * Download sample Excel template pre-filled with students for attendance upload.
+ */
+export async function downloadAttendanceTemplate(req: AuthRequest, res: Response): Promise<any> {
+  try {
+    const scope = await loadScope(req, res);
+    if (!scope) return;
+
+    const rawYear = req.query.year;
+    const year = Number(rawYear);
+    const section = String(req.query.section || '').trim().toUpperCase();
+    const academicYear = String(req.query.academicYear || '').trim();
+    const month = String(req.query.month || '').trim();
+
+    if (!Number.isFinite(year) || year <= 0 || !section) {
+      return sendError(res, 'year and section are required.', 400);
+    }
+
+    const buffer = await generateAttendanceTemplate(scope.departmentId, year, section, academicYear, month);
+    const filename = `Attendance_Template_Y${year}_Sec${section}_${month ? month.replace(/\s+/g, '_') : 'Monthly'}.xlsx`;
+
+    res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+    return res.send(buffer);
+  } catch (err: any) {
+    console.error('downloadAttendanceTemplate error:', err);
+    return sendError(res, 'Failed to download attendance template: ' + (err.message || ''), 500);
+  }
+}
+
+/**
+ * GET /class-management/attendance/export
+ * Export class monthly attendance in Excel (.xlsx), CSV (.csv), or PDF (.pdf).
+ */
+export async function downloadClassAttendanceExport(req: AuthRequest, res: Response): Promise<any> {
+  try {
+    const scope = await loadScope(req, res);
+    if (!scope) return;
+
+    const rawYear = req.query.year;
+    const year = Number(rawYear);
+    const section = String(req.query.section || '').trim().toUpperCase();
+    const academicYear = String(req.query.academicYear || '').trim();
+    const month = String(req.query.month || '').trim();
+    const format = String(req.query.format || 'xlsx').trim().toLowerCase();
+
+    if (!Number.isFinite(year) || year <= 0 || !section) {
+      return sendError(res, 'year and section are required.', 400);
+    }
+
+    const { records } = await fetchClassAttendanceRecords(scope.departmentId, year, section, academicYear, month || undefined);
+
+    const table: UniversalExportTable = {
+      title: `Monthly Attendance Report — ${scope.department?.name || 'Department'}`,
+      subtitle: `Academic Year: ${academicYear || 'Current'} | Year ${year} - Section ${section}${month ? ' | Month: ' + month : ''}`,
+      columns: [
+        'Register Number',
+        'Student Name',
+        'Month',
+        'Working Days',
+        'Present Days',
+        'Absent Days',
+        'Attendance %',
+        'Status',
+      ],
+      rows: records.map((r: any) => [
+        r.registerNumber,
+        r.studentName,
+        r.month,
+        r.workingDays,
+        r.presentDays,
+        r.absentDays,
+        `${Number(r.attendancePercentage).toFixed(2)}%`,
+        r.isLowAttendance ? 'Low Attendance (< 80%)' : 'Normal',
+      ]),
+    };
+
+    const baseName = `Monthly_Attendance_Y${year}_Sec${section}_${month || 'All'}`;
+    return await sendUniversalExport(res, table, format, baseName);
+  } catch (err: any) {
+    console.error('downloadClassAttendanceExport error:', err);
+    return sendError(res, 'Failed to export attendance: ' + (err.message || ''), 500);
+  }
+}
+
+/**
+ * POST /class-management/attendance/validate
+ * Preview and validate an uploaded monthly attendance Excel sheet.
+ */
+export async function validateAttendanceUploadEndpoint(req: AuthRequest, res: Response): Promise<any> {
+  try {
+    const scope = await loadScope(req, res);
+    if (!scope) return;
+
+    if (!req.file || !req.file.buffer) {
+      return sendError(res, 'No Excel file uploaded. Please upload a .xlsx attendance file.', 400);
+    }
+
+    const year = Number(req.body.year);
+    const section = String(req.body.section || '').trim().toUpperCase();
+    const academicYear = String(req.body.academicYear || '').trim();
+    const month = String(req.body.month || '').trim();
+
+    if (!Number.isFinite(year) || year <= 0 || !section) {
+      return sendError(res, 'year and section are required for attendance validation.', 400);
+    }
+
+    if (!month) {
+      return sendError(res, 'month is required (e.g. "2026-09" or "September 2026").', 400);
+    }
+
+    const result = await validateAttendanceExcel(
+      req.file.buffer,
+      { year, section, academicYear, month },
+      scope.departmentId
+    );
+
+    return sendSuccess(res, result);
+  } catch (err: any) {
+    console.error('validateAttendanceUploadEndpoint error:', err);
+    return sendError(res, 'Failed to validate attendance upload: ' + (err.message || ''), 400);
+  }
+}
+
+/**
+ * POST /class-management/attendance/import
+ * Commit monthly attendance upload.
+ */
+export async function importAttendanceUploadEndpoint(req: AuthRequest, res: Response): Promise<any> {
+  try {
+    const scope = await loadScope(req, res);
+    if (!scope) return;
+
+    if (!req.file || !req.file.buffer) {
+      return sendError(res, 'No Excel file uploaded. Please upload a .xlsx attendance file.', 400);
+    }
+
+    const year = Number(req.body.year);
+    const section = String(req.body.section || '').trim().toUpperCase();
+    const academicYear = String(req.body.academicYear || '').trim();
+    const month = String(req.body.month || '').trim();
+    const allowUpdate = req.body.allowUpdate === true || req.body.allowUpdate === 'true';
+
+    if (!Number.isFinite(year) || year <= 0 || !section) {
+      return sendError(res, 'year and section are required for attendance upload.', 400);
+    }
+
+    if (!month) {
+      return sendError(res, 'month is required.', 400);
+    }
+
+    const result = await executeAttendanceImport(
+      req.file.buffer,
+      { year, section, academicYear, month, allowUpdate },
+      scope.departmentId,
+      String(req.user!.id)
+    );
+
+    return sendSuccess(res, result);
+  } catch (err: any) {
+    console.error('importAttendanceUploadEndpoint error:', err);
+    return sendError(res, err.message || 'Failed to import attendance.', 400);
+  }
+}
+
+/**
+ * GET /class-management/attendance/records
+ * Retrieve class attendance for a specific month or latest month.
+ */
+export async function getClassAttendanceRecordsEndpoint(req: AuthRequest, res: Response): Promise<any> {
+  try {
+    const scope = await loadScope(req, res);
+    if (!scope) return;
+
+    const year = Number(req.query.year);
+    const section = String(req.query.section || '').trim().toUpperCase();
+    const academicYear = String(req.query.academicYear || '').trim();
+    const month = String(req.query.month || '').trim();
+
+    if (!Number.isFinite(year) || year <= 0 || !section) {
+      return sendError(res, 'year and section are required.', 400);
+    }
+
+    const result = await fetchClassAttendanceRecords(
+      scope.departmentId,
+      year,
+      section,
+      academicYear,
+      month
+    );
+
+    return sendSuccess(res, result);
+  } catch (err: any) {
+    console.error('getClassAttendanceRecordsEndpoint error:', err);
+    return sendError(res, 'Failed to fetch attendance records.', 500);
+  }
+}
+
+/**
+ * GET /class-management/attendance/months
+ * Retrieve list of recorded months for a class.
+ */
+export async function getClassAttendanceMonthsEndpoint(req: AuthRequest, res: Response): Promise<any> {
+  try {
+    const scope = await loadScope(req, res);
+    if (!scope) return;
+
+    const year = Number(req.query.year);
+    const section = String(req.query.section || '').trim().toUpperCase();
+
+    if (!Number.isFinite(year) || year <= 0 || !section) {
+      return sendError(res, 'year and section are required.', 400);
+    }
+
+    const months = await fetchClassAttendanceMonths(scope.departmentId, year, section);
+    return sendSuccess(res, months);
+  } catch (err: any) {
+    console.error('getClassAttendanceMonthsEndpoint error:', err);
+    return sendError(res, 'Failed to fetch attendance months.', 500);
   }
 }

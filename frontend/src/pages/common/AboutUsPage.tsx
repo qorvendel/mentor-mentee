@@ -1,5 +1,6 @@
 import React from 'react';
 import { useNavigate } from 'react-router-dom';
+import { useFeatureFlags } from '../../context/FeatureFlagsContext';
 import {
   ChevronLeft,
   GraduationCap,
@@ -86,6 +87,10 @@ const CAPABILITIES: { icon: React.ReactNode; title: string; body: string }[] = [
 
 export const AboutUsPage: React.FC = () => {
   const navigate = useNavigate();
+  const { fiveDomainMentoringEnabled } = useFeatureFlags();
+  const capabilities = fiveDomainMentoringEnabled
+    ? CAPABILITIES
+    : CAPABILITIES.filter((cap) => cap.title !== '5-Domain Mentoring Records');
 
   return (
     <div style={{ padding: '2rem 1.5rem', maxWidth: '1080px', margin: '0 auto' }}>
@@ -167,11 +172,11 @@ export const AboutUsPage: React.FC = () => {
         <div
           style={{
             display: 'grid',
-            gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))',
+            gridTemplateColumns: 'repeat(auto-fit, minmax(min(240px, 100%), 1fr))',
             gap: '1rem',
           }}
         >
-          {CAPABILITIES.map((cap) => (
+          {capabilities.map((cap) => (
             <div key={cap.title} className="card" style={{ padding: '1.1rem' }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', marginBottom: '0.5rem' }}>
                 <span
@@ -204,7 +209,7 @@ export const AboutUsPage: React.FC = () => {
       <div
         style={{
           display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))',
+          gridTemplateColumns: 'repeat(auto-fit, minmax(min(280px, 100%), 1fr))',
           gap: '1.5rem',
           marginTop: '1.5rem',
         }}

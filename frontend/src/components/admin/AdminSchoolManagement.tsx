@@ -236,7 +236,7 @@ export const AdminSchoolManagement: React.FC = () => {
       )}
 
       {/* Stats Overview */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '1rem' }}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(200px, 100%), 1fr))', gap: '1rem' }}>
         <div className="card" style={{ padding: '1rem' }}>
           <div style={{ fontSize: '0.8rem', color: 'var(--color-slate-500)', fontWeight: 600, textTransform: 'uppercase' }}>Total Schools</div>
           <div style={{ fontSize: '1.75rem', fontWeight: 700, color: 'var(--color-slate-900)', marginTop: '0.25rem' }}>

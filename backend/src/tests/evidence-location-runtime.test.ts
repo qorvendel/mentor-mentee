@@ -219,8 +219,16 @@ async function main() {
   const { locateStoredUpload } = await import('../config/storage.js');
   locateStoredUploadFn = locateStoredUpload;
 
-  const { Faculty, Department, Batch, Student, User, MentorAssignment, MentoringEvidence, CounsellingRecord } =
+  const { Faculty, Department, Batch, Student, User, MentorAssignment, MentoringEvidence, CounsellingRecord, SystemSetting } =
     await import('../models/index.js');
+
+  // Formal 5-domain evidence APIs are admin-switch gated; enable them in this
+  // isolated store so this suite keeps testing its original location contract.
+  await SystemSetting.findOneAndUpdate(
+    { key: 'five_domain_mentoring_enabled' },
+    { value: 'ENABLED' },
+    { upsert: true }
+  );
 
   const hash = bcrypt.hashSync('Mentor@123', 10);
   const dept: any = await Department.create({ name: 'Computer Science', code: 'CSE' });

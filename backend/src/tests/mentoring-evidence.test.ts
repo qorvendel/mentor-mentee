@@ -189,8 +189,17 @@ async function main() {
   const { connectDB } = await import('../config/database.js');
   await connectDB();
 
-  const { Faculty, Department, Batch, Student, User, MentorAssignment, MentoringEvidence, CounsellingRecord, Meeting } =
+  const { Faculty, Department, Batch, Student, User, MentorAssignment, MentoringEvidence, CounsellingRecord, Meeting, SystemSetting } =
     await import('../models/index.js');
+
+  // This suite exercises the formal 5-domain record APIs, so the admin switch
+  // must be ON in this isolated store. It seeds the same SystemSetting row the
+  // Admin UI writes; nothing in this suite depends on localStorage.
+  await SystemSetting.findOneAndUpdate(
+    { key: 'five_domain_mentoring_enabled' },
+    { value: 'ENABLED' },
+    { upsert: true }
+  );
 
   const hash = bcrypt.hashSync('Mentor@123', 10);
   const dept: any = await Department.create({ name: 'Computer Science', code: 'CSE' });

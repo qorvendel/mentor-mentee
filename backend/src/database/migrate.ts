@@ -18,6 +18,7 @@ import {
   StudentEditRequest,
   AcademicEditRequest,
   Subject,
+  MonthlyAttendance,
 } from '../models/index.js';
 import { connectDB } from '../config/database.js';
 import { dataDir, describeDataDir } from '../services/localStorage.service.js';
@@ -61,6 +62,7 @@ const ALL_MODELS = [
   StudentEditRequest,
   AcademicEditRequest,
   Subject,
+  MonthlyAttendance,
 ];
 
 /** Collections that must never lose data, and so must never expire. */

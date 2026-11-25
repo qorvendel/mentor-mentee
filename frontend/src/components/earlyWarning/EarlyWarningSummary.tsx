@@ -105,7 +105,7 @@ export const EarlyWarningSummary: React.FC<EarlyWarningSummaryProps> = ({
               </span>
             ) : (
               <span className="ew-panel-stat">
-                <strong>{summary.totalStudents}</strong> student{summary.totalStudents === 1 ? '' : 's'} at risk
+                <strong>{summary.totalStudents}</strong> slow learner{summary.totalStudents === 1 ? '' : 's'}
               </span>
             )}
             <span className="ew-panel-stat ew-panel-stat-decline">
@@ -122,7 +122,7 @@ export const EarlyWarningSummary: React.FC<EarlyWarningSummaryProps> = ({
             <EmptyState
               compact
               icon={<ShieldAlert size={22} />}
-              title={isStudent ? 'You currently have no verified academic warnings.' : 'No students at risk'}
+              title={isStudent ? 'You currently have no verified academic warnings.' : 'No Slow Learners'}
               description={
                 isStudent
                   ? 'No verified IA1 → IA2 decline or active arrear was found on your record. Missing information is never treated as zero or as a cleared warning.'

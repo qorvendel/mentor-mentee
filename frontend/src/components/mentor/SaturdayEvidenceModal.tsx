@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Users, Loader2, Check, CalendarCheck2 } from 'lucide-react';
+import { Users, Loader2, Check, CalendarCheck2, Award } from 'lucide-react';
 import { api } from '../../api/client';
 import { useToast } from '../../context/ToastContext';
 import { useAuth } from '../../context/AuthContext';
@@ -13,17 +13,6 @@ import {
   type PreparedEvidencePhoto,
 } from '../../utils/evidence';
 
-/**
- * Records a Saturday COMMON meeting.
- *
- * The point of this screen is that the photos are taken ONCE physically and
- * shared. So there is no per-student photo pick here: one upload goes to every
- * selected participant, who each get their own reference to the same stored
- * file. That keeps N students at 1 copy on disk instead of N.
- *
- * Location is requested once when photos are attached and is stored with the
- * shared evidence — a denial/unavailability never blocks the save.
- */
 interface SaturdayEvidenceModalProps {
   isOpen: boolean;
   onClose: () => void;
@@ -50,18 +39,16 @@ export const SaturdayEvidenceModal: React.FC<SaturdayEvidenceModalProps> = ({
   const { user } = useAuth();
   const [mentees, setMentees] = useState<MenteeOption[]>([]);
   const [loadingMentees, setLoadingMentees] = useState(false);
-  const [selectedStudentIds, setSelectedStudentIds] = useState<string[]>([]);
+  const [attendanceStatusMap, setAttendanceStatusMap] = useState<Record<string, 'PRESENT' | 'ABSENT'>>({});
   const [form, setForm] = useState({
     meetingDate: new Date().toISOString().split('T')[0],
     categories: ['Academic Development'] as string[],
-    discussionWith: [] as DiscussionParticipant[],
+    discussionWith: ['student'] as DiscussionParticipant[],
     discussionObservation: '',
     actionPlan: '',
     mentorRemarks: '',
   });
   const [photos, setPhotos] = useState<PreparedEvidencePhoto[]>([]);
-  // Device-reported location for the ONE shared evidence submission. Reset on
-  // every open so an old fix is never attached to a new meeting.
   const [evidenceLocation, setEvidenceLocation] = useState<EvidenceLocationState>(NOT_REQUESTED_LOCATION);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [submitting, setSubmitting] = useState(false);
@@ -69,11 +56,11 @@ export const SaturdayEvidenceModal: React.FC<SaturdayEvidenceModalProps> = ({
   useEffect(() => {
     if (!isOpen) return;
     setMentees([]);
-    setSelectedStudentIds(presetStudentId ? [presetStudentId] : []);
+    setAttendanceStatusMap({});
     setForm({
       meetingDate: new Date().toISOString().split('T')[0],
       categories: ['Academic Development'],
-      discussionWith: [],
+      discussionWith: ['student'],
       discussionObservation: '',
       actionPlan: '',
       mentorRemarks: '',
@@ -82,8 +69,6 @@ export const SaturdayEvidenceModal: React.FC<SaturdayEvidenceModalProps> = ({
     setEvidenceLocation(NOT_REQUESTED_LOCATION);
     setErrors({});
 
-    // Only students the logged-in user is the ACTIVE mentor for are offered,
-    // because the server refuses the entire batch if any id is not theirs.
     setLoadingMentees(true);
     api.students
       .list({ mentorId: user?.facultyId || '' })
@@ -93,15 +78,21 @@ export const SaturdayEvidenceModal: React.FC<SaturdayEvidenceModalProps> = ({
           : Array.isArray(res?.data)
             ? res.data
             : [];
-        setMentees(
-          list.map((s) => ({
-            id: String(s._id || s.id),
-            name: s.fullName || s.full_name || s.name || 'Unnamed student',
-            registerNumber: s.registerNumber || s.register_number,
-            year: s.year,
-            section: s.section,
-          }))
-        );
+        const mapped = list.map((s) => ({
+          id: String(s._id || s.id),
+          name: s.fullName || s.full_name || s.name || 'Unnamed student',
+          registerNumber: s.registerNumber || s.register_number,
+          year: s.year,
+          section: s.section,
+        }));
+        setMentees(mapped);
+
+        // Initialize attendance: all present by default
+        const initStatus: Record<string, 'PRESENT' | 'ABSENT'> = {};
+        mapped.forEach((m) => {
+          initStatus[m.id] = 'PRESENT';
+        });
+        setAttendanceStatusMap(initStatus);
       })
       .catch(() => {
         setMentees([]);
@@ -110,19 +101,41 @@ export const SaturdayEvidenceModal: React.FC<SaturdayEvidenceModalProps> = ({
       .finally(() => setLoadingMentees(false));
   }, [isOpen, presetStudentId, user?.facultyId]);
 
-  const toggleStudent = (id: string) => {
-    setSelectedStudentIds((prev) => (prev.includes(id) ? prev.filter((v) => v !== id) : [...prev, id]));
+  const setStudentStatus = (studentId: string, status: 'PRESENT' | 'ABSENT') => {
+    setAttendanceStatusMap((prev) => ({
+      ...prev,
+      [studentId]: status,
+    }));
   };
+
+  const markAllPresent = () => {
+    const updated: Record<string, 'PRESENT' | 'ABSENT'> = {};
+    mentees.forEach((m) => {
+      updated[m.id] = 'PRESENT';
+    });
+    setAttendanceStatusMap(updated);
+  };
+
+  const markAllAbsent = () => {
+    const updated: Record<string, 'PRESENT' | 'ABSENT'> = {};
+    mentees.forEach((m) => {
+      updated[m.id] = 'ABSENT';
+    });
+    setAttendanceStatusMap(updated);
+  };
+
+  const presentCount = Object.values(attendanceStatusMap).filter((s) => s === 'PRESENT').length;
+  const absentCount = Object.values(attendanceStatusMap).filter((s) => s === 'ABSENT').length;
 
   const validate = () => {
     const next: Record<string, string> = {};
     if (!form.meetingDate) next.meetingDate = 'Meeting Date is required.';
-    if (selectedStudentIds.length === 0) next.studentIds = 'Select at least one participating student.';
+    if (mentees.length === 0) next.studentIds = 'No assigned mentees available.';
     if (form.categories.length === 0) next.categories = 'Select at least one Mentoring Category.';
     if (form.discussionWith.length === 0) next.discussionWith = 'Select who the discussion was held with.';
     if (!form.discussionObservation.trim()) next.discussionObservation = 'Discussion / Observation is required.';
     if (!form.actionPlan.trim()) next.actionPlan = 'Action Plan is required.';
-    if (photos.length === 0) next.photos = 'Attach at least one geo-tagged photo for the meeting.';
+    if (photos.length === 0) next.photos = 'Attach at least one photo for the Saturday meeting.';
     setErrors(next);
     return Object.keys(next).length === 0;
   };
@@ -133,29 +146,57 @@ export const SaturdayEvidenceModal: React.FC<SaturdayEvidenceModalProps> = ({
 
     setSubmitting(true);
     try {
-      const res: any = await api.counselling.saveSaturdayEvidence(
-        {
-          meetingDate: form.meetingDate,
-          categories: form.categories,
-          discussionWith: form.discussionWith,
-          discussionObservation: form.discussionObservation.trim(),
-          actionPlan: form.actionPlan.trim(),
-          correctiveAction: form.actionPlan.trim(),
-          mentorRemarks: form.mentorRemarks.trim(),
-          studentIds: selectedStudentIds,
-          evidenceLocation,
-        },
-        photos
-      );
+      const attendanceList = mentees.map((m) => ({
+        studentId: m.id,
+        attendanceStatus: attendanceStatusMap[m.id] || 'PRESENT',
+      }));
 
-      const data: any = res?.data ?? res;
-      // `physicalFilesStored` is how many copies hit disk. It stays small no
-      // matter how many students were selected — that is the whole point.
-      const physical = Number(data?.physicalFilesStored ?? 0);
+      const presentStudentIds = attendanceList
+        .filter((a) => a.attendanceStatus === 'PRESENT')
+        .map((a) => a.studentId);
+
+      const targetStudentsForEvidence = presentStudentIds.length > 0 ? presentStudentIds : mentees.map((m) => m.id);
+
+      // 1. Upload common photo evidence
+      let evidenceIds: string[] = [];
+      let evidenceGroupId: string | undefined = undefined;
+
+      if (photos.length > 0) {
+        const evidenceRes: any = await api.counselling.saveSaturdayEvidence(
+          {
+            meetingDate: form.meetingDate,
+            categories: form.categories,
+            discussionWith: form.discussionWith,
+            discussionObservation: form.discussionObservation.trim(),
+            actionPlan: form.actionPlan.trim(),
+            correctiveAction: form.actionPlan.trim(),
+            mentorRemarks: form.mentorRemarks.trim(),
+            studentIds: targetStudentsForEvidence,
+            evidenceLocation,
+          },
+          photos
+        );
+
+        const evidenceData: any = evidenceRes?.data ?? evidenceRes;
+        evidenceIds = Array.isArray(evidenceData?.evidenceIds) ? evidenceData.evidenceIds : [];
+        evidenceGroupId = evidenceData?.evidenceGroupId;
+      }
+
+      // 2. Log Saturday common meeting record & idempotent points
+      const meetingRes: any = await api.meetings.createSaturdayCommon({
+        meetingDate: form.meetingDate,
+        challengesDiscussed: form.discussionObservation.trim(),
+        correctiveAction: form.actionPlan.trim(),
+        mentorRemarks: form.mentorRemarks.trim(),
+        attendanceList,
+        evidenceIds,
+        evidenceGroupId,
+      });
+
+      const resData: any = meetingRes?.data ?? meetingRes;
 
       toast.success(
-        `Saturday meeting saved for ${selectedStudentIds.length} student(s). ` +
-          `${physical || 1} shared physical photo set(s) stored once and linked to every participant.`
+        `Saturday meeting logged successfully. ${presentCount} marked Present (+2 achievement pts each), ${absentCount} marked Absent.`
       );
 
       setPhotos([]);
@@ -169,11 +210,11 @@ export const SaturdayEvidenceModal: React.FC<SaturdayEvidenceModalProps> = ({
   };
 
   return (
-    <Modal isOpen={isOpen} onClose={submitting ? () => {} : onClose} title="Saturday Common Meeting Evidence">
+    <Modal isOpen={isOpen} onClose={submitting ? () => {} : onClose} title="Log Saturday Common Meeting & Attendance">
       <form onSubmit={handleSubmit}>
         <div style={{ fontSize: '0.78rem', color: 'var(--text-secondary)', marginBottom: '1rem', lineHeight: 1.5 }}>
-          Photos taken at a Saturday meeting are shared by everyone present. Upload once and each
-          selected participant gets a reference to the same file.
+          Log one common Saturday meeting session for your assigned mentees. Present students will be credited with
+          <strong> +2 achievement points</strong> and added to their Student Mentoring Log. Absent students remain in your Saturday pending list.
         </div>
 
         <div className="form-group" style={{ marginBottom: '1.15rem' }}>
@@ -194,106 +235,154 @@ export const SaturdayEvidenceModal: React.FC<SaturdayEvidenceModalProps> = ({
           )}
         </div>
 
-        {/* Participants */}
-        <div className="form-group" style={{ marginBottom: '1.15rem' }}>
-          <label className="form-label" style={{ fontWeight: 700, fontSize: '0.85rem' }}>
-            Participating Students <span style={{ color: 'var(--tone-danger-fg)' }}>*</span>
-          </label>
+        {/* Assigned Mentees Attendance Roster */}
+        <div className="form-group" style={{ marginBottom: '1.25rem' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.45rem', flexWrap: 'wrap', gap: '0.5rem' }}>
+            <label className="form-label" style={{ fontWeight: 700, fontSize: '0.85rem', margin: 0 }}>
+              Mentee Attendance List ({mentees.length} Assigned) <span style={{ color: 'var(--tone-danger-fg)' }}>*</span>
+            </label>
+            <div style={{ display: 'flex', gap: '0.35rem' }}>
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                style={{ fontSize: '0.72rem', padding: '0.2rem 0.55rem' }}
+                onClick={markAllPresent}
+              >
+                Mark All Present
+              </button>
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                style={{ fontSize: '0.72rem', padding: '0.2rem 0.55rem' }}
+                onClick={markAllAbsent}
+              >
+                Mark All Absent
+              </button>
+            </div>
+          </div>
+
           {loadingMentees ? (
             <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', fontSize: '0.82rem', color: 'var(--text-tertiary)' }}>
-              <Loader2 size={14} className="spin" /> Loading your mentees...
+              <Loader2 size={14} className="spin" /> Loading your assigned mentees...
             </div>
           ) : mentees.length === 0 ? (
             <div style={{ fontSize: '0.8rem', color: 'var(--tone-danger-fg)', fontWeight: 600 }}>
-              No mentees are assigned to you, so there is no one to record a meeting for.
+              No mentees are assigned to you.
             </div>
           ) : (
             <>
               <div
                 style={{
-                  maxHeight: '190px',
+                  maxHeight: '230px',
                   overflowY: 'auto',
                   border: '1px solid var(--border-color)',
                   borderRadius: '8px',
-                  padding: '0.35rem',
+                  padding: '0.4rem',
                   display: 'flex',
                   flexDirection: 'column',
-                  gap: '0.2rem',
+                  gap: '0.35rem',
+                  backgroundColor: 'var(--surface-subtle)',
                 }}
               >
                 {mentees.map((m) => {
-                  const checked = selectedStudentIds.includes(m.id);
+                  const status = attendanceStatusMap[m.id] || 'PRESENT';
                   return (
-                    <button
+                    <div
                       key={m.id}
-                      type="button"
-                      onClick={() => toggleStudent(m.id)}
-                      aria-pressed={checked}
                       style={{
                         display: 'flex',
                         alignItems: 'center',
-                        gap: '0.55rem',
-                        padding: '0.45rem 0.55rem',
+                        justifyContent: 'space-between',
+                        padding: '0.5rem 0.65rem',
                         borderRadius: '6px',
-                        textAlign: 'left',
-                        cursor: 'pointer',
-                        border: '1px solid',
-                        borderColor: checked ? '#1D4ED8' : 'transparent',
-                        backgroundColor: checked ? '#EFF6FF' : 'transparent',
+                        border: '1px solid var(--border-color)',
+                        backgroundColor: status === 'PRESENT' ? '#F0FDF4' : '#FEF2F2',
+                        transition: 'background-color 0.15s',
                       }}
                     >
-                      <span
-                        style={{
-                          width: '16px',
-                          height: '16px',
-                          borderRadius: '4px',
-                          border: `1.5px solid ${checked ? '#1D4ED8' : '#94A3B8'}`,
-                          backgroundColor: checked ? '#1D4ED8' : 'transparent',
-                          color: '#ffffff',
-                          display: 'flex',
-                          alignItems: 'center',
-                          justifyContent: 'center',
-                          flexShrink: 0,
-                        }}
-                      >
-                        {checked && <Check size={11} />}
-                      </span>
-                      <span style={{ flex: 1, minWidth: 0 }}>
-                        <span style={{ display: 'block', fontSize: '0.83rem', fontWeight: 700, color: 'var(--text-primary)' }}>
+                      <div style={{ flex: 1, minWidth: 0, paddingRight: '0.5rem' }}>
+                        <div style={{ fontSize: '0.84rem', fontWeight: 700, color: 'var(--text-primary)' }}>
                           {m.name}
-                        </span>
-                        <span style={{ display: 'block', fontSize: '0.68rem', color: 'var(--text-tertiary)' }}>
-                          {[m.registerNumber, m.year, m.section].filter(Boolean).join(' · ')}
-                        </span>
-                      </span>
-                    </button>
+                        </div>
+                        <div style={{ fontSize: '0.7rem', color: 'var(--text-tertiary)', marginTop: 1 }}>
+                          {[m.registerNumber, m.year ? `Year ${m.year}` : '', m.section ? `Sec ${m.section}` : ''].filter(Boolean).join(' • ')}
+                        </div>
+                      </div>
+
+                      {/* Mutually exclusive attendance options */}
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.85rem', flexShrink: 0 }}>
+                        <label
+                          style={{
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: '0.3rem',
+                            fontSize: '0.78rem',
+                            fontWeight: 700,
+                            color: status === 'PRESENT' ? '#166534' : 'var(--text-tertiary)',
+                            cursor: 'pointer',
+                          }}
+                        >
+                          <input
+                            type="radio"
+                            name={`att_${m.id}`}
+                            value="PRESENT"
+                            checked={status === 'PRESENT'}
+                            onChange={() => setStudentStatus(m.id, 'PRESENT')}
+                          />
+                          Present <span style={{ fontSize: '0.68rem', color: '#15803D' }}>(+2 pts)</span>
+                        </label>
+
+                        <label
+                          style={{
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: '0.3rem',
+                            fontSize: '0.78rem',
+                            fontWeight: 700,
+                            color: status === 'ABSENT' ? '#991B1B' : 'var(--text-tertiary)',
+                            cursor: 'pointer',
+                          }}
+                        >
+                          <input
+                            type="radio"
+                            name={`att_${m.id}`}
+                            value="ABSENT"
+                            checked={status === 'ABSENT'}
+                            onChange={() => setStudentStatus(m.id, 'ABSENT')}
+                          />
+                          Absent <span style={{ fontSize: '0.68rem', color: '#B91C1C' }}>(0 pts)</span>
+                        </label>
+                      </div>
+                    </div>
                   );
                 })}
               </div>
-              {selectedStudentIds.length > 0 && (
-                <div style={{ fontSize: '0.74rem', color: 'var(--tone-info-fg)', fontWeight: 700, marginTop: '0.4rem' }}>
-                  <Users size={11} style={{ verticalAlign: -1 }} /> {selectedStudentIds.length} participant(s) selected — they will share these photos.
-                </div>
-              )}
-              {errors.studentIds && (
-                <div style={{ fontSize: '0.78rem', color: 'var(--tone-danger-fg)', marginTop: '0.3rem', fontWeight: 600 }}>
-                  {errors.studentIds}
-                </div>
-              )}
+
+              {/* Attendance Summary Badges */}
+              <div style={{ display: 'flex', gap: '0.6rem', alignItems: 'center', marginTop: '0.45rem', flexWrap: 'wrap' }}>
+                <span className="badge badge-success" style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+                  <Award size={12} /> {presentCount} Present (+{presentCount * 2} pts total awarded)
+                </span>
+                <span className="badge badge-danger">
+                  {absentCount} Absent (Remains in Saturday Pending List)
+                </span>
+              </div>
             </>
           )}
         </div>
 
+        {/* Mentoring Category */}
         <CounsellingCategorySelect
           selectedCategories={form.categories}
-          onChange={(cats) => {
-            setForm((p) => ({ ...p, categories: cats }));
-            if (errors.categories && cats.length > 0) setErrors((p) => ({ ...p, categories: '' }));
+          onChange={(next) => {
+            setForm((p) => ({ ...p, categories: next }));
+            if (errors.categories && next.length > 0) setErrors((p) => ({ ...p, categories: '' }));
           }}
           required
           error={errors.categories}
         />
 
+        {/* Discussion With */}
         <DiscussionWithSelect
           selected={form.discussionWith}
           onChange={(next) => {
@@ -306,14 +395,14 @@ export const SaturdayEvidenceModal: React.FC<SaturdayEvidenceModalProps> = ({
 
         <div className="form-group" style={{ marginBottom: '1.15rem' }}>
           <label className="form-label" style={{ fontWeight: 700, fontSize: '0.85rem' }}>
-            Discussion / Observation <span style={{ color: 'var(--tone-danger-fg)' }}>*</span>
+            Meeting Discussion / Observations <span style={{ color: 'var(--tone-danger-fg)' }}>*</span>
           </label>
           <textarea
             className="form-control"
             rows={3}
             value={form.discussionObservation}
             onChange={(e) => setForm((p) => ({ ...p, discussionObservation: e.target.value }))}
-            placeholder="What was discussed at the Saturday meeting, and who took part..."
+            placeholder="Academic, skill, or general progress discussed during the Saturday session..."
           />
           {errors.discussionObservation && (
             <div style={{ fontSize: '0.78rem', color: 'var(--tone-danger-fg)', marginTop: '0.3rem', fontWeight: 600 }}>
@@ -324,14 +413,14 @@ export const SaturdayEvidenceModal: React.FC<SaturdayEvidenceModalProps> = ({
 
         <div className="form-group" style={{ marginBottom: '1.15rem' }}>
           <label className="form-label" style={{ fontWeight: 700, fontSize: '0.85rem' }}>
-            Action Plan <span style={{ color: 'var(--tone-danger-fg)' }}>*</span>
+            Action Plan / Corrective Action <span style={{ color: 'var(--tone-danger-fg)' }}>*</span>
           </label>
           <textarea
             className="form-control"
             rows={3}
             value={form.actionPlan}
             onChange={(e) => setForm((p) => ({ ...p, actionPlan: e.target.value }))}
-            placeholder="Concrete steps every participant agreed to..."
+            placeholder="Follow-up tasks, study routines, or improvement actions agreed upon..."
           />
           {errors.actionPlan && (
             <div style={{ fontSize: '0.78rem', color: 'var(--tone-danger-fg)', marginTop: '0.3rem', fontWeight: 600 }}>
@@ -349,10 +438,11 @@ export const SaturdayEvidenceModal: React.FC<SaturdayEvidenceModalProps> = ({
             rows={2}
             value={form.mentorRemarks}
             onChange={(e) => setForm((p) => ({ ...p, mentorRemarks: e.target.value }))}
-            placeholder="Optional closing remarks..."
+            placeholder="Optional mentor remarks or recommendations..."
           />
         </div>
 
+        {/* Evidence Photo Upload */}
         <EvidenceUploader
           photos={photos}
           onPhotosChange={setPhotos}
@@ -362,7 +452,7 @@ export const SaturdayEvidenceModal: React.FC<SaturdayEvidenceModalProps> = ({
           onRemovedExistingIdsChange={() => {}}
           onRemoveExisting={() => {}}
           disabled={submitting}
-          hint="These photos are shared by every participant selected above."
+          hint="Photo captured once, compressed to <= 200 KB, with upload timestamp stamped."
         />
         {errors.photos && (
           <div
@@ -381,7 +471,7 @@ export const SaturdayEvidenceModal: React.FC<SaturdayEvidenceModalProps> = ({
           </div>
         )}
 
-        <div style={{ display: 'flex', gap: '0.6rem', justifyContent: 'flex-end', marginTop: '1rem' }}>
+        <div style={{ display: 'flex', gap: '0.6rem', justifyContent: 'flex-end', marginTop: '1.25rem' }}>
           <button
             type="button"
             onClick={onClose}
@@ -390,14 +480,14 @@ export const SaturdayEvidenceModal: React.FC<SaturdayEvidenceModalProps> = ({
           >
             Cancel
           </button>
-          <button type="submit" disabled={submitting} className="btn btn-primary">
+          <button type="submit" disabled={submitting} className="btn btn-gold">
             {submitting ? (
               <>
-                <Loader2 size={14} className="spin" /> Saving shared evidence...
+                <Loader2 size={14} className="spin" /> Saving Saturday meeting...
               </>
             ) : (
               <>
-                <CalendarCheck2 size={14} /> Save Saturday Meeting
+                <CalendarCheck2 size={14} /> Submit Saturday Meeting Roster
               </>
             )}
           </button>

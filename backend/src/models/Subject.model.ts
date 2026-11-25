@@ -82,6 +82,8 @@ export interface ISubject extends LocalDocument {
   semesters: number[];
   academicYears: string[];
   regulations: string[];
+  /** Optional assigned study years (1..4) derived from or explicit with semesters. */
+  years?: number[];
 
   /**
    * Backward-compatible scalar mirrors: the first element of each array. These
@@ -145,6 +147,10 @@ const SubjectSchema = new Schema<ISubject>(
     },
     regulations: {
       type: [String],
+      default: () => [],
+    },
+    years: {
+      type: [Number],
       default: () => [],
     },
 
@@ -286,18 +292,38 @@ export function subjectRegulations(subject: any): string[] {
   return single ? [single.toUpperCase()] : [];
 }
 
+/** Effective study years (1..4), ascending and de-duplicated. */
+export function subjectYears(subject: any): number[] {
+  if (Array.isArray(subject?.years) && subject.years.length > 0) {
+    const valid: number[] = subject.years
+      .map(Number)
+      .filter((y: number) => Number.isInteger(y) && y >= 1 && y <= 4);
+    if (valid.length > 0) {
+      return Array.from<number>(new Set<number>(valid)).sort((a: number, b: number) => a - b);
+    }
+  }
+  const semesters = subjectSemesters(subject);
+  const derived = new Set<number>();
+  for (const s of semesters) {
+    derived.add(Math.ceil(s / 2));
+  }
+  return Array.from<number>(derived).sort((a: number, b: number) => a - b);
+}
+
 /** The effective multi-select scope of a stored subject in one object. */
 export function normaliseSubjectScopes(subject: any): {
   departments: string[];
   semesters: number[];
   academicYears: string[];
   regulations: string[];
+  years: number[];
 } {
   return {
     departments: subjectDepartments(subject),
     semesters: subjectSemesters(subject),
     academicYears: subjectAcademicYears(subject),
     regulations: subjectRegulations(subject),
+    years: subjectYears(subject),
   };
 }
 

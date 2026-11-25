@@ -678,7 +678,10 @@ export async function reassignFacultyDepartment(req: AuthRequest, res: Response)
 export async function getSystemSettings(req: AuthRequest, res: Response) {
   try {
     const settings = await SystemSetting.find();
-    const settingsMap: Record<string, string> = {};
+    const settingsMap: Record<string, string> = {
+      my_growth_plan_enabled: 'DISABLED',
+      five_domain_mentoring_enabled: 'DISABLED',
+    };
     const list = settings.map((s) => {
       settingsMap[s.key] = s.value;
       return {
@@ -697,7 +700,7 @@ export async function getSystemSettings(req: AuthRequest, res: Response) {
 }
 
 export async function updateSystemSettings(req: AuthRequest, res: Response) {
-  const { meetingDay, meetingTime, meetingLocation } = req.body;
+  const { meetingDay, meetingTime, meetingLocation, fiveDomainMentoringEnabled } = req.body;
 
   try {
     const userId = req.user?.id ? (isValidId(req.user.id) ? toLocalId(req.user.id) : undefined) : undefined;
@@ -716,6 +719,27 @@ export async function updateSystemSettings(req: AuthRequest, res: Response) {
         { upsert: true }
       );
     }
+    const growthPlanSetting = req.body.growthPlanEnabled ?? req.body.myGrowthPlanEnabled;
+    if (growthPlanSetting !== undefined) {
+      const val = (growthPlanSetting === true || String(growthPlanSetting).toUpperCase() === 'ENABLED') ? 'ENABLED' : 'DISABLED';
+      await SystemSetting.findOneAndUpdate(
+        { key: 'my_growth_plan_enabled' },
+        { value: val, updatedBy: userId },
+        { upsert: true }
+      );
+    }
+    if (fiveDomainMentoringEnabled !== undefined) {
+      const val =
+        fiveDomainMentoringEnabled === true ||
+        String(fiveDomainMentoringEnabled).toUpperCase() === 'ENABLED'
+          ? 'ENABLED'
+          : 'DISABLED';
+      await SystemSetting.findOneAndUpdate(
+        { key: 'five_domain_mentoring_enabled' },
+        { value: val, updatedBy: userId },
+        { upsert: true }
+      );
+    }
     if (meetingLocation) {
       await SystemSetting.findOneAndUpdate(
         { key: 'saturday_meeting_location' },
@@ -728,11 +752,11 @@ export async function updateSystemSettings(req: AuthRequest, res: Response) {
       userId: req.user!.id,
       action: 'UPDATE_SYSTEM_SETTINGS',
       entity: 'SETTINGS',
-      details: { meetingDay, meetingTime, meetingLocation },
+      details: { meetingDay, meetingTime, meetingLocation, fiveDomainMentoringEnabled },
       req,
     });
 
-    return sendSuccess(res, null, 'Institutional Saturday meeting configuration updated successfully.');
+    return sendSuccess(res, null, 'Institutional settings updated successfully.');
   } catch (err: any) {
     console.error('updateSystemSettings error:', err);
     return sendError(res, 'Failed to update system settings.', 500);

@@ -17,9 +17,11 @@ import {
   type ValidationErrors,
 } from './MarksEntryTable';
 import { BulkMarksUploadModal, type BulkUploadContext } from './BulkMarksUploadModal';
-import { Download, Upload, FileText, Loader2, ChevronRight, Eye, Save } from 'lucide-react';
+import { ClassMonthlyAttendancePanel } from './ClassMonthlyAttendancePanel';
+import { ExportDropdown } from '../../components/common/ExportDropdown';
+import { Download, Upload, FileText, Loader2, ChevronRight, Eye, Save, CalendarCheck } from 'lucide-react';
 
-type DetailMode = 'view' | 'marks';
+type DetailMode = 'view' | 'marks' | 'attendance';
 
 export const HodClassManagement: React.FC = () => {
   const toast = useToast();
@@ -411,22 +413,20 @@ export const HodClassManagement: React.FC = () => {
     setUploadModalOpen(true);
   };
 
-  const handleExportMarks = async () => {
+  const handleExportMarksUniversal = async (format: 'xlsx' | 'csv' | 'pdf') => {
     if (!selectedClass) return;
-    setExporting(true);
     try {
-      await api.hod.marks.exportReport({
+      await api.hod.marks.exportReportUniversal({
         academicYear: selectedClass.academicYear,
         year: selectedClass.year,
         section: selectedClass.section,
         subjectCode: selectedSubject || undefined,
         semesterNumber: selectedSemester === '' ? undefined : Number(selectedSemester),
+        format,
       });
-      toast.success('Export downloaded.');
+      toast.success(`Marks export (${format.toUpperCase()}) downloaded.`);
     } catch (err: any) {
       toast.error('Export failed: ' + (err.message || 'Unknown error'));
-    } finally {
-      setExporting(false);
     }
   };
 
@@ -476,10 +476,7 @@ export const HodClassManagement: React.FC = () => {
               <button className="btn btn-secondary" onClick={handleCloseClassDetails}>
                 <ChevronRight size={16} /> Back
               </button>
-              <button className="btn btn-secondary" onClick={handleExportMarks} disabled={exporting}>
-                <FileText size={16} />{' '}
-                {exporting ? <Loader2 size={16} className="spin" /> : 'Export Marks'}
-              </button>
+              <ExportDropdown onExport={handleExportMarksUniversal} label="Export Marks" />
             </div>
           }
         />
@@ -500,10 +497,18 @@ export const HodClassManagement: React.FC = () => {
           >
             <FileText size={16} /> Marks Entry
           </button>
+          <button
+            className={`btn ${detailMode === 'attendance' ? 'btn-primary' : 'btn-secondary'}`}
+            onClick={() => setDetailMode('attendance')}
+          >
+            <CalendarCheck size={16} /> Monthly Attendance
+          </button>
         </div>
 
         {detailMode === 'view' ? (
           <ClassRosterPanel students={classRoster} loading={loadingRoster} />
+        ) : detailMode === 'attendance' ? (
+          <ClassMonthlyAttendancePanel selectedClass={selectedClass} />
         ) : (
           <div>
             {/* Subject / semester + actions */}
@@ -589,9 +594,7 @@ export const HodClassManagement: React.FC = () => {
                   <button className="btn btn-primary" onClick={handleSave} disabled={saving || !marksData || !hasPendingEdits}>
                     <Save size={16} /> {saving ? <Loader2 size={16} className="spin" /> : 'Save All Changes'}
                   </button>
-                  <button className="btn btn-secondary" onClick={handleExportMarks} disabled={exporting}>
-                    <FileText size={16} /> {exporting ? <Loader2 size={16} className="spin" /> : 'Export Marks'}
-                  </button>
+                  <ExportDropdown onExport={handleExportMarksUniversal} label="Export Marks" />
                 </div>
               </div>
 

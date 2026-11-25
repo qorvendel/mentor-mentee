@@ -109,6 +109,7 @@ export async function checkStudentAccess(
 
   switch (user.role) {
     case ROLES.ADMIN:
+    case ROLES.PRINCIPAL:
       return ALLOW;
 
     case ROLES.STUDENT:
@@ -143,7 +144,7 @@ export async function buildScopedStudentFilter(
 
   if (!user) return { ...filter, _id: null };
 
-  if (user.role === ROLES.ADMIN) return filter;
+  if (user.role === ROLES.ADMIN || user.role === ROLES.PRINCIPAL) return filter;
 
   if (user.role === ROLES.HOD) {
     if (user.departmentId) {

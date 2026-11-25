@@ -7,6 +7,7 @@ export const ACHIEVEMENT_CATEGORIES = [
   'Workshop',
   'Competition / Event',
   'Project / Technical Achievement',
+  'Saturday Meeting Attendance',
   'Other',
 ] as const;
 
@@ -44,6 +45,7 @@ export interface IAchievement extends LocalDocument {
 
   // Linked document if any
   documentId?: LocalId;
+  meetingId?: LocalId;
   document?: any;
 
   createdBy?: LocalId;
@@ -162,6 +164,11 @@ const AchievementSchema = new Schema<IAchievement>(
     documentId: {
       type: 'ObjectId',
       ref: 'StudentDocument',
+    },
+    meetingId: {
+      type: 'ObjectId',
+      ref: 'SaturdayMeeting',
+      index: true,
     },
     createdBy: {
       type: 'ObjectId',

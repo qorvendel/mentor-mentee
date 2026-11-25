@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { api, ApiError, STUDENT_PAGE_SIZES } from '../../api/client';
 import { useToast } from '../../context/ToastContext';
 import { useAuth } from '../../context/AuthContext';
+import { useFeatureFlags } from '../../context/FeatureFlagsContext';
 import { Modal } from '../../components/common/Modal';
 import { EmptyState } from '../../components/common/EmptyState';
 import { Skeleton } from '../../components/common/Skeleton';
@@ -21,9 +22,12 @@ import { GrowthPlanCenter } from '../../components/growthPlan/GrowthPlanCenter';
 import { PlacementReadinessView } from '../../components/placement/PlacementReadinessView';
 import { CertificateCenter } from '../../components/certificates/CertificateCenter';
 import { NotificationCentre } from '../../components/notifications/NotificationCentre';
+import './SystemNotifications.css';
 import { ExportCentre } from '../../components/reports/ExportCentre';
+import { ExportDropdown } from '../../components/common/ExportDropdown';
 import { MentorCopilot } from '../../components/ai/MentorCopilot';
 import { BulkAssignMentees } from '../../components/mentorship/BulkAssignMentees';
+import { SnhDashboard } from '../../components/snh/SnhDashboard';
 import { useRowSelection } from '../../hooks/useRowSelection';
 import { BulkActionBar, type BulkBusyAction } from '../../components/bulk/BulkActionBar';
 import { BulkDeleteModal } from '../../components/bulk/BulkDeleteModal';
@@ -89,6 +93,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
   const toast = useToast();
   const navigate = useNavigate();
   const { user } = useAuth();
+  const { fiveDomainMentoringEnabled, refreshFeatureFlags } = useFeatureFlags();
   // Server-side authorisation is the real gate (the endpoint returns 403 for any
   // non-admin). This flag only keeps the control out of the UI for other roles.
   const isAdmin = user?.role === 'ADMIN';
@@ -267,6 +272,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
   const [showBulkAssign, setShowBulkAssign] = useState(false);
   // Overview statistics-card drill-down: which card's records are open (null = closed).
   const [statCard, setStatCard] = useState<StatCardKey | null>(null);
+
+  // A drill-down already open when Admin disables the feature must close too.
+  useEffect(() => {
+    if (!fiveDomainMentoringEnabled && statCard === 'mentoringSessions') setStatCard(null);
+  }, [fiveDomainMentoringEnabled, statCard]);
 
   // Form states
   const [newStudentForm, setNewStudentForm] = useState({
@@ -671,6 +681,38 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
       toast.success('Institutional Saturday meeting schedule updated.');
     } catch (err: any) {
       toast.error('Failed to update settings: ' + err.message);
+    }
+  };
+
+  // Handle Toggle Growth Plan
+  const handleToggleGrowthPlan = async () => {
+    const currentVal = settings.my_growth_plan_enabled || 'DISABLED';
+    const nextVal = currentVal === 'ENABLED' ? 'DISABLED' : 'ENABLED';
+    try {
+      await api.admin.updateSettings({ ...settingsForm, growthPlanSetting: nextVal });
+      setSettings((prev) => ({ ...prev, my_growth_plan_enabled: nextVal }));
+      toast.success(`My Growth Plan has been ${nextVal.toLowerCase()}.`);
+      loadData();
+    } catch (err: any) {
+      toast.error('Failed to update Growth Plan status: ' + err.message);
+    }
+  };
+
+  // Handle Toggle 5-Domain Mentoring (admin-only setting, JSON-backed)
+  const handleToggleFiveDomainMentoring = async () => {
+    const currentVal = settings.five_domain_mentoring_enabled || 'DISABLED';
+    const nextVal = currentVal === 'ENABLED' ? 'DISABLED' : 'ENABLED';
+    try {
+      await api.admin.updateSettings({
+        ...settingsForm,
+        fiveDomainMentoringEnabled: nextVal,
+      });
+      setSettings((prev) => ({ ...prev, five_domain_mentoring_enabled: nextVal }));
+      await refreshFeatureFlags();
+      toast.success(`5-Domain Mentoring has been ${nextVal.toLowerCase()}.`);
+      loadData();
+    } catch (err: any) {
+      toast.error('Failed to update 5-Domain Mentoring status: ' + err.message);
     }
   };
 
@@ -1114,7 +1156,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
           />
           {/* Stat Cards — 7 real aggregations. Each card is a drill-down into the
               records behind its number (see StatDetailsModal). */}
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '1.25rem', marginBottom: '1.5rem' }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(200px, 100%), 1fr))', gap: '1.25rem', marginBottom: '1.5rem' }}>
             {(
               [
                 { key: 'totalStudents', label: 'Total Students', value: stats?.totalStudents ?? 0, icon: <GraduationCap size={24} />, iconBg: 'var(--color-navy-50)', iconColor: 'var(--color-navy-800)' },
@@ -1132,7 +1174,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
                 iconBg: string;
                 iconColor: string;
               }[]
-            ).map((card) => (
+            ).filter((card) => fiveDomainMentoringEnabled || card.key !== 'mentoringSessions').map((card) => (
               <div
                 key={card.key}
                 className="stat-card stat-card--clickable"
@@ -1214,13 +1256,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
                 >
                   <UserCog size={16} /> Reassign Mentor
                 </button>
-                <button
-                  className="btn btn-secondary"
-                  onClick={() => api.reports.downloadCsv()}
-                  style={{ justifyContent: 'flex-start' }}
-                >
-                  <Download size={16} /> Export Student CSV
-                </button>
+                <ExportDropdown
+                  onExport={async (fmt) => {
+                    await api.reports.exportStudents({ format: fmt });
+                  }}
+                  label="Export Student Roster"
+                />
               </div>
             </div>
           </div>
@@ -1282,9 +1323,17 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
             eyebrow="Administration"
             title={`Institutional Student Directory (${directoryTotal.toLocaleString()} Students)`}
             actions={
-              <button className="btn btn-primary btn-sm" onClick={() => setShowAddStudentModal(true)}>
-                <Plus size={16} /> Add Student with Permanent ID
-              </button>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                <ExportDropdown
+                  onExport={async (fmt) => {
+                    await api.reports.exportStudents({ format: fmt, departmentId: directoryDept || undefined });
+                  }}
+                  label="Export Students"
+                />
+                <button className="btn btn-primary btn-sm" onClick={() => setShowAddStudentModal(true)}>
+                  <Plus size={16} /> Add Student with Permanent ID
+                </button>
+              </div>
             }
           />
 
@@ -1727,9 +1776,17 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
             eyebrow="Administration"
             title={`Faculty & Mentor Master (${faculty.length} Faculty Members)`}
             actions={
-              <button className="btn btn-primary btn-sm" onClick={() => setShowAddFacultyModal(true)}>
-                <Plus size={16} /> Add Faculty Member
-              </button>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                <ExportDropdown
+                  onExport={async (fmt) => {
+                    await api.reports.exportFaculty({ format: fmt });
+                  }}
+                  label="Export Faculty"
+                />
+                <button className="btn btn-primary btn-sm" onClick={() => setShowAddFacultyModal(true)}>
+                  <Plus size={16} /> Add Faculty Member
+                </button>
+              </div>
             }
           />
 
@@ -2225,55 +2282,175 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
 
       {/* Saturday Settings Tab */}
       {currentTab === 'saturday-settings' && (
-        <div style={{ maxWidth: '650px' }}>
-          <PageHeader
-            eyebrow="Administration"
-            title="Institutional Saturday Meeting Configuration"
-            subtitle={<>Saturday is institutionally fixed. Mentors and students automatically follow this configured schedule.</>}
-          />
+        <div style={{ maxWidth: '680px', display: 'flex', flexDirection: 'column', gap: '2rem' }}>
+          <div>
+            <PageHeader
+              eyebrow="Administration"
+              title="Institutional Saturday Meeting Configuration"
+              subtitle={<>Saturday is institutionally fixed. Mentors and students automatically follow this configured schedule.</>}
+            />
 
-          <div className="card">
-            <form onSubmit={handleUpdateSettings}>
-              <div className="form-group">
-                <label className="form-label">Fixed Meeting Day</label>
-                <input
-                  type="text"
-                  className="form-control"
-                  value={settingsForm.meetingDay}
-                  disabled
-                  style={{ backgroundColor: 'var(--color-slate-100)' }}
-                />
-                <span style={{ fontSize: '0.72rem', color: 'var(--color-slate-500)' }}>Institutional policy dictates Saturday is fixed.</span>
+            <div className="card">
+              <form onSubmit={handleUpdateSettings}>
+                <div className="form-group">
+                  <label className="form-label">Fixed Meeting Day</label>
+                  <input
+                    type="text"
+                    className="form-control"
+                    value={settingsForm.meetingDay}
+                    disabled
+                    style={{ backgroundColor: 'var(--color-slate-100)' }}
+                  />
+                  <span style={{ fontSize: '0.72rem', color: 'var(--color-slate-500)' }}>Institutional policy dictates Saturday is fixed.</span>
+                </div>
+
+                <div className="form-group">
+                  <label className="form-label">Configured Meeting Time</label>
+                  <input
+                    type="text"
+                    className="form-control"
+                    value={settingsForm.meetingTime}
+                    onChange={(e) => setSettingsForm({ ...settingsForm, meetingTime: e.target.value })}
+                    placeholder="e.g. 10:30 AM"
+                    required
+                  />
+                </div>
+
+                <div className="form-group">
+                  <label className="form-label">Default Meeting Venue / Location</label>
+                  <input
+                    type="text"
+                    className="form-control"
+                    value={settingsForm.meetingLocation}
+                    onChange={(e) => setSettingsForm({ ...settingsForm, meetingLocation: e.target.value })}
+                    placeholder="e.g. Faculty Cabin / Mentoring Room"
+                    required
+                  />
+                </div>
+
+                <button type="submit" className="btn btn-primary" style={{ padding: '0.65rem 1.5rem' }}>
+                  Save Saturday Configuration
+                </button>
+              </form>
+            </div>
+          </div>
+
+          <div>
+            <PageHeader
+              eyebrow="Institutional Feature Access Control"
+              title="My Growth Plan – Institutional Access Control"
+              subtitle={<>Enable or disable the My Growth Plan feature across student and mentor dashboards. Default status is DISABLED.</>}
+            />
+
+            <div className="card" style={{ padding: '1.5rem' }}>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '1rem', flexWrap: 'wrap', gap: '0.75rem' }}>
+                <div>
+                  <h4 style={{ margin: '0 0 0.25rem', fontSize: '1rem', fontWeight: 600 }}>My Growth Plan Status</h4>
+                  <p style={{ margin: 0, fontSize: '0.82rem', color: 'var(--color-slate-500)' }}>
+                    Controls student goal setting, semester tracking, and mentor growth-plan reviews.
+                  </p>
+                </div>
+                <div>
+                  <span
+                    className={`badge ${settings.my_growth_plan_enabled === 'ENABLED' ? 'badge-success' : 'badge-danger'}`}
+                    style={{ fontSize: '0.85rem', padding: '0.35rem 0.85rem', textTransform: 'uppercase', letterSpacing: '0.05em' }}
+                  >
+                    {settings.my_growth_plan_enabled === 'ENABLED' ? 'ENABLED' : 'DISABLED'}
+                  </span>
+                </div>
               </div>
 
-              <div className="form-group">
-                <label className="form-label">Configured Meeting Time</label>
-                <input
-                  type="text"
-                  className="form-control"
-                  value={settingsForm.meetingTime}
-                  onChange={(e) => setSettingsForm({ ...settingsForm, meetingTime: e.target.value })}
-                  placeholder="e.g. 10:30 AM"
-                  required
-                />
+              <div
+                style={{
+                  padding: '0.85rem 1rem',
+                  borderRadius: '6px',
+                  marginBottom: '1.25rem',
+                  backgroundColor: settings.my_growth_plan_enabled === 'ENABLED' ? '#ecfdf5' : '#fef2f2',
+                  border: `1px solid ${settings.my_growth_plan_enabled === 'ENABLED' ? '#a7f3d0' : '#fecaca'}`,
+                  color: settings.my_growth_plan_enabled === 'ENABLED' ? '#065f46' : '#991b1b',
+                  fontSize: '0.85rem',
+                  lineHeight: 1.5,
+                }}
+              >
+                {settings.my_growth_plan_enabled === 'ENABLED' ? (
+                  <>
+                    <strong>Feature is currently Active.</strong> Students can view and update their career growth plans, semester milestones, and skill roadmaps. Mentors can track assigned mentees' progress.
+                  </>
+                ) : (
+                  <>
+                    <strong>Feature is currently Disabled.</strong> My Growth Plan is hidden from Student and Mentor dashboard navigations, and direct API endpoints are locked (403 Forbidden). Existing data is fully preserved.
+                  </>
+                )}
               </div>
 
-              <div className="form-group">
-                <label className="form-label">Default Meeting Venue / Location</label>
-                <input
-                  type="text"
-                  className="form-control"
-                  value={settingsForm.meetingLocation}
-                  onChange={(e) => setSettingsForm({ ...settingsForm, meetingLocation: e.target.value })}
-                  placeholder="e.g. Faculty Cabin / Mentoring Room"
-                  required
-                />
-              </div>
-
-              <button type="submit" className="btn btn-primary" style={{ padding: '0.65rem 1.5rem' }}>
-                Save Saturday Configuration
+              <button
+                type="button"
+                className={`btn ${settings.my_growth_plan_enabled === 'ENABLED' ? 'btn-danger' : 'btn-primary'}`}
+                onClick={handleToggleGrowthPlan}
+                style={{ padding: '0.65rem 1.5rem', fontWeight: 600 }}
+              >
+                {settings.my_growth_plan_enabled === 'ENABLED' ? 'Disable My Growth Plan' : 'Enable My Growth Plan'}
               </button>
-            </form>
+            </div>
+          </div>
+
+          <div>
+            <PageHeader
+              eyebrow="Institutional Feature Access Control"
+              title="5-Domain Mentoring – Institutional Access Control"
+              subtitle={<>Enable or disable the complete 5-Domain Mentoring feature across all role dashboards. Default status is DISABLED.</>}
+            />
+
+            <div className="card" style={{ padding: '1.5rem' }}>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '1rem', flexWrap: 'wrap', gap: '0.75rem' }}>
+                <div>
+                  <h4 style={{ margin: '0 0 0.25rem', fontSize: '1rem', fontWeight: 600 }}>5-Domain Mentoring Status</h4>
+                  <p style={{ margin: 0, fontSize: '0.82rem', color: 'var(--color-slate-500)' }}>
+                    Controls mentoring records, the mentoring desk, mentoring history and related navigation for every role.
+                  </p>
+                </div>
+                <div>
+                  <span
+                    className={`badge ${settings.five_domain_mentoring_enabled === 'ENABLED' ? 'badge-success' : 'badge-danger'}`}
+                    style={{ fontSize: '0.85rem', padding: '0.35rem 0.85rem', textTransform: 'uppercase', letterSpacing: '0.05em' }}
+                  >
+                    {settings.five_domain_mentoring_enabled === 'ENABLED' ? 'ENABLED' : 'DISABLED'}
+                  </span>
+                </div>
+              </div>
+
+              <div
+                style={{
+                  padding: '0.85rem 1rem',
+                  borderRadius: '6px',
+                  marginBottom: '1.25rem',
+                  backgroundColor: settings.five_domain_mentoring_enabled === 'ENABLED' ? '#ecfdf5' : '#fef2f2',
+                  border: `1px solid ${settings.five_domain_mentoring_enabled === 'ENABLED' ? '#a7f3d0' : '#fecaca'}`,
+                  color: settings.five_domain_mentoring_enabled === 'ENABLED' ? '#065f46' : '#991b1b',
+                  fontSize: '0.85rem',
+                  lineHeight: 1.5,
+                }}
+              >
+                {settings.five_domain_mentoring_enabled === 'ENABLED' ? (
+                  <>
+                    <strong>Feature is currently Active.</strong> Authorized roles can see 5-Domain Mentoring again; all historical records remain intact.
+                  </>
+                ) : (
+                  <>
+                    <strong>Feature is currently Disabled.</strong> Navigation and dashboard entry points are hidden for all roles and direct 5-domain record API access is blocked (403 Forbidden). Existing records are preserved. Saturday Meetings are unaffected.
+                  </>
+                )}
+              </div>
+
+              <button
+                type="button"
+                className={`btn ${settings.five_domain_mentoring_enabled === 'ENABLED' ? 'btn-danger' : 'btn-primary'}`}
+                onClick={handleToggleFiveDomainMentoring}
+                style={{ padding: '0.65rem 1.5rem', fontWeight: 600 }}
+              >
+                {settings.five_domain_mentoring_enabled === 'ENABLED' ? 'Disable 5-Domain Mentoring' : 'Enable 5-Domain Mentoring'}
+              </button>
+            </div>
           </div>
         </div>
       )}
@@ -2336,9 +2513,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
             eyebrow="Administration"
             title="Institutional Reports & Exports"
             actions={
-              <button className="btn btn-secondary" onClick={() => api.reports.downloadCsv()}>
-                <Download size={16} /> Download Full Mentee CSV
-              </button>
+              <ExportDropdown
+                onExport={async (fmt) => {
+                  await api.reports.exportStudents({ format: fmt });
+                }}
+                label="Export Mentee Roster"
+              />
             }
           />
 
@@ -2678,6 +2858,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
         onClose={() => setStatCard(null)}
       />
 
+      {/* SNH Cross-Department Mentor-Mentee Management */}
+      {currentTab === 'snh-management' && <SnhDashboard role="ADMIN" />}
+
       {/* Student Documents Tab */}
       {currentTab === 'documents' && (
         <div>
@@ -2836,7 +3019,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
       )}
 
       {/* Counselling Records Tab */}
-      {currentTab === 'counselling' && (
+      {currentTab === 'counselling' && fiveDomainMentoringEnabled && (
         <div>
           <PageHeader
             eyebrow="Administration"
@@ -3183,7 +3366,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
 
       {/* Notifications Tab */}
       {currentTab === 'notifications' && (
-        <div>
+        <div className="sys-notifications-page">
           <PageHeader
             eyebrow="Administration"
             title="System Notifications & Mentoring Alerts"
@@ -3772,7 +3955,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
       >
         {editStudentTarget && (
           <form onSubmit={handleSaveStudent}>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '1rem' }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(220px, 100%), 1fr))', gap: '1rem' }}>
 
               {/* Identity Fields */}
               <div className="form-group">
@@ -4798,7 +4981,7 @@ const AssignMenteesModal: React.FC<AssignMenteesModalProps> = ({
   const eligibleCount = students.filter((s) => !s.has_active_mentor && selected.has(s.student_id)).length;
 
   return (
-    <div className="school-mobile-overlay" style={{ alignItems: 'center' }}>
+    <div className="modal-overlay">
       <div style={{
         background: 'var(--surface)', borderRadius: '16px', width: '100%', maxWidth: '700px',
         maxHeight: '92vh', display: 'flex', flexDirection: 'column',
@@ -5022,7 +5205,7 @@ const ViewMenteesModal: React.FC<ViewMenteesModalProps> = ({ faculty, onClose, o
   };
 
   return (
-    <div className="school-mobile-overlay" style={{ alignItems: 'center' }}>
+    <div className="modal-overlay">
       <div style={{
         background: 'var(--surface)', borderRadius: '16px', width: '100%', maxWidth: '680px',
         maxHeight: '90vh', display: 'flex', flexDirection: 'column',

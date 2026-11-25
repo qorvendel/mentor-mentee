@@ -13,6 +13,7 @@ import { logAudit } from '../../middleware/audit.middleware.js';
 import { ROLES } from '../../config/constants.js';
 import { generateMentorMenteesExcel } from './mentor-export.service.js';
 import { isValidId, toLocalId, type LocalId } from '../../services/localId.js';
+import { sendUniversalExport, type UniversalExportTable } from '../../utils/universal-export.util.js';
 
 // Initial Mentor Allocation
 export async function assignMentor(req: AuthRequest, res: Response) {
@@ -395,6 +396,56 @@ export async function exportMentorMenteesExcel(req: AuthRequest, res: Response) 
     }
 
     const requestedYear = req.query.academicYear as string;
+    const format = String(req.query.format || 'xlsx').trim().toLowerCase();
+
+    if (format === 'csv' || format === 'pdf') {
+      const isAll = targetMentorId === 'ALL';
+      const assignFilter: any = { status: 'ACTIVE' };
+      if (!isAll) assignFilter.mentor = targetMentorId;
+      const assignments = await MentorAssignment.find(assignFilter).populate('student mentor').lean();
+      if (assignments.length === 0) {
+        return sendError(res, 'No mentees are currently assigned to you.', 404);
+      }
+      const studentIds = assignments.map((a: any) => a.student?._id || a.student);
+      const students = await Student.find({ _id: { $in: studentIds } }).populate('department batch').sort({ registerNumber: 1 }).lean();
+
+      const table: UniversalExportTable = {
+        title: 'Assigned Mentees Roster',
+        subtitle: `Academic Year: ${requestedYear || 'Current'}`,
+        columns: [
+          'Register Number',
+          'Student Name',
+          'Department',
+          'Batch',
+          'Residential Type',
+          'Mobile',
+          'Email',
+        ],
+        rows: (students as any[]).map((s) => [
+          s.registerNumber,
+          s.fullName,
+          s.department?.code || s.department?.name || '',
+          s.batch?.name || '',
+          s.residentialType || 'DAY_SCHOLAR',
+          s.mobileNumber || '',
+          s.email || '',
+        ]),
+      };
+
+      await logAudit({
+        userId: req.user!.id,
+        action: `EXPORT_MENTOR_MENTEES_${format.toUpperCase()}`,
+        entity: 'MENTOR_ASSIGNMENT',
+        details: {
+          mentorId: targetMentorId,
+          menteeCount: students.length,
+          format,
+        },
+        req,
+      });
+
+      return await sendUniversalExport(res, table, format, 'Mentor_Mentees_Roster');
+    }
     const result = await generateMentorMenteesExcel(targetMentorId, requestedYear);
 
     if (result.count === 0 || !result.buffer) {

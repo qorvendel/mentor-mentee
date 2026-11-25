@@ -14,7 +14,7 @@ export const DashboardSkeleton: React.FC = () => {
       <div
         style={{
           display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))',
+          gridTemplateColumns: 'repeat(auto-fit, minmax(min(220px, 100%), 1fr))',
           gap: '1.25rem',
           marginBottom: '1.75rem',
         }}
@@ -26,7 +26,7 @@ export const DashboardSkeleton: React.FC = () => {
       </div>
 
       {/* Tables / Activity Section */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: '1.5rem' }}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(320px, 100%), 1fr))', gap: '1.5rem' }}>
         <div style={{ backgroundColor: 'var(--surface)', borderRadius: '14px', padding: '1.5rem', border: '1px solid var(--border-color)' }}>
           <Skeleton height="24px" width="45%" style={{ marginBottom: '1rem' }} />
           <Skeleton variant="table" rows={4} />
@@ -77,7 +77,7 @@ export const FacultySkeleton: React.FC = () => {
       <div
         style={{
           display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))',
+          gridTemplateColumns: 'repeat(auto-fill, minmax(min(280px, 100%), 1fr))',
           gap: '1.25rem',
         }}
       >
@@ -147,7 +147,7 @@ export const StudentProfileSkeleton: React.FC = () => {
       </div>
 
       {/* Detail Content Grid */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '1.25rem' }}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(280px, 100%), 1fr))', gap: '1.25rem' }}>
         <div style={{ backgroundColor: 'var(--surface)', borderRadius: '14px', padding: '1.5rem', border: '1px solid var(--border-color)' }}>
           <Skeleton height="20px" width="50%" style={{ marginBottom: '1rem' }} />
           <Skeleton height="14px" width="90%" style={{ marginBottom: '8px' }} />
@@ -232,7 +232,7 @@ export const DocumentsSkeleton: React.FC = () => {
       <div
         style={{
           display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fill, minmax(260px, 1fr))',
+          gridTemplateColumns: 'repeat(auto-fill, minmax(min(260px, 100%), 1fr))',
           gap: '1.25rem',
         }}
       >
@@ -267,7 +267,7 @@ export const ReportsSkeleton: React.FC = () => {
         <Skeleton height="38px" width="140px" borderRadius="8px" />
       </div>
 
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: '1.5rem', marginBottom: '1.5rem' }}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(300px, 100%), 1fr))', gap: '1.5rem', marginBottom: '1.5rem' }}>
         <Skeleton height="220px" borderRadius="14px" />
         <Skeleton height="220px" borderRadius="14px" />
       </div>

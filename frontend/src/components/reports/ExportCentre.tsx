@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { api, ApiError, type ReportExportCatalogue, type ReportExportItem } from '../../api/client';
 import { useToast } from '../../context/ToastContext';
 import { EmptyState } from '../common/EmptyState';
-import { Download, FileSpreadsheet, FileText, Info, RefreshCw, ShieldCheck } from 'lucide-react';
+import { Download, File, FileSpreadsheet, FileText, Info, RefreshCw, ShieldCheck } from 'lucide-react';
 
 /**
  * ============================================================================
@@ -18,7 +18,7 @@ import { Download, FileSpreadsheet, FileText, Info, RefreshCw, ShieldCheck } fro
  * The centre shows the server's own scope banner and column list, so the caller
  * can see what a download will contain before starting it.
  *
- * The centre downloads bytes (XLSX / CSV) and hands them to the browser. It
+ * The centre downloads bytes (XLSX / CSV / PDF) and hands them to the browser. It
  * performs no calculation, invents no row and, on an empty scope, still produces
  * a valid file with its headers (the server returns an honest empty workbook,
  * never a fabricated placeholder row).
@@ -29,7 +29,7 @@ import { Download, FileSpreadsheet, FileText, Info, RefreshCw, ShieldCheck } fro
  * borrowing the shared `ew-*` panel classes, because the Early Warning,
  * Follow-up and Growth surfaces share those and need them left alone. Each card
  * is a flex column — header, description, metadata, column list, actions — with
- * the action row anchored to the bottom, so the Excel / CSV buttons line up
+ * the action row anchored to the bottom, so the Excel / CSV / PDF buttons line up
  * across a row of cards. The grid is a responsive CSS grid, so four columns
  * appear only when the cards genuinely have room for their text.
  */
@@ -46,6 +46,7 @@ interface ExportCentreProps {
 const FORMAT_LABEL: Record<string, string> = {
   xlsx: 'Excel (.xlsx)',
   csv: 'CSV (.csv)',
+  pdf: 'PDF (.pdf)',
 };
 
 /**
@@ -56,11 +57,13 @@ const FORMAT_LABEL: Record<string, string> = {
 const FORMAT_SHORT: Record<string, string> = {
   xlsx: 'Excel',
   csv: 'CSV',
+  pdf: 'PDF',
 };
 
 const FORMAT_ICON: Record<string, React.ReactNode> = {
   xlsx: <FileSpreadsheet size={14} />,
   csv: <FileText size={14} />,
+  pdf: <File size={14} />,
 };
 
 /**

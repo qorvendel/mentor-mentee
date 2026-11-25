@@ -18,6 +18,7 @@ import {
 } from 'lucide-react';
 import { Modal } from '../common/Modal';
 import { EmptyState } from '../common/EmptyState';
+import { useFeatureFlags } from '../../context/FeatureFlagsContext';
 import { useToast } from '../../context/ToastContext';
 import {
   api,
@@ -122,15 +123,26 @@ export const FacultyDetailView: React.FC<FacultyDetailViewProps> = ({
   monthShort,
 }) => {
   const toast = useToast();
+  const { fiveDomainMentoringEnabled } = useFeatureFlags();
   const [tab, setTab] = useState<FacultyDetailTab>('overview');
   const [docBusyId, setDocBusyId] = useState<string | null>(null);
   const [preview, setPreview] = useState<{ url: string; mimeType: string; fileName: string } | null>(null);
   const previewUrlRef = useRef<string | null>(null);
 
+  // The Administrator's 5-domain switch hides the formal mentoring-history tab
+  // for every role. Meetings and documents remain available independently.
+  const visibleTabs = fiveDomainMentoringEnabled
+    ? TAB_DEFS
+    : TAB_DEFS.filter((t) => t.key !== 'counselling');
+
   // Reset to the first tab whenever a different faculty member is opened.
   useEffect(() => {
     if (isOpen) setTab('overview');
   }, [isOpen, faculty?.id]);
+
+  useEffect(() => {
+    if (!fiveDomainMentoringEnabled && tab === 'counselling') setTab('overview');
+  }, [fiveDomainMentoringEnabled, tab]);
 
   const closePreview = useCallback(() => {
     if (previewUrlRef.current) {
@@ -175,9 +187,9 @@ export const FacultyDetailView: React.FC<FacultyDetailViewProps> = ({
     e.preventDefault();
     const next =
       e.key === 'ArrowRight'
-        ? (index + 1) % TAB_DEFS.length
-        : (index - 1 + TAB_DEFS.length) % TAB_DEFS.length;
-    setTab(TAB_DEFS[next].key);
+        ? (index + 1) % visibleTabs.length
+        : (index - 1 + visibleTabs.length) % visibleTabs.length;
+    setTab(visibleTabs[next].key);
   };
 
   return (
@@ -229,7 +241,7 @@ export const FacultyDetailView: React.FC<FacultyDetailViewProps> = ({
 
             {/* ---------- tabs ---------- */}
             <div className="tabs" role="tablist" aria-label="Faculty mentoring sections">
-              {TAB_DEFS.map((t, i) => (
+              {visibleTabs.map((t, i) => (
                 <button
                   key={t.key}
                   type="button"
@@ -253,9 +265,16 @@ export const FacultyDetailView: React.FC<FacultyDetailViewProps> = ({
               id={`faculty-panel-${tab}`}
               aria-labelledby={`faculty-tab-${tab}`}
             >
-              {tab === 'overview' && <OverviewPanel detail={detail} monthLabel={monthLabel} monthShort={monthShort} />}
+              {tab === 'overview' && (
+                <OverviewPanel
+                  detail={detail}
+                  monthLabel={monthLabel}
+                  monthShort={monthShort}
+                  showCounsellingRecords={fiveDomainMentoringEnabled}
+                />
+              )}
               {tab === 'mentees' && <MenteesPanel detail={detail} onOpenMentee={onOpenMentee} />}
-              {tab === 'counselling' && <CounsellingPanel detail={detail} />}
+              {fiveDomainMentoringEnabled && tab === 'counselling' && <CounsellingPanel detail={detail} />}
               {tab === 'meetings' && <MeetingsPanel detail={detail} />}
               {tab === 'documents' && (
                 <DocumentsPanel
@@ -299,11 +318,12 @@ export const FacultyDetailView: React.FC<FacultyDetailViewProps> = ({
 
 /* ------------------------------------------------------------- panels */
 
-const OverviewPanel: React.FC<{ detail: HodMentorDetail; monthLabel: string; monthShort: string }> = ({
-  detail,
-  monthLabel,
-  monthShort,
-}) => {
+const OverviewPanel: React.FC<{
+  detail: HodMentorDetail;
+  monthLabel: string;
+  monthShort: string;
+  showCounsellingRecords: boolean;
+}> = ({ detail, monthLabel, monthShort, showCounsellingRecords }) => {
   const historicalCount = detail.assignments.filter((a) => !a.isCurrent).length;
   return (
     <>
@@ -364,10 +384,12 @@ const OverviewPanel: React.FC<{ detail: HodMentorDetail; monthLabel: string; mon
               <span>Last mentoring date</span>
               <strong>{detail.summary.lastMentoringDate || 'Never'}</strong>
             </li>
-            <li>
-              <span>Mentoring records</span>
-              <strong>{detail.counselling.length}</strong>
-            </li>
+            {showCounsellingRecords && (
+              <li>
+                <span>Mentoring records</span>
+                <strong>{detail.counselling.length}</strong>
+              </li>
+            )}
             <li>
               <span>Meetings recorded</span>
               <strong>{detail.meetings.length}</strong>

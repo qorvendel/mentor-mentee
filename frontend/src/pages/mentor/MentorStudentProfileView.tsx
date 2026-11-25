@@ -2,7 +2,9 @@ import React, { useState, useEffect } from 'react';
 import { api, ApiError, type StudentPdfMode } from '../../api/client';
 import { InternalMarksMentorPanel } from '../../components/mentor/InternalMarksMentorPanel';
 import { AcademicPerformancePanel } from '../../components/academic/AcademicPerformancePanel';
+import { StudentMonthlyAttendanceCard } from '../../components/attendance/StudentMonthlyAttendanceCard';
 import { useAuth } from '../../context/AuthContext';
+import { useFeatureFlags } from '../../context/FeatureFlagsContext';
 import { useToast } from '../../context/ToastContext';
 import { Modal } from '../../components/common/Modal';
 import { PageHeader } from '../../components/common/PageHeader';
@@ -89,6 +91,7 @@ export const MentorStudentProfileView: React.FC<MentorStudentProfileViewProps> =
   initialTab = 'overview',
 }) => {
   const { user } = useAuth();
+  const { fiveDomainMentoringEnabled } = useFeatureFlags();
   const toast = useToast();
 
   // Core Data
@@ -292,11 +295,25 @@ export const MentorStudentProfileView: React.FC<MentorStudentProfileViewProps> =
         'placement',
         'timeline',
       ];
-      if (validTabs.includes(initialTab as MentorProfileTab)) {
-        setActiveTab(initialTab as MentorProfileTab);
+      const requestedTab = initialTab as MentorProfileTab;
+      if (
+        validTabs.includes(requestedTab) &&
+        (fiveDomainMentoringEnabled || requestedTab !== 'counselling')
+      ) {
+        setActiveTab(requestedTab);
       }
     }
-  }, [initialTab]);
+  }, [initialTab, fiveDomainMentoringEnabled]);
+
+  // While disabled, the Administrator-hidden tab can never remain selected or
+  // keep a stale add/edit modal on screen. Saturday Meetings use their own tab
+  // and modal, so they are deliberately unaffected.
+  useEffect(() => {
+    if (!fiveDomainMentoringEnabled) {
+      setActiveTab((current) => (current === 'counselling' ? 'overview' : current));
+      setShowCounsellingModal(false);
+    }
+  }, [fiveDomainMentoringEnabled]);
 
   // Fetch Student Profile from MongoDB
   const fetchStudentData = async () => {
@@ -417,6 +434,7 @@ export const MentorStudentProfileView: React.FC<MentorStudentProfileViewProps> =
 
   // Open modal for creating new counselling record
   const handleOpenAddCounselling = () => {
+    if (!fiveDomainMentoringEnabled) return;
     setEditingCounsellingId(null);
     setActiveAiField(null);
     setCounsellingErrors({});
@@ -441,6 +459,7 @@ export const MentorStudentProfileView: React.FC<MentorStudentProfileViewProps> =
 
   // Open modal for editing existing counselling record (preserves selections)
   const handleEditCounselling = (c: any) => {
+    if (!fiveDomainMentoringEnabled) return;
     setEditingCounsellingId(c.id || c._id);
     setActiveAiField(null);
     setCounsellingErrors({});
@@ -479,6 +498,10 @@ export const MentorStudentProfileView: React.FC<MentorStudentProfileViewProps> =
   // Mentor-Controlled Counselling Submission (Strictly mentor-typed, AI never automatically generates or saves)
   const handleCounsellingSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!fiveDomainMentoringEnabled) {
+      setShowCounsellingModal(false);
+      return;
+    }
 
     const errors: Record<string, string> = {};
     if (!counsellingForm.counsellingDate) {
@@ -697,7 +720,7 @@ export const MentorStudentProfileView: React.FC<MentorStudentProfileViewProps> =
   const yearRoman = calculateYearRoman();
 
   // Distinct tabs list (Section 3)
-  const TABS: { id: MentorProfileTab; label: string; icon: React.ReactNode }[] = [
+  const ALL_TABS: { id: MentorProfileTab; label: string; icon: React.ReactNode }[] = [
     { id: 'overview', label: '1. Overview', icon: <Layers size={16} aria-hidden="true" /> },
     { id: 'personal', label: '2. Personal Details', icon: <User size={16} aria-hidden="true" /> },
     { id: 'academic', label: '3. Academic Details', icon: <GraduationCap size={16} aria-hidden="true" /> },
@@ -711,6 +734,7 @@ export const MentorStudentProfileView: React.FC<MentorStudentProfileViewProps> =
     { id: 'placement', label: '11. Placement / Career', icon: <Briefcase size={16} aria-hidden="true" /> },
     { id: 'timeline', label: '12. Growth Timeline', icon: <Activity size={16} aria-hidden="true" /> },
   ];
+  const TABS = ALL_TABS.filter((tab) => fiveDomainMentoringEnabled || tab.id !== 'counselling');
 
   return (
     <div className="mentor-mentee-profile" style={{ maxWidth: '1280px', margin: '0 auto', color: 'var(--slate-800)' }}>
@@ -1064,27 +1088,29 @@ export const MentorStudentProfileView: React.FC<MentorStudentProfileViewProps> =
               </div>
             </button>
 
-            {/* 3. Counselling Sessions */}
-            <button
-              type="button"
-              className="card overview-summary-card"
-              onClick={() => setActiveTab('counselling')}
-              aria-label={`Mentoring Sessions: ${student.counsellingRecords?.length || 0}. Open mentoring records.`}
-              style={{ borderLeft: '4px solid var(--primary-600)' }}
-            >
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem' }}>
-                <span className="overview-summary-label">
-                  Mentoring Sessions
-                </span>
-                <BookOpen size={18} color="var(--primary-600)" aria-hidden="true" />
-              </div>
-              <div className="overview-summary-value">
-                {student.counsellingRecords?.length || 0}
-              </div>
-              <div className="overview-summary-foot">
-                5-Domain Mentoring Records
-              </div>
-            </button>
+            {/* 3. Counselling Sessions — hidden with the 5-domain switch */}
+            {fiveDomainMentoringEnabled && (
+              <button
+                type="button"
+                className="card overview-summary-card"
+                onClick={() => setActiveTab('counselling')}
+                aria-label={`Mentoring Sessions: ${student.counsellingRecords?.length || 0}. Open mentoring records.`}
+                style={{ borderLeft: '4px solid var(--primary-600)' }}
+              >
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem' }}>
+                  <span className="overview-summary-label">
+                    Mentoring Sessions
+                  </span>
+                  <BookOpen size={18} color="var(--primary-600)" aria-hidden="true" />
+                </div>
+                <div className="overview-summary-value">
+                  {student.counsellingRecords?.length || 0}
+                </div>
+                <div className="overview-summary-foot">
+                  5-Domain Mentoring Records
+                </div>
+              </button>
+            )}
 
             {/* 4. Saturday Meetings */}
             <button
@@ -1154,13 +1180,13 @@ export const MentorStudentProfileView: React.FC<MentorStudentProfileViewProps> =
           </div>
 
           {/* Mentee Executive Overview & Assigned Mentor Dossier */}
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(340px, 1fr))', gap: 'var(--space-5)' }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(340px, 100%), 1fr))', gap: 'var(--space-5)' }}>
             {/* Left: Mentee Profile Summary */}
             <div className="card">
               <h3 className="card-title">
                 <User size={18} color="var(--primary-800)" aria-hidden="true" /> Mentee Identity Snapshot
               </h3>
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 'var(--space-3)', fontSize: 'var(--text-base)' }}>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(150px, 100%), 1fr))', gap: 'var(--space-3)', fontSize: 'var(--text-base)' }}>
                 <div>
                   <div className="field-label">Date of Birth</div>
                   <div className="field-value">
@@ -1268,7 +1294,7 @@ export const MentorStudentProfileView: React.FC<MentorStudentProfileViewProps> =
           <div
             style={{
               display: 'grid',
-              gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))',
+              gridTemplateColumns: 'repeat(auto-fit, minmax(min(260px, 100%), 1fr))',
               gap: '1.5rem',
             }}
           >
@@ -1405,7 +1431,7 @@ export const MentorStudentProfileView: React.FC<MentorStudentProfileViewProps> =
                 <h4 style={{ fontSize: '0.9rem', fontWeight: 800, color: 'var(--tone-info-fg)', margin: '0 0 0.75rem 0' }}>
                   Lateral Entry Academic Details
                 </h4>
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '0.75rem', fontSize: '0.85rem' }}>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(200px, 100%), 1fr))', gap: '0.75rem', fontSize: '0.85rem' }}>
                   <div>
                     <span style={{ color: 'var(--color-slate-500)', display: 'block', fontSize: '0.75rem', fontWeight: 700 }}>Previous College Name:</span>
                     <strong style={{ color: 'var(--color-slate-800)' }}>{student.lateral_entry?.previous_college_name || student.lateralEntry?.previousCollegeName || '—'}</strong>
@@ -1452,6 +1478,9 @@ export const MentorStudentProfileView: React.FC<MentorStudentProfileViewProps> =
             title="Academic Details"
             subtitle="Semester-wise results, active arrears, internal assessment marks and correction requests."
           />
+
+          {/* Monthly Attendance Record (HOD Uploaded) */}
+          <StudentMonthlyAttendanceCard studentId={studentId} isStudentView={false} />
 
           {/* ============================================================
               ACADEMIC CORRECTION REQUESTS (approve / reject)
@@ -1701,7 +1730,7 @@ export const MentorStudentProfileView: React.FC<MentorStudentProfileViewProps> =
               Semester-Wise Academic Performance (Semesters 01–08)
             </h3>
 
-            <div style={{ overflowX: 'auto' }}>
+            <div className="table-responsive" style={{ overflowX: 'auto' }}>
               <table className="table" style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.88rem' }}>
                 <thead>
                   <tr style={{ backgroundColor: 'var(--color-navy-800)', color: '#ffffff' }}>
@@ -1773,7 +1802,7 @@ export const MentorStudentProfileView: React.FC<MentorStudentProfileViewProps> =
             </p>
 
             {student.arrear_history && student.arrear_history.length > 0 ? (
-              <div style={{ overflowX: 'auto' }}>
+              <div className="table-responsive" style={{ overflowX: 'auto' }}>
                 <table className="table" style={{ width: '100%', fontSize: '0.85rem' }}>
                   <thead>
                     <tr style={{ backgroundColor: 'var(--color-slate-100)', color: 'var(--color-slate-900)' }}>
@@ -1839,7 +1868,7 @@ export const MentorStudentProfileView: React.FC<MentorStudentProfileViewProps> =
             subtitle="Confidential institutional records for mentor-parent communication and emergency contact."
           />
 
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: '1.5rem' }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(320px, 100%), 1fr))', gap: '1.5rem' }}>
             {/* Father's Info */}
             <div style={{ padding: '1.25rem', backgroundColor: 'var(--color-slate-50)', borderRadius: '12px', border: '1px solid var(--color-slate-200)' }}>
               <div style={{ fontSize: '0.78rem', fontWeight: 800, color: 'var(--heading)', textTransform: 'uppercase', marginBottom: '0.75rem' }}>
@@ -1981,7 +2010,7 @@ export const MentorStudentProfileView: React.FC<MentorStudentProfileViewProps> =
       {/* ============================================================
           9. COUNSELLING TAB (Student-Specific + AI Assistant)
           ============================================================ */}
-      {activeTab === 'counselling' && (
+      {fiveDomainMentoringEnabled && activeTab === 'counselling' && (
         <div id="mentor-tab-pane-counselling" role="tabpanel" style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-6)' }}>
           {/* Header & Add Action */}
           <PageHeader
@@ -2142,7 +2171,7 @@ export const MentorStudentProfileView: React.FC<MentorStudentProfileViewProps> =
                     </div>
                   </div>
 
-                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '1rem', fontSize: '0.86rem' }}>
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(280px, 100%), 1fr))', gap: '1rem', fontSize: '0.86rem' }}>
                     {(c.concern_reason || c.concernReason) && (
                       <div>
                         <div style={{ fontSize: '0.72rem', fontWeight: 700, color: 'var(--color-slate-500)', textTransform: 'uppercase' }}>
@@ -2440,7 +2469,7 @@ export const MentorStudentProfileView: React.FC<MentorStudentProfileViewProps> =
                   >
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.5rem', flexWrap: 'wrap', gap: '0.5rem' }}>
                       <div style={{ fontWeight: 800, color: 'var(--heading)', fontSize: '0.95rem' }}>
-                        📅 {m.meeting_date ? new Date(m.meeting_date).toLocaleDateString() : 'Saturday'} ({m.meeting_time || '10:30 AM'})
+                        📅 {m.meeting_date ? new Date(m.meeting_date).toLocaleDateString() : 'Saturday'} · 🕒 {m.photo_upload_time || m.meeting_time || '10:30 AM'}
                       </div>
                       <span className={`badge ${m.attendance_status === 'PRESENT' ? 'badge-success' : 'badge-danger'}`}>
                         {m.attendance_status || 'PRESENT'}
@@ -2451,7 +2480,7 @@ export const MentorStudentProfileView: React.FC<MentorStudentProfileViewProps> =
                       📍 Location: {m.location || 'Faculty Cabin'}
                     </div>
 
-                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: '0.75rem', fontSize: '0.85rem' }}>
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(260px, 100%), 1fr))', gap: '0.75rem', fontSize: '0.85rem' }}>
                       <div>
                         <div style={{ fontSize: '0.72rem', fontWeight: 700, color: 'var(--color-slate-500)', textTransform: 'uppercase' }}>
                           Challenges Discussed
@@ -2503,7 +2532,7 @@ export const MentorStudentProfileView: React.FC<MentorStudentProfileViewProps> =
                Follow-ups have no dedicated tab here, so their link is omitted. */
             tabMap={{
               academic: 'academic',
-              counselling: 'counselling',
+              counselling: fiveDomainMentoringEnabled ? 'counselling' : 'overview',
               progress: 'progress',
               documents: 'documents',
             }}
@@ -2534,7 +2563,7 @@ export const MentorStudentProfileView: React.FC<MentorStudentProfileViewProps> =
           />
 
           {/* 7 Core Domains Grid */}
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: '1.25rem' }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(320px, 100%), 1fr))', gap: '1.25rem' }}>
             {[
               {
                 title: 'Technical Skills & Problem Solving',
@@ -2703,7 +2732,7 @@ export const MentorStudentProfileView: React.FC<MentorStudentProfileViewProps> =
       )}
 
       {/* Modal 2: Mentor-Controlled Counselling Form (Manual Entry with Grammar Assist) */}
-      {showCounsellingModal && (
+      {fiveDomainMentoringEnabled && showCounsellingModal && (
         <Modal
           title={editingCounsellingId ? 'Edit Mentee Mentoring Record' : 'Add Mentee Mentoring Record'}
           isOpen={showCounsellingModal}
@@ -2931,7 +2960,7 @@ export const MentorStudentProfileView: React.FC<MentorStudentProfileViewProps> =
             <div
               style={{
                 display: 'grid',
-                gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))',
+                gridTemplateColumns: 'repeat(auto-fit, minmax(min(220px, 100%), 1fr))',
                 gap: '1rem',
                 marginTop: '0.25rem',
                 marginBottom: '0.5rem',

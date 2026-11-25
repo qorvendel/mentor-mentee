@@ -7,11 +7,13 @@ import {
   type FollowUpStatus,
   type CounsellingActionRecordRef,
 } from '../../api/client';
+import { useFeatureFlags } from '../../context/FeatureFlagsContext';
 import { useToast } from '../../context/ToastContext';
 import { PageHeader } from '../common/PageHeader';
-import { EmptyState } from '../common/EmptyState';
+import { getInitials } from '../../utils/avatar';
 import {
   ShieldAlert,
+  ShieldCheck,
   RefreshCw,
   Search,
   ChevronLeft,
@@ -19,6 +21,10 @@ import {
   Info,
   Plus,
   CalendarClock,
+  CalendarDays,
+  AlertTriangle,
+  Clock3,
+  ListChecks,
   Save,
   Trash2,
   X,
@@ -132,6 +138,7 @@ function daysHint(item: FollowUpItem): string | null {
 
 export const FollowUpCenter: React.FC = () => {
   const toast = useToast();
+  const { fiveDomainMentoringEnabled } = useFeatureFlags();
 
   const [data, setData] = useState<TrackerData | null>(null);
   const [loading, setLoading] = useState(true);
@@ -147,6 +154,13 @@ export const FollowUpCenter: React.FC = () => {
   const [showCreate, setShowCreate] = useState(false);
 
   const fetchId = useRef(0);
+
+  // Follow-ups stay fully available on their own. Only the counselling-action
+  // creation mode and source filter are tied to the Administrator's 5-domain
+  // switch; existing actions remain readable in the mixed history.
+  useEffect(() => {
+    if (!fiveDomainMentoringEnabled && source === 'COUNSELLING_ACTION') setSource('');
+  }, [fiveDomainMentoringEnabled, source]);
 
   // Debounce the free-text search so typing does not fire a request per keystroke.
   useEffect(() => {
@@ -214,30 +228,42 @@ export const FollowUpCenter: React.FC = () => {
   const nounPlural = isCounsellingView ? 'counselling actions' : 'follow-ups';
 
   return (
-    <div className="ew-root">
+    <div className="ew-root fu-root">
       <PageHeader
-        eyebrow="Smart Follow-up & Counselling Actions"
+        eyebrow={
+          <span className="fu-eyebrow">
+            <span className="fu-eyebrow-dot" aria-hidden="true" />
+            Smart Follow-up &amp; Counselling Actions
+          </span>
+        }
         title="Follow-up Centre"
         subtitle={
-          scope
-            ? `${scope.description} Urgency and reminders are derived on the server from each stored due date; counselling actions stay linked to the record they were raised from.`
-            : 'Tracked follow-up and counselling actions across your scope, with server-derived urgency and in-app reminders.'
+          <span className="fu-header-description">
+            {scope
+              ? `${scope.description} Urgency and reminders are derived on the server from each stored due date; counselling actions stay linked to the record they were raised from.`
+              : 'Tracked follow-up and counselling actions across your scope, with server-derived urgency and in-app reminders.'}
+          </span>
         }
         actions={
           <>
             {canManage && (
               <button
                 type="button"
-                className="btn btn-primary btn-sm"
+                className="btn btn-primary btn-sm fu-header-action"
                 onClick={() => setShowCreate((v) => !v)}
                 aria-expanded={showCreate}
               >
-                {showCreate ? <X size={15} /> : <Plus size={15} />}{' '}
+                {showCreate ? <X size={16} /> : <Plus size={16} />}{' '}
                 {showCreate ? 'Close' : 'New action'}
               </button>
             )}
-            <button type="button" className="btn btn-secondary btn-sm" onClick={() => void load()} disabled={loading}>
-              <RefreshCw size={15} className={loading ? 'ew-spin' : undefined} /> Refresh
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm fu-header-action"
+              onClick={() => void load()}
+              disabled={loading}
+            >
+              <RefreshCw size={16} className={loading ? 'ew-spin' : undefined} /> Refresh
             </button>
           </>
         }
@@ -245,9 +271,11 @@ export const FollowUpCenter: React.FC = () => {
 
       {/* Scope banner — makes the enforced, server-side scope explicit. */}
       {scope && (
-        <div className={`ew-scope ${canManage ? '' : 'ew-scope-readonly'}`}>
-          <ShieldAlert size={16} aria-hidden="true" />
-          <span>
+        <div className={`ew-scope fu-scope ${canManage ? '' : 'ew-scope-readonly fu-scope-readonly'}`}>
+          <span className="fu-scope-icon" aria-hidden="true">
+            <ShieldCheck size={17} />
+          </span>
+          <span className="fu-scope-text">
             <strong>{scope.label}.</strong>{' '}
             {canManage
               ? 'You can create, update and complete follow-ups and counselling actions for the students in this scope.'
@@ -258,29 +286,41 @@ export const FollowUpCenter: React.FC = () => {
 
       {/* Summary — all counts computed by the server over the full scoped set. */}
       {summary && (
-        <div className="ew-stats">
-          <div className="ew-stat">
-            <span className="ew-stat-label">
-              {isCounsellingView ? 'Counselling actions' : 'Follow-ups'} in scope
-            </span>
-            <span className="ew-stat-value">{summary.total}</span>
-            <span className="ew-stat-hint">open + in progress + completed</span>
-          </div>
-          <div className="ew-stat">
-            <span className="ew-stat-label">Overdue</span>
-            <span className="ew-stat-value">{summary.overdue}</span>
-            <span className="ew-stat-hint">past the stored due date</span>
-          </div>
-          <div className="ew-stat">
-            <span className="ew-stat-label">Due soon</span>
-            <span className="ew-stat-value">{summary.dueSoon}</span>
-            <span className="ew-stat-hint">today or within the reminder horizon</span>
-          </div>
-          <div className="ew-stat">
-            <span className="ew-stat-label">Completed</span>
-            <span className="ew-stat-value">{summary.byStatus?.COMPLETED ?? 0}</span>
-            <span className="ew-stat-hint">closed items kept for the record</span>
-          </div>
+        <div className="ew-stats fu-stats" aria-label="Follow-up summary">
+          <article className="ew-stat fu-stat fu-stat-total">
+            <div className="fu-stat-head">
+              <span className="fu-stat-icon" aria-hidden="true"><ListChecks size={17} /></span>
+              <span className="ew-stat-label fu-stat-label">
+                {isCounsellingView ? 'Counselling actions' : 'Follow-ups'} in scope
+              </span>
+            </div>
+            <strong className="ew-stat-value fu-stat-value">{summary.total}</strong>
+            <span className="ew-stat-hint fu-stat-hint">open + in progress + completed</span>
+          </article>
+          <article className="ew-stat fu-stat fu-stat-overdue">
+            <div className="fu-stat-head">
+              <span className="fu-stat-icon" aria-hidden="true"><AlertTriangle size={17} /></span>
+              <span className="ew-stat-label fu-stat-label">Overdue</span>
+            </div>
+            <strong className="ew-stat-value fu-stat-value">{summary.overdue}</strong>
+            <span className="ew-stat-hint fu-stat-hint">past the stored due date</span>
+          </article>
+          <article className="ew-stat fu-stat fu-stat-soon">
+            <div className="fu-stat-head">
+              <span className="fu-stat-icon" aria-hidden="true"><Clock3 size={17} /></span>
+              <span className="ew-stat-label fu-stat-label">Due soon</span>
+            </div>
+            <strong className="ew-stat-value fu-stat-value">{summary.dueSoon}</strong>
+            <span className="ew-stat-hint fu-stat-hint">today or within the reminder horizon</span>
+          </article>
+          <article className="ew-stat fu-stat fu-stat-completed">
+            <div className="fu-stat-head">
+              <span className="fu-stat-icon" aria-hidden="true"><CheckCircle2 size={17} /></span>
+              <span className="ew-stat-label fu-stat-label">Completed</span>
+            </div>
+            <strong className="ew-stat-value fu-stat-value">{summary.byStatus?.COMPLETED ?? 0}</strong>
+            <span className="ew-stat-hint fu-stat-hint">closed items kept for the record</span>
+          </article>
         </div>
       )}
 
@@ -289,6 +329,7 @@ export const FollowUpCenter: React.FC = () => {
       {canManage && showCreate && data && (
         <CreateActionForm
           initialSource={source === 'COUNSELLING_ACTION' ? 'COUNSELLING_ACTION' : 'FOLLOW_UP'}
+          allowCounsellingActions={fiveDomainMentoringEnabled}
           onCreated={() => {
             setShowCreate(false);
             void load();
@@ -300,12 +341,12 @@ export const FollowUpCenter: React.FC = () => {
 
       {/* Filter bar. */}
       {data && (
-        <div className="ew-filters" role="search">
-          <label className="ew-search">
-            <Search size={15} aria-hidden="true" />
+        <div className="ew-filters fu-filters" role="search" aria-label="Filter follow-ups">
+          <label className="ew-search fu-search">
+            <Search size={16} aria-hidden="true" />
             <input
               type="search"
-              className="ew-input"
+              className="ew-input fu-search-input"
               placeholder="Search title, student name or register number…"
               value={searchInput}
               onChange={(e) => setSearchInput(e.target.value)}
@@ -314,7 +355,7 @@ export const FollowUpCenter: React.FC = () => {
           </label>
 
           <select
-            className="ew-select"
+            className="ew-select fu-filter-select"
             value={status}
             onChange={(e) => setFilter(setStatus)(e.target.value)}
             aria-label="Filter by status"
@@ -328,7 +369,7 @@ export const FollowUpCenter: React.FC = () => {
           </select>
 
           <select
-            className="ew-select"
+            className="ew-select fu-filter-select"
             value={dueState}
             onChange={(e) => setFilter(setDueState)(e.target.value)}
             aria-label="Filter by urgency"
@@ -345,19 +386,21 @@ export const FollowUpCenter: React.FC = () => {
               valid for both read endpoints (the counselling envelope does not
               re-send the option list). */}
           <select
-            className="ew-select"
+            className="ew-select fu-filter-select"
             value={source}
             onChange={(e) => setFilter(setSource as (v: string) => void)(e.target.value)}
             aria-label="Filter by action source"
           >
             <option value="">All sources</option>
             <option value="FOLLOW_UP">Follow-ups</option>
-            <option value="COUNSELLING_ACTION">Counselling actions</option>
+            {fiveDomainMentoringEnabled && (
+              <option value="COUNSELLING_ACTION">Counselling actions</option>
+            )}
           </select>
 
           {hasFilters && (
-            <button type="button" className="btn btn-ghost btn-sm" onClick={clearFilters}>
-              Clear
+            <button type="button" className="btn btn-ghost btn-sm fu-clear-filters" onClick={clearFilters}>
+              <X size={14} aria-hidden="true" /> Clear
             </button>
           )}
         </div>
@@ -367,8 +410,8 @@ export const FollowUpCenter: React.FC = () => {
       {loading && !data && <FupSkeleton />}
 
       {error && (
-        <div className="ew-error" role="alert">
-          <Info size={16} aria-hidden="true" />
+        <div className="ew-error fu-error" role="alert">
+          <span className="fu-error-icon" aria-hidden="true"><Info size={17} /></span>
           <span>{error}</span>
           <button type="button" className="btn btn-secondary btn-sm" onClick={() => void load()}>
             Retry
@@ -377,9 +420,14 @@ export const FollowUpCenter: React.FC = () => {
       )}
 
       {data && !error && data.items.length === 0 && (
-        <EmptyState
-          icon={<CalendarClock size={26} />}
-          title={hasFilters ? `No ${nounPlural} match these filters` : `No ${nounPlural} recorded yet`}
+        <FuEmptyState
+          title={
+            hasFilters
+              ? `No ${nounPlural} match these filters`
+              : isCounsellingView
+                ? 'No counselling actions recorded yet'
+                : 'No follow-ups recorded yet'
+          }
           description={
             hasFilters
               ? `Try widening or clearing the filters above. Only ${nounPlural} inside your server-enforced scope appear here.`
@@ -390,7 +438,20 @@ export const FollowUpCenter: React.FC = () => {
           action={
             hasFilters ? (
               <button type="button" className="btn btn-secondary btn-sm" onClick={clearFilters}>
-                Clear filters
+                <X size={14} aria-hidden="true" /> Clear filters
+              </button>
+            ) : canManage ? (
+              <button
+                type="button"
+                className="btn btn-primary btn-sm"
+                onClick={() => {
+                  setShowCreate(true);
+                  window.requestAnimationFrame(() => {
+                    document.getElementById('fu-create-form')?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+                  });
+                }}
+              >
+                <Plus size={15} aria-hidden="true" /> New Action
               </button>
             ) : undefined
           }
@@ -399,7 +460,7 @@ export const FollowUpCenter: React.FC = () => {
 
       {data && !error && data.items.length > 0 && (
         <>
-          <div className="ew-list" aria-live="polite">
+          <div className="ew-list fu-list" aria-live="polite">
             {data.items.map((item) => (
               <FollowUpRow
                 key={item._id}
@@ -413,7 +474,7 @@ export const FollowUpCenter: React.FC = () => {
           </div>
 
           {data.pagination.pages > 1 && (
-            <div className="ew-pagination">
+            <div className="ew-pagination fu-pagination">
               <button
                 type="button"
                 className="btn btn-secondary btn-sm"
@@ -441,17 +502,19 @@ export const FollowUpCenter: React.FC = () => {
 
       {/* Honest reminder policy, verbatim from the server. */}
       {data && (
-        <p className="ew-availability" role="note">
-          <Info size={13} aria-hidden="true" /> <span>{data.reminderPolicy.note}</span>
-        </p>
+        <div className="ew-availability fu-note" role="note">
+          <span className="fu-note-icon" aria-hidden="true"><Info size={15} /></span>
+          <span>{data.reminderPolicy.note}</span>
+        </div>
       )}
 
       {/* Confidentiality statement, verbatim from the counselling API: only the
           record's non-narrative identity is ever exposed to the tracker. */}
       {data?.privacyPolicy && (
-        <p className="ew-availability" role="note">
-          <ShieldAlert size={13} aria-hidden="true" /> <span>{data.privacyPolicy.note}</span>
-        </p>
+        <div className="ew-availability fu-note fu-note-privacy" role="note">
+          <span className="fu-note-icon" aria-hidden="true"><ShieldAlert size={15} /></span>
+          <span>{data.privacyPolicy.note}</span>
+        </div>
       )}
     </div>
   );
@@ -467,6 +530,8 @@ export const FollowUpCenter: React.FC = () => {
 
 interface CreateProps {
   initialSource: 'FOLLOW_UP' | 'COUNSELLING_ACTION';
+  /** False while the Admin has hidden 5-Domain Mentoring. */
+  allowCounsellingActions: boolean;
   onCreated: () => void;
   onError: (message: string) => void;
   onSuccess: (message: string) => void;
@@ -474,11 +539,14 @@ interface CreateProps {
 
 const CreateActionForm: React.FC<CreateProps> = ({
   initialSource,
+  allowCounsellingActions,
   onCreated,
   onError,
   onSuccess,
 }) => {
-  const [mode, setMode] = useState<'FOLLOW_UP' | 'COUNSELLING_ACTION'>(initialSource);
+  const [mode, setMode] = useState<'FOLLOW_UP' | 'COUNSELLING_ACTION'>(
+    allowCounsellingActions ? initialSource : 'FOLLOW_UP'
+  );
   const [students, setStudents] = useState<Array<{ id: string; label: string }> | null>(null);
   const [studentsError, setStudentsError] = useState<string | null>(null);
   const [studentId, setStudentId] = useState('');
@@ -490,6 +558,10 @@ const CreateActionForm: React.FC<CreateProps> = ({
   const [dueDate, setDueDate] = useState('');
   const [note, setNote] = useState('');
   const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    if (!allowCounsellingActions && mode === 'COUNSELLING_ACTION') setMode('FOLLOW_UP');
+  }, [allowCounsellingActions, mode]);
 
   // The roster endpoint is already role-scoped on the server: a mentor
   // receives their own mentees, a HOD their department, an Admin everyone.
@@ -525,7 +597,7 @@ const CreateActionForm: React.FC<CreateProps> = ({
     setRecords(null);
     setRecordsError(null);
     setRecordId('');
-    if (mode !== 'COUNSELLING_ACTION' || !studentId) return;
+    if (!allowCounsellingActions || mode !== 'COUNSELLING_ACTION' || !studentId) return;
     let cancelled = false;
     void (async () => {
       try {
@@ -550,12 +622,17 @@ const CreateActionForm: React.FC<CreateProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [mode, studentId]);
+  }, [allowCounsellingActions, mode, studentId]);
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!studentId || !title.trim() || !dueDate) {
       onError('Choose a student, enter a title and pick a due date.');
+      return;
+    }
+    if (!allowCounsellingActions && mode === 'COUNSELLING_ACTION') {
+      setMode('FOLLOW_UP');
+      onError('5-Domain Mentoring is currently disabled. Create a follow-up instead.');
       return;
     }
     if (mode === 'COUNSELLING_ACTION' && !recordId) {
@@ -593,7 +670,7 @@ const CreateActionForm: React.FC<CreateProps> = ({
   };
 
   return (
-    <form className="ew-card fu-create" onSubmit={submit} noValidate>
+    <form id="fu-create-form" className="ew-card fu-create" onSubmit={submit} noValidate>
       <div className="fu-create-grid">
         <label className="form-group fu-create-wide" style={{ margin: 0 }}>
           <span className="form-label">Action type</span>
@@ -611,15 +688,17 @@ const CreateActionForm: React.FC<CreateProps> = ({
               />
               Follow-up
             </span>
-            <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}>
-              <input
-                type="radio"
-                name="fu-action-type"
-                checked={mode === 'COUNSELLING_ACTION'}
-                onChange={() => setMode('COUNSELLING_ACTION')}
-              />
-              Counselling action
-            </span>
+            {allowCounsellingActions && (
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}>
+                <input
+                  type="radio"
+                  name="fu-action-type"
+                  checked={mode === 'COUNSELLING_ACTION'}
+                  onChange={() => setMode('COUNSELLING_ACTION')}
+                />
+                Counselling action
+              </span>
+            )}
           </div>
         </label>
 
@@ -857,17 +936,35 @@ const FollowUpRow: React.FC<RowProps> = ({ item, canManage, onChanged, onError, 
   const hint = daysHint(item);
 
   return (
-    <section className="ew-card">
-      <div className="ew-warning">
-        <div className="ew-warning-main">
-          <div className="ew-warning-tags">
+    <section className="ew-card fu-card">
+      <div className="ew-warning fu-warning">
+        <div className="ew-warning-main fu-row-main">
+          <div className="fu-row-identity">
+            <span className="fu-row-avatar" aria-hidden="true">{getInitials(item.student?.fullName)}</span>
+            <div className="fu-row-identity-text">
+              <p className="ew-warning-evidence fu-row-student">
+                {item.student
+                  ? `${item.student.fullName} · ${item.student.registerNumber}` +
+                    (item.student.departmentName ? ` · ${item.student.departmentName}` : '')
+                  : 'Student record unavailable'}
+              </p>
+              <h3 className="ew-warning-title fu-row-title">{item.title}</h3>
+            </div>
+          </div>
+
+          <p className="fu-row-due">
+            <CalendarDays size={14} aria-hidden="true" /> Due {item.dueDate}
+          </p>
+
+          <div className="ew-warning-tags fu-row-tags">
             {/* Step 15: the stored SOURCE, labelled, plus the non-narrative
                 identity of the counselling record the action came from. */}
-            {isCounselling && (
-              <span className="ew-chip ew-chip-type" title="Raised from a counselling record">
-                {item.sourceLabel || 'Counselling action'}
-              </span>
-            )}
+            <span
+              className={`ew-chip ew-chip-type fu-chip-source${isCounselling ? ' fu-chip-source-counselling' : ''}`}
+              title={isCounselling ? 'Raised from a counselling record' : 'Recorded as a follow-up'}
+            >
+              {item.sourceLabel || (isCounselling ? 'Counselling action' : 'Follow-up')}
+            </span>
             {/* dueState is the SERVER's derived label — rendered, never recomputed. */}
             <span className={`ew-chip ${DUE_CHIP[item.dueState] || 'ew-chip-neutral'}`}>{item.dueStateLabel}</span>
             <span className={`ew-chip ${STATUS_CHIP[item.status] || 'ew-chip-neutral'}`}>{item.statusLabel}</span>
@@ -890,20 +987,10 @@ const FollowUpRow: React.FC<RowProps> = ({ item, canManage, onChanged, onError, 
             )}
           </div>
 
-          <h3 className="ew-warning-title">{item.title}</h3>
+          {item.description && <p className="ew-warning-why fu-row-detail">{item.description}</p>}
+          {item.note && <p className="ew-warning-why fu-row-detail">Note: {item.note}</p>}
 
-          <p className="ew-warning-evidence">
-            {item.student
-              ? `${item.student.fullName} · ${item.student.registerNumber}` +
-                (item.student.departmentName ? ` · ${item.student.departmentName}` : '')
-              : 'Student record unavailable'}
-            {' — due '}{item.dueDate}
-          </p>
-
-          {item.description && <p className="ew-warning-why">{item.description}</p>}
-          {item.note && <p className="ew-warning-why">Note: {item.note}</p>}
-
-          <p className="ew-warning-updated">
+          <p className="ew-warning-updated fu-row-updated">
             {isCounselling ? 'Raised by' : 'Created by'} {item.createdByName || 'unknown'}
             {item.completedAt ? ` · completed ${item.completedAt.slice(0, 10)}` : ''}
             {item.updatedAt ? ` · updated ${item.updatedAt.slice(0, 10)}` : ''}
@@ -911,8 +998,8 @@ const FollowUpRow: React.FC<RowProps> = ({ item, canManage, onChanged, onError, 
         </div>
 
         {canManage && (
-          <div className="ew-warning-actions">
-            <div className="ew-followup-buttons">
+          <div className="ew-warning-actions fu-row-actions">
+            <div className="ew-followup-buttons fu-row-buttons">
               {nextStatuses(item.status).map((opt) => (
                 <button
                   key={opt.value}
@@ -1018,14 +1105,37 @@ const FollowUpRow: React.FC<RowProps> = ({ item, canManage, onChanged, onError, 
  * ------------------------------------------------------------------------ */
 
 const FupSkeleton: React.FC = () => (
-  <div className="ew-skeleton" role="status" aria-label="Loading follow-ups">
-    <div className="ew-skeleton-stats">
+  <div className="ew-skeleton fu-skeleton" role="status" aria-label="Loading follow-ups">
+    <div className="ew-skeleton-stats fu-skeleton-stats">
       {[0, 1, 2, 3].map((i) => (
-        <div className="ew-skeleton-stat" key={i} />
+        <div className="ew-skeleton-stat fu-skeleton-stat" key={i} />
       ))}
     </div>
     {[0, 1, 2].map((i) => (
-      <div className="ew-skeleton-card" key={i} />
+      <div className="ew-skeleton-card fu-skeleton-card" key={i} />
     ))}
+  </div>
+);
+
+/* --------------------------------------------------------------------------
+ * Empty state — a calm, compact card. The illustration is built from the
+ * existing calendar icon and CSS rings; no image asset or new dependency.
+ * ------------------------------------------------------------------------ */
+
+interface FuEmptyStateProps {
+  title: string;
+  description: string;
+  action?: React.ReactNode;
+}
+
+const FuEmptyState: React.FC<FuEmptyStateProps> = ({ title, description, action }) => (
+  <div className="fu-empty" role="status">
+    <div className="fu-empty-illustration" aria-hidden="true">
+      <span className="fu-empty-ring" />
+      <CalendarClock size={28} />
+    </div>
+    <h3 className="fu-empty-title">{title}</h3>
+    <p className="fu-empty-description">{description}</p>
+    {action && <div className="fu-empty-action">{action}</div>}
   </div>
 );
