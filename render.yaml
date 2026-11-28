@@ -67,9 +67,13 @@ services:
           type: web
           name: digital-mentor-mentee-frontend
           envVarKey: RENDER_EXTERNAL_URL
-      # No DATA_DIR / UPLOADS_DIR overrides: the app uses its built-in relative
-      # directories on the ephemeral free-plan filesystem. Do not point these at
-      # /mnt/data; there is no mounted disk on this plan.
+      # Render Free has no disk. Point both stores at the writable OS temporary
+      # filesystem; the app also falls back to a TMPDIR subdirectory when these
+      # are unset. Both directories are ephemeral.
+      - key: DATA_DIR
+        value: /tmp/ksrce-mentor-data
+      - key: UPLOADS_DIR
+        value: /tmp/ksrce-mentor-uploads
       #
       # No EXPECTED_BACKEND_INSTANCES, BACKUP_INTERVAL_MINUTES or BACKUP_S3_*
       # variables are required or expected. Scheduled off-host backups are

@@ -11,10 +11,10 @@ import crypto from 'crypto';
  * deployment.
  *
  * Uploads are written to the local filesystem, but the runtime filesystem is not
- * writable everywhere: Render mounts the project directory read-only and only a
- * persistent disk (or, failing that, `/tmp`) accepts writes. The uploads tree is
- * also not tracked in git, so it does not exist in a fresh container and has to
- * be created on boot.
+ * writable everywhere: Render Free mounts the project directory read-only, so the
+ * writable OS temporary directory (`process.env.TMPDIR` or `/tmp`) is used. The
+ * uploads tree is also not tracked in git, so it does not exist in a fresh
+ * container and has to be created on boot.
  *
  * The previous code called `fs.mkdirSync` at import time without a guard, so a
  * read-only working directory threw before `startServer()` could run. The
@@ -38,20 +38,17 @@ import crypto from 'crypto';
  * anchor.
  *
  * `UPLOAD_ROOTS` is that list, in priority order. It is anchored on
- * `UPLOADS_DIR`, then a mounted persistent disk, then the backend package's own
- * `storage/uploads` directory (derived from the module location, never from the
- * cwd), then the pre-migration `backend/uploads` and cwd-relative locations kept
- * purely so files already on disk stay resolvable, and only then the ephemeral
- * tmp fallback. Writes go to the first writable entry; every read searches all
- * of them.
+ * `UPLOADS_DIR`, then the backend package's own `storage/uploads` directory
+ * (derived from the module location, never from the cwd), then the pre-migration
+ * `backend/uploads` and cwd-relative locations kept purely so files already on
+ * disk stay resolvable, and finally temporary-directory subdirectories. There is
+ * no hard-coded disk mount: writes go to the first writable entry, and every
+ * read searches all of them.
  */
 
 const LOGICAL_PREFIX = 'uploads';
 
-/** Render mounts a persistent disk here. Absent on a free plan and on dev hosts. */
-const RENDER_DISK_MOUNT = '/mnt/data';
-
-/** Last-resort fallback for hosts where nothing else accepts writes. */
+/** Subdirectory used on writable temporary filesystems (Render Free included). */
 const TMP_UPLOADS_DIR = 'ksrce-mentor-uploads';
 
 /** An `AO2026-1395.pdf` upload is capped at 10 MB by the upload middleware. */
@@ -97,6 +94,16 @@ function uniqueAbsolute(entries: Array<string | null | undefined>): string[] {
   return out;
 }
 
+/** Temporary upload roots. Render Free exposes TMPDIR; /tmp is the POSIX fallback. */
+function temporaryUploadRoots(): string[] {
+  const configured = String(process.env.TMPDIR || '').trim();
+  return uniqueAbsolute([
+    configured ? path.join(path.resolve(configured), TMP_UPLOADS_DIR) : null,
+    process.platform === 'win32' ? null : path.join('/tmp', TMP_UPLOADS_DIR),
+    path.join(os.tmpdir(), TMP_UPLOADS_DIR),
+  ]);
+}
+
 /**
  * Absolute path of the backend package, derived from this module's own location
  * so it is identical whether the app is run from `src` (tsx), from `dist`, or
@@ -126,8 +133,6 @@ function buildUploadRoots(): string[] {
   return uniqueAbsolute([
     // An explicit operator choice always wins.
     process.env.UPLOADS_DIR,
-    // A mounted persistent disk survives a redeploy; /tmp does not.
-    fs.existsSync(RENDER_DISK_MOUNT) ? path.join(RENDER_DISK_MOUNT, LOGICAL_PREFIX) : null,
     // Canonical location: `backend/storage/uploads/`. cwd-independent, and the
     // exact path `.gitignore` reserves for user media.
     BACKEND_DIR ? path.join(BACKEND_DIR, 'storage', LOGICAL_PREFIX) : null,
@@ -137,7 +142,8 @@ function buildUploadRoots(): string[] {
     // Legacy behaviour, kept so an existing checkout that was started from the
     // repository root keeps resolving.
     path.join(process.cwd(), LOGICAL_PREFIX),
-    path.join(os.tmpdir(), TMP_UPLOADS_DIR),
+    // Writable temporary subdirectories are the Render Free fallback.
+    ...temporaryUploadRoots(),
   ]);
 }
 
@@ -147,7 +153,7 @@ export const UPLOAD_ROOTS = buildUploadRoots();
 /** Absolute directory that actually backs newly written uploads on this host. */
 export const UPLOADS_BASE = firstWritable(UPLOAD_ROOTS);
 
-  if (UPLOADS_BASE !== UPLOAD_ROOTS[0]) {
+if (UPLOADS_BASE !== UPLOAD_ROOTS[0]) {
   console.warn(
     `[storage] "${UPLOAD_ROOTS[0]}" is not writable on this host; writing to "${UPLOADS_BASE}" instead. ` +
       'Reads still search every known upload root: ' +
