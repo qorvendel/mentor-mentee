@@ -38,8 +38,44 @@
  */
 
 import fs from 'fs';
+import os from 'os';
 import path from 'path';
 import crypto from 'crypto';
+
+/**
+ * Runtime health of the JSON store. `/api/health` uses this instead of trusting
+ * the one-off writability probe performed at boot: a disk that later becomes
+ * read-only or full must make the service unhealthy, not just write 500s.
+ */
+export interface StorageHealth {
+  healthy: boolean;
+  dataDir: string;
+  issues: string[];
+  lastWriteErrorAt?: string;
+  /** Which process currently owns the single-writer lock (never a secret). */
+  writer?: {
+    held: boolean;
+    instanceId?: string;
+    heartbeatAt?: string;
+  };
+}
+
+interface LastWriteError {
+  at: string;
+  message: string;
+}
+
+let lastWriteError: LastWriteError | null = null;
+
+/**
+ * Online-backup barrier. When a backup holds this, every write scheduled after
+ * the barrier is taken waits until the snapshot is complete.
+ */
+interface WriteBarrier {
+  promise: Promise<void>;
+  release: () => void;
+}
+let writeBarrier: WriteBarrier | null = null;
 
 // ---------------------------------------------------------------------------
 // Data directory resolution
@@ -87,7 +123,7 @@ export function dataDir(): string {
   let chosen = candidates[0];
   for (const dir of candidates) {
     try {
-      fs.mkdirSync(dir, { recursive: true });
+      fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
       chosen = dir;
       break;
     } catch {
@@ -251,7 +287,10 @@ export class LocalCollection {
     }
 
     if (!Array.isArray(parsed)) {
-      throw new Error(`[localStorage] "${this.name}" does not contain a JSON array and cannot be used.`);
+      this.loadError = new Error(
+        `[localStorage] "${this.name}" does not contain a JSON array and cannot be used.`
+      );
+      throw this.loadError;
     }
 
     this.records = parsed.map((doc: any) => normaliseStoredRecord(doc, this.name));
@@ -265,25 +304,70 @@ export class LocalCollection {
    */
   private flush(): void {
     const records = this.records ?? [];
-    const tmp = `${this.file}.${process.pid}.${Date.now()}.tmp`;
+    const tmp = `${this.file}.${process.pid}.${Date.now()}.${crypto.randomBytes(4).toString('hex')}.tmp`;
     const payload = JSON.stringify(records, null, 2);
+    let fd: number | undefined;
     try {
-      fs.mkdirSync(path.dirname(this.file), { recursive: true });
-      fs.writeFileSync(tmp, payload, 'utf8');
+      fs.mkdirSync(path.dirname(this.file), { recursive: true, mode: 0o700 });
+      // fsync the temp file before rename: rename alone survives a process
+      // restart, but not necessarily a host crash or sudden power loss.
+      fd = fs.openSync(tmp, 'wx', 0o600);
+      fs.writeSync(fd, payload);
+      fs.fsyncSync(fd);
+      fs.closeSync(fd);
+      fd = undefined;
       fs.renameSync(tmp, this.file);
+
+      // Best-effort directory fsync where the platform supports it. Windows and
+      // some filesystems reject fsync on directory handles; that is not a data
+      // error, so it must not turn a successful write into a 500.
+      try {
+        const dirFd = fs.openSync(path.dirname(this.file), 'r');
+        try {
+          fs.fsyncSync(dirFd);
+        } finally {
+          fs.closeSync(dirFd);
+        }
+      } catch (dirErr: any) {
+        if (!['EINVAL', 'EPERM', 'ENOTSUP', 'EISDIR'].includes(dirErr?.code)) throw dirErr;
+      }
+      lastWriteError = null;
     } catch (err: any) {
+      if (fd !== undefined) {
+        try {
+          fs.closeSync(fd);
+        } catch {
+          /* best effort */
+        }
+      }
       try {
         if (fs.existsSync(tmp)) fs.unlinkSync(tmp);
       } catch {
         /* best effort */
       }
+      lastWriteError = { at: new Date().toISOString(), message: err?.message || String(err) };
       throw new Error(`[localStorage] failed to persist "${this.name}": ${err?.message}`);
     }
   }
 
+  /** Wait for this collection's queued mutations to finish (graceful shutdown). */
+  drain(): Promise<void> {
+    return this.writeQueue.then(() => undefined);
+  }
+
+  /** Report a cached corruption/load failure without rethrowing it. */
+  loadIssue(): string | null {
+    return this.loadError ? this.loadError.message : null;
+  }
+
   /** Run `mutator` against the live array, then persist it, in exclusive order. */
   private mutate<T>(mutator: (records: LocalRecord[]) => T): Promise<T> {
+    // Capture the barrier at scheduling time. Writes already queued before an
+    // online backup starts must be allowed to drain; writes scheduled after it
+    // must wait so the snapshot is consistent across collections.
+    const barrier = writeBarrier?.promise ?? null;
     const run = async (): Promise<T> => {
+      if (barrier) await barrier;
       const records = this.ensureLoaded();
       const result = mutator(records);
       this.flush();
@@ -539,6 +623,347 @@ export function remove(name: string, id: string): Promise<boolean> {
 /** Absolute path of the active data directory (for logs and diagnostics). */
 export function describeDataDir(): string {
   return dataDir();
+}
+
+// ---------------------------------------------------------------------------
+// Single-writer lock, stale temp cleanup and runtime health
+// ---------------------------------------------------------------------------
+
+interface WriterLockData {
+  version: 2;
+  token: string;
+  pid: number;
+  host: string;
+  instanceId: string;
+  startedAt: string;
+  heartbeatAt: number;
+}
+
+type ParsedWriterLock =
+  | { kind: 'v2'; data: WriterLockData }
+  | { kind: 'legacy'; pid: number }
+  | { kind: 'unknown' };
+
+/** Token per data directory, so shutdown never removes another instance's lock. */
+const writerLocks = new Map<string, string>();
+const WRITER_LOCK_HEARTBEAT_MS = 10_000;
+const WRITER_LOCK_STALE_MS = 30_000;
+let writerHeartbeatTimer: NodeJS.Timeout | null = null;
+
+function isPidAlive(pid: number): boolean {
+  if (pid === process.pid) return true;
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (err: any) {
+    // EPERM means the process exists but is owned by another user.
+    return err?.code === 'EPERM';
+  }
+}
+
+function parseWriterLock(raw: string): ParsedWriterLock {
+  if (/^\d+$/.test(raw)) return { kind: 'legacy', pid: Number(raw) };
+  try {
+    const data = JSON.parse(raw);
+    if (
+      data?.version === 2 &&
+      typeof data.token === 'string' &&
+      typeof data.pid === 'number' &&
+      typeof data.instanceId === 'string' &&
+      typeof data.heartbeatAt === 'number'
+    ) {
+      return { kind: 'v2', data: data as WriterLockData };
+    }
+  } catch {
+    /* handled below as an unknown lock */
+  }
+  return { kind: 'unknown' };
+}
+
+function describeLockHolder(lock: ParsedWriterLock): string {
+  if (lock.kind === 'legacy') return `legacy PID ${lock.pid}`;
+  if (lock.kind === 'v2') return `${lock.data.host}/${lock.data.instanceId} (PID ${lock.data.pid})`;
+  return 'an unrecognised lock';
+}
+
+function refreshWriterHeartbeats(): void {
+  if (writerHeartbeatTimer || writerLocks.size === 0) return;
+  writerHeartbeatTimer = setInterval(() => {
+    const now = Date.now();
+    for (const [dir, token] of writerLocks) {
+      const lockFile = path.join(dir, '.writer.lock');
+      try {
+        const parsed = parseWriterLock(fs.readFileSync(lockFile, 'utf8').trim());
+        // Never overwrite a lock that another process took over after ours went stale.
+        if (parsed.kind !== 'v2' || parsed.data.token !== token) {
+          writerLocks.delete(dir);
+          continue;
+        }
+        fs.writeFileSync(lockFile, JSON.stringify({ ...parsed.data, heartbeatAt: now }), {
+          mode: 0o600,
+        });
+      } catch {
+        // A transient heartbeat failure is reported by the next health probe;
+        // it must not crash the writer.
+      }
+    }
+    if (writerLocks.size === 0 && writerHeartbeatTimer) {
+      clearInterval(writerHeartbeatTimer);
+      writerHeartbeatTimer = null;
+    }
+  }, WRITER_LOCK_HEARTBEAT_MS);
+  writerHeartbeatTimer.unref();
+}
+
+function writeWriterLock(lockFile: string, data: WriterLockData): void {
+  fs.writeFileSync(lockFile, JSON.stringify(data), { flag: 'wx', mode: 0o600 });
+}
+
+/**
+ * Fail fast if another live writer is using the same JSON data directory.
+ *
+ * The lock now carries a token, host and heartbeat, not just a PID. That matters
+ * on a shared volume: a PID from a different host is *not* proof that the lock is
+ * stale, so taking over solely because the PID is not visible locally could let
+ * two writers rewrite whole collections from stale snapshots. A v2 lock is only
+ * considered stale after `WRITER_LOCK_STALE_MS` without a heartbeat.
+ *
+ * This is still an advisory lock, not a database transaction. Operators must run
+ * exactly one backend instance (declared explicitly in `render.yaml` and checked
+ * by the production config guard). It prevents a second process from silently
+ * writing; it does not make multi-instance operation safe.
+ */
+export function acquireWriterLock(dir: string): void {
+  const normalized = path.resolve(dir);
+  if (writerLocks.has(normalized)) return;
+  fs.mkdirSync(normalized, { recursive: true, mode: 0o700 });
+  const lockFile = path.join(normalized, '.writer.lock');
+
+  for (let attempt = 0; attempt < 2; attempt++) {
+    let raw: string | null = null;
+    try {
+      raw = fs.readFileSync(lockFile, 'utf8').trim();
+    } catch (err: any) {
+      if (err?.code !== 'ENOENT') throw err;
+    }
+
+    if (raw !== null) {
+      const parsed = parseWriterLock(raw);
+      const liveHolder =
+        parsed.kind === 'v2'
+          ? Date.now() - parsed.data.heartbeatAt < WRITER_LOCK_STALE_MS
+          : parsed.kind === 'legacy' && isPidAlive(parsed.pid);
+
+      if (liveHolder) {
+        throw new Error(
+          `[localStorage] Another live writer (${describeLockHolder(parsed)}) holds the lock for this data directory. ` +
+            'JSON storage supports one backend instance; do not scale this service horizontally.'
+        );
+      }
+      if (parsed.kind === 'unknown') {
+        throw new Error(
+          `[localStorage] Refusing to start: "${lockFile}" contains an unrecognised writer lock. ` +
+            'Inspect it manually before starting another backend process.'
+        );
+      }
+      // Stale lock: only remove it after the heartbeat window has elapsed.
+      try {
+        fs.unlinkSync(lockFile);
+      } catch (err: any) {
+        if (err?.code !== 'ENOENT') throw err;
+      }
+    }
+
+    const now = Date.now();
+    const token = crypto.randomUUID();
+    const data: WriterLockData = {
+      version: 2,
+      token,
+      pid: process.pid,
+      host: os.hostname(),
+      instanceId: String(process.env.RENDER_INSTANCE_ID || `local-${process.pid}`),
+      startedAt: new Date(now).toISOString(),
+      heartbeatAt: now,
+    };
+    try {
+      writeWriterLock(lockFile, data);
+      writerLocks.set(normalized, token);
+      refreshWriterHeartbeats();
+      return;
+    } catch (err: any) {
+      if (err?.code !== 'EEXIST' || attempt > 0) throw err;
+    }
+  }
+}
+
+/** Informational view of the active lock for `/api/health`. No secret is included. */
+export function getWriterLockInfo(dir: string = dataDir()): {
+  held: boolean;
+  instanceId?: string;
+  heartbeatAt?: string;
+} {
+  try {
+    const parsed = parseWriterLock(fs.readFileSync(path.join(path.resolve(dir), '.writer.lock'), 'utf8').trim());
+    if (parsed.kind === 'v2') {
+      return {
+        held: true,
+        instanceId: parsed.data.instanceId,
+        heartbeatAt: new Date(parsed.data.heartbeatAt).toISOString(),
+      };
+    }
+    if (parsed.kind === 'legacy') return { held: true, instanceId: `legacy-${parsed.pid}` };
+  } catch {
+    /* no readable lock */
+  }
+  return { held: false };
+}
+
+/** Release this process's writer lock, optionally for one data directory. */
+export function releaseWriterLock(dir?: string): void {
+  const targets = dir ? [path.resolve(dir)] : [...writerLocks.keys()];
+  for (const target of targets) {
+    const token = writerLocks.get(target);
+    const lockFile = path.join(target, '.writer.lock');
+    try {
+      const raw = fs.readFileSync(lockFile, 'utf8').trim();
+      const parsed = parseWriterLock(raw);
+      if (
+        (parsed.kind === 'v2' && parsed.data.token === token) ||
+        (parsed.kind === 'legacy' && parsed.pid === process.pid)
+      ) {
+        fs.unlinkSync(lockFile);
+      }
+    } catch {
+      /* best effort: never turn shutdown into a failure */
+    }
+    writerLocks.delete(target);
+  }
+  if (writerLocks.size === 0 && writerHeartbeatTimer) {
+    clearInterval(writerHeartbeatTimer);
+    writerHeartbeatTimer = null;
+  }
+}
+
+/**
+ * Remove temp files left behind by a process that died mid-write. Only files
+ * matching this service's temp pattern whose canonical JSON file still parses
+ * as an array are removed; everything else is left for operator inspection.
+ */
+export function cleanupStaleTempFiles(): number {
+  const dir = dataDir();
+  let removed = 0;
+  for (const entry of fs.readdirSync(dir)) {
+    const match = entry.match(/^(.+\.json)\.\d+\.\d+(?:\.[0-9a-f]+)?\.tmp$/);
+    if (!match) continue;
+    const canonical = path.join(dir, match[1]);
+    if (!fs.existsSync(canonical)) continue;
+    try {
+      if (!Array.isArray(JSON.parse(fs.readFileSync(canonical, 'utf8')))) continue;
+    } catch {
+      continue;
+    }
+    try {
+      fs.unlinkSync(path.join(dir, entry));
+      removed++;
+    } catch {
+      /* best effort */
+    }
+  }
+  return removed;
+}
+
+const HEALTH_PROBE_INTERVAL_MS = 5_000;
+let lastHealthProbeAt = 0;
+let healthProbeIssue: string | null = null;
+
+/**
+ * Re-probe writability periodically. The boot probe alone goes stale when a
+ * disk fills or a volume turns read-only after start-up; health must notice that
+ * without waiting for an unrelated request to fail a real write.
+ */
+export function probeStorageWritable(dir: string): string | null {
+  const probe = path.join(dir, `.health-probe-${process.pid}-${crypto.randomBytes(4).toString('hex')}.tmp`);
+  let fd: number | undefined;
+  try {
+    fd = fs.openSync(probe, 'wx', 0o600);
+    fs.writeSync(fd, 'ok');
+    fs.fsyncSync(fd);
+    fs.closeSync(fd);
+    fd = undefined;
+    fs.unlinkSync(probe);
+    return null;
+  } catch (err: any) {
+    return `write probe failed: ${err?.message || String(err)}`;
+  } finally {
+    if (fd !== undefined) {
+      try {
+        fs.closeSync(fd);
+      } catch {
+        /* best effort */
+      }
+    }
+    try {
+      if (fs.existsSync(probe)) fs.unlinkSync(probe);
+    } catch {
+      /* best effort */
+    }
+  }
+}
+
+/** Cheap, non-destructive runtime health for `/api/health`. */
+export function getStorageHealth(): StorageHealth {
+  const dir = dataDir();
+  const now = Date.now();
+  if (now - lastHealthProbeAt >= HEALTH_PROBE_INTERVAL_MS) {
+    healthProbeIssue = probeStorageWritable(dir);
+    lastHealthProbeAt = now;
+  }
+
+  const issues: string[] = [];
+  for (const c of collections.values()) {
+    const issue = c.loadIssue();
+    if (issue) issues.push(issue);
+  }
+  if (healthProbeIssue) issues.push(healthProbeIssue);
+  if (lastWriteError) {
+    issues.push(`last write failed at ${lastWriteError.at}: ${lastWriteError.message}`);
+  }
+  return {
+    healthy: issues.length === 0,
+    dataDir: dir,
+    issues,
+    ...(lastWriteError ? { lastWriteErrorAt: lastWriteError.at } : {}),
+    writer: getWriterLockInfo(dir),
+  };
+}
+
+/** Wait for all queued collection writes before shutting down. */
+export async function drainWrites(): Promise<void> {
+  await Promise.all([...collections.values()].map((c) => c.drain()));
+}
+
+/**
+ * Pause new mutations while an online backup reads the collection files.
+ * Already queued writes are drained first, so the snapshot has a single logical
+ * point in time even though the store has no database transactions.
+ */
+export async function withPausedWrites<T>(work: () => Promise<T>): Promise<T> {
+  if (writeBarrier) {
+    await writeBarrier.promise;
+    return withPausedWrites(work);
+  }
+  let release!: () => void;
+  const promise = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  writeBarrier = { promise, release };
+  try {
+    await drainWrites();
+    return await work();
+  } finally {
+    writeBarrier?.release();
+    writeBarrier = null;
+  }
 }
 
 /**

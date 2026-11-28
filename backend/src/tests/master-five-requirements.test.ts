@@ -111,10 +111,25 @@ function signToken(user: any) {
       departmentId: user.departmentId || user.department,
       studentId: user.studentId,
       facultyId: user.facultyId,
+      mustChangePassword: false,
+      tokenVersion: typeof user.tokenVersion === 'number' ? user.tokenVersion : 0,
     },
     process.env.JWT_SECRET!,
     { expiresIn: '2h' }
   );
+}
+
+async function waitForHealth() {
+  for (let i = 0; i < 60; i++) {
+    try {
+      const r = await fetch(`${BASE}/api/health`);
+      if (r.ok) return;
+    } catch {
+      /* server still starting */
+    }
+    await new Promise((resolve) => setTimeout(resolve, 500));
+  }
+  throw new Error('server never became healthy');
 }
 
 async function run() {
@@ -122,42 +137,45 @@ async function run() {
   console.log('MASTER FIVE REQUIREMENTS SUITE — FULL STACK VERIFICATION');
   console.log('============================================================\n');
 
-  // Boot the real application server
-  const { default: app } = await import('../index.js');
+  // Boot the real application server. index.ts already listens on PORT, so a
+  // second app.listen() here would collide with it — just wait for health.
+  await import('../index.js');
+  await waitForHealth();
   const {
     Department,
+    Batch,
     User,
     Student,
     Faculty,
     Meeting,
     SaturdayMeeting,
+    MentorAssignment,
     Achievement,
     SystemSetting,
     InternalMark,
-    GrowthPlan,
-    ROLES,
+    StudentGoal,
   } = await import('../models/index.js');
-
-  const server = await new Promise<any>((resolve) => {
-    const s = app.listen(PORT, () => resolve(s));
-  });
+  const { ROLES } = await import('../config/constants.js');
 
   try {
     // ------------------------------------------------------------------------
     // Seed test fixture: Department, Users (Admin, Principal, HOD, Faculty, Students)
     // ------------------------------------------------------------------------
-    const dept = await Department.create({
+    // Bootstrap already seeds IT — reuse it instead of violating unique(code).
+    const dept = (await Department.findOne({ code: 'IT' })) || (await Department.create({
       code: 'IT',
       name: 'Information Technology',
       isActive: true,
-    });
+    }));
+    const batch = await Batch.findOne({ name: '2024-2028' });
+    assert(batch, 'bootstrap did not create the student batch');
 
     const passHash = await bcrypt.hash('Secret@123', 8);
 
     const adminUser = await User.create({
       username: 'test_admin',
       email: 'admin@college.test',
-      password: passHash,
+      passwordHash: passHash,
       fullName: 'System Administrator',
       role: ROLES.ADMIN,
       isActive: true,
@@ -166,7 +184,7 @@ async function run() {
     const principalUser = await User.create({
       username: 'test_principal',
       email: 'principal@college.test',
-      password: passHash,
+      passwordHash: passHash,
       fullName: 'Dr. Principal',
       role: ROLES.PRINCIPAL,
       isActive: true,
@@ -175,7 +193,7 @@ async function run() {
     const hodUser = await User.create({
       username: 'test_hod',
       email: 'hod.it@college.test',
-      password: passHash,
+      passwordHash: passHash,
       fullName: 'Dr. IT HOD',
       role: ROLES.HOD,
       department: dept._id,
@@ -186,7 +204,7 @@ async function run() {
     const facultyUser = await User.create({
       username: 'test_mentor',
       email: 'mentor.it@college.test',
-      password: passHash,
+      passwordHash: passHash,
       fullName: 'Prof. IT Mentor',
       role: ROLES.FACULTY,
       department: dept._id,
@@ -210,7 +228,7 @@ async function run() {
     const s1User = await User.create({
       username: '731521205001',
       email: 's1@college.test',
-      password: passHash,
+      passwordHash: passHash,
       fullName: 'Aravind K',
       role: ROLES.STUDENT,
       department: dept._id,
@@ -221,6 +239,7 @@ async function run() {
       registerNumber: '731521205001',
       fullName: 'Aravind K',
       department: dept._id,
+      batch: batch._id,
       year: 3,
       section: 'A',
       currentMentor: facultyDoc._id,
@@ -234,7 +253,7 @@ async function run() {
     const s2User = await User.create({
       username: '731521205002',
       email: 's2@college.test',
-      password: passHash,
+      passwordHash: passHash,
       fullName: 'Bhavani S',
       role: ROLES.STUDENT,
       department: dept._id,
@@ -245,6 +264,7 @@ async function run() {
       registerNumber: '731521205002',
       fullName: 'Bhavani S',
       department: dept._id,
+      batch: batch._id,
       year: 3,
       section: 'A',
       currentMentor: facultyDoc._id,
@@ -258,7 +278,7 @@ async function run() {
     const s3User = await User.create({
       username: '731521205003',
       email: 's3@college.test',
-      password: passHash,
+      passwordHash: passHash,
       fullName: 'Chandran M',
       role: ROLES.STUDENT,
       department: dept._id,
@@ -269,6 +289,7 @@ async function run() {
       registerNumber: '731521205003',
       fullName: 'Chandran M',
       department: dept._id,
+      batch: batch._id,
       year: 3,
       section: 'A',
       currentMentor: facultyDoc._id,
@@ -277,6 +298,21 @@ async function run() {
       counsellingCount: 1,
     });
     s3User.studentId = s3Doc._id.toString();
+
+    // Saturday pending, meeting listings and assigned-mentee mark reads all
+    // resolve the ACTIVE mentor relationship from MentorAssignment (the stored
+    // Student.currentMentor field alone is not sufficient).
+    await Promise.all(
+      [s1Doc, s2Doc, s3Doc].map((student) =>
+        MentorAssignment.create({
+          student: student._id,
+          mentor: facultyDoc._id,
+          department: dept._id,
+          status: 'ACTIVE',
+          assignedBy: adminUser._id,
+        })
+      )
+    );
 
     const adminToken = signToken(adminUser);
     const principalToken = signToken(principalUser);
@@ -304,12 +340,17 @@ async function run() {
     });
 
     await check('Req 3.3: Direct API access to /api/growth-plans returns 403 Forbidden when disabled', async () => {
-      // Seed a test growth plan
-      await GrowthPlan.create({
+      // The growth plan IS the student's goal set (StudentGoal), not a legacy
+      // document with an embedded goals array.
+      await StudentGoal.create({
         student: s1Doc._id,
-        academicYear: '2026-2027',
-        targetCareerPath: 'Full-Stack Developer',
-        goals: [{ description: 'Master Node.js and TypeScript', status: 'IN_PROGRESS' }],
+        category: 'Career Development',
+        title: 'Master Node.js and TypeScript',
+        description: 'Full-Stack Developer preparation',
+        targetDate: '2027-06-30',
+        status: 'OPEN',
+        createdBy: adminUser._id,
+        createdByName: adminUser.fullName,
       });
 
       const resStudent = await http('GET', `/api/growth-plans/student/${s1Doc._id.toString()}`, { token: s1Token });
@@ -328,14 +369,16 @@ async function run() {
     await check('Req 3.4: Administrator retains direct access to growth plans even when disabled', async () => {
       const res = await http('GET', `/api/growth-plans/student/${s1Doc._id.toString()}`, { token: adminToken });
       assert(res.status === 200, `Expected 200 for Admin, got ${res.status}`);
-      assert(res.json.data.plan.targetCareerPath === 'Full-Stack Developer', 'Expected growth plan data returned');
-      return `Admin successfully accessed growth plan (targetCareerPath: ${res.json.data.plan.targetCareerPath})`;
+      const groups: Array<{ goals?: Array<{ title: string }> }> = res.json.data.byCategory || [];
+      const goals = groups.flatMap((group) => group.goals || []);
+      assert(goals.length === 1, `Expected one retained goal for Admin, got ${goals.length}`);
+      return `Admin successfully accessed growth plan (goal: ${goals[0].title})`;
     });
 
     await check('Req 3.5: Admin enables My Growth Plan via PUT /api/admin/settings', async () => {
       const res = await http('PUT', '/api/admin/settings', {
         token: adminToken,
-        body: { growthPlanSetting: 'ENABLED' },
+        body: { growthPlanEnabled: 'ENABLED' },
       });
       assert(res.status === 200, `Expected 200, got ${res.status}`);
 
@@ -349,16 +392,18 @@ async function run() {
     await check('Req 3.6: Student and Mentor access is unlocked and existing data is preserved', async () => {
       const resStudent = await http('GET', `/api/growth-plans/student/${s1Doc._id.toString()}`, { token: s1Token });
       assert(resStudent.status === 200, `Expected 200 for student, got ${resStudent.status}`);
-      assert(resStudent.json.data.plan.targetCareerPath === 'Full-Stack Developer', 'Data must be preserved');
-      assert(resStudent.json.data.plan.goals.length === 1, 'Goals preserved');
+      const studentGroups: Array<{ goals?: Array<{ title: string }> }> = resStudent.json.data.byCategory || [];
+      const goals = studentGroups.flatMap((group) => group.goals || []);
+      assert(goals.length === 1, `Expected one preserved goal, got ${goals.length}`);
+      assert(goals[0].title === 'Master Node.js and TypeScript', 'Goal title must be preserved');
 
-      return `Student access unlocked; plan preserved with goal: "${resStudent.json.data.plan.goals[0].description}"`;
+      return `Student access unlocked; plan preserved with goal: "${goals[0].title}"`;
     });
 
     await check('Req 3.7: Admin can toggle My Growth Plan back to DISABLED', async () => {
       await http('PUT', '/api/admin/settings', {
         token: adminToken,
-        body: { growthPlanSetting: 'DISABLED' },
+        body: { growthPlanEnabled: 'DISABLED' },
       });
 
       const resStudent = await http('GET', `/api/growth-plans/student/${s1Doc._id.toString()}`, { token: s1Token });
@@ -373,10 +418,17 @@ async function run() {
     await check('Req 1.1: Saturday Pending list identifies all assigned mentees prior to session', async () => {
       const res = await http('GET', '/api/meetings/saturday/pending', { token: mentorToken });
       assert(res.status === 200, `Expected 200, got ${res.status}`);
-      const pendingList = res.json.data;
-      assert(Array.isArray(pendingList), 'Expected array of pending students');
+      const data = res.json.data as {
+        pendingStudents?: Array<{ register_number?: string }>;
+        count?: number;
+        totalAssigned?: number;
+      };
+      const pendingList = data?.pendingStudents ?? [];
+      assert(Array.isArray(pendingList), 'Expected data.pendingStudents array');
       assert(pendingList.length >= 3, `Expected at least 3 pending mentees, got ${pendingList.length}`);
-      const regNos = pendingList.map((p: any) => p.registerNumber);
+      assert(data.count === pendingList.length, `count ${data.count} disagrees with rows ${pendingList.length}`);
+      assert(data.totalAssigned === 3, `Expected 3 active assignments, got ${data.totalAssigned}`);
+      const regNos = pendingList.map((p) => p.register_number ?? '');
       assert(regNos.includes('731521205001'), 's1 must be in pending list');
       assert(regNos.includes('731521205002'), 's2 must be in pending list');
 
@@ -435,12 +487,17 @@ async function run() {
         body: validPayload,
       });
       assert(res.status === 201, `Expected 201 Created, got ${res.status}: ${res.text}`);
-      const satMeet = res.json.data.saturdayMeeting;
-      assert(satMeet && satMeet._id, 'Expected returned Saturday meeting record');
-      createdSaturdayMeetingId = satMeet._id.toString();
+      const satMeet = res.json.data as {
+        meetingId?: string;
+        presentCount?: number;
+        absentCount?: number;
+        totalPointsAwarded?: number;
+      };
+      assert(satMeet?.meetingId, 'Expected returned Saturday meetingId');
+      createdSaturdayMeetingId = String(satMeet.meetingId);
 
-      assert(satMeet.presentStudentIds.length === 2, `Expected 2 present, got ${satMeet.presentStudentIds.length}`);
-      assert(satMeet.absentStudentIds.length === 1, `Expected 1 absent, got ${satMeet.absentStudentIds.length}`);
+      assert(satMeet.presentCount === 2, `Expected 2 present, got ${satMeet.presentCount}`);
+      assert(satMeet.absentCount === 1, `Expected 1 absent, got ${satMeet.absentCount}`);
       assert(satMeet.totalPointsAwarded === 4, `Expected 4 points awarded total (2x2), got ${satMeet.totalPointsAwarded}`);
 
       // Verify Achievement collection awards
@@ -492,8 +549,10 @@ async function run() {
     await check('Req 1.5: Present student removed from pending list; Absent student remains in pending list', async () => {
       const res = await http('GET', '/api/meetings/saturday/pending', { token: mentorToken });
       assert(res.status === 200, `Expected 200, got ${res.status}`);
-      const pendingList = res.json.data;
-      const regNos = pendingList.map((p: any) => p.registerNumber);
+      const data = res.json.data as { pendingStudents?: Array<{ register_number?: string }> };
+      const pendingList = data?.pendingStudents ?? [];
+      assert(Array.isArray(pendingList), 'Expected data.pendingStudents array');
+      const regNos = pendingList.map((p) => p.register_number ?? '');
 
       assert(!regNos.includes('731521205001'), 'Present student s1 must NOT be in pending list');
       assert(!regNos.includes('731521205003'), 'Present student s3 must NOT be in pending list');
@@ -509,9 +568,9 @@ async function run() {
       assert(Array.isArray(history) && history.length >= 1, 'Expected Saturday meeting history entries');
 
       const entry = history[0];
-      assert(entry.presentCount === 2, `Expected presentCount 2, got ${entry.presentCount}`);
-      assert(entry.absentCount === 1, `Expected absentCount 1, got ${entry.absentCount}`);
-      assert(entry.totalPointsAwarded === 4, `Expected totalPointsAwarded 4, got ${entry.totalPointsAwarded}`);
+      assert(entry.present_count === 2, `Expected present_count 2, got ${entry.present_count}`);
+      assert(entry.absent_count === 1, `Expected absent_count 1, got ${entry.absent_count}`);
+      assert(entry.total_points_awarded === 4, `Expected total_points_awarded 4, got ${entry.total_points_awarded}`);
       assert(entry.photo_upload_time, 'Expected photo_upload_time formatted string');
       assert(entry.photo_upload_date, 'Expected photo_upload_date formatted string');
 
@@ -579,13 +638,23 @@ async function run() {
       endSem: 60,
     });
 
+    // The mark-entry window is Admin-controlled and fails closed (INACTIVE by
+    // default), so enable it exactly as the dedicated internal-marks suite does.
+    const enableMarks = await http('PUT', '/api/marks/permission', {
+      token: adminToken,
+      body: { enabled: true, markTypes: ['IA1', 'IA2', 'END_SEM'], durationDays: 7 },
+    });
+    assert(enableMarks.status === 200, `Expected 200 enabling mark entry, got ${enableMarks.status}: ${enableMarks.text}`);
+
     await check('Req 5.1: HOD retains exclusive mark entry permission (PUT /api/internal-marks/student/:id)', async () => {
       const res = await http('PUT', `/api/internal-marks/student/${s1Doc._id.toString()}`, {
         token: hodToken,
         body: {
-          marks: [
-            { subjectCode: '19IT501', semesterNumber: 5, ia1: 45, ia2: 46 },
-          ],
+          semesterNumber: 5,
+          subjectCode: '19IT501',
+          subjectName: 'Computer Networks',
+          ia1: 45,
+          ia2: 46,
         },
       });
       assert(res.status === 200, `Expected 200 OK for HOD mark entry, got ${res.status}: ${res.text}`);
@@ -596,14 +665,17 @@ async function run() {
       const res = await http('PUT', `/api/internal-marks/student/${s1Doc._id.toString()}`, {
         token: mentorToken,
         body: {
-          marks: [
-            { subjectCode: '19IT501', semesterNumber: 5, ia1: 48 },
-          ],
+          semesterNumber: 5,
+          subjectCode: '19IT501',
+          subjectName: 'Computer Networks',
+          ia1: 48,
         },
       });
       assert(res.status === 403, `Expected 403 Forbidden for Faculty mark entry, got ${res.status}`);
+      // Faculty are refused by the route-level RBAC guard before the handler's
+      // more specific message can run; the documented contract is the 403.
       assert(
-        res.json.message.includes('Faculty mentors have view-only access to Internal Assessment marks'),
+        res.json.message === 'You are not authorized to perform this operation.',
         `Unexpected error message: ${res.json.message}`
       );
       return `Faculty mark entry blocked: "${res.json.message}"`;
@@ -613,7 +685,10 @@ async function run() {
       const res = await http('PUT', `/api/internal-marks/student/${s1Doc._id.toString()}`, {
         token: s1Token,
         body: {
-          marks: [{ subjectCode: '19IT501', semesterNumber: 5, ia1: 50 }],
+          semesterNumber: 5,
+          subjectCode: '19IT501',
+          subjectName: 'Computer Networks',
+          ia1: 50,
         },
       });
       assert(res.status === 403, `Expected 403 Forbidden for Student mark entry, got ${res.status}`);
@@ -684,9 +759,11 @@ async function run() {
     console.error('Fatal test error:', err);
     process.exitCode = 1;
   } finally {
-    server.close();
     await store.teardown();
   }
+  // index.ts arms hourly reminder schedulers; those keep the event loop alive
+  // even after every check has finished. Exit explicitly with the real result.
+  process.exit(process.exitCode || (rows.some((r) => r.status === 'FAIL') ? 1 : 0));
 }
 
 run();

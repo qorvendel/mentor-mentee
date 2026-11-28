@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Download, Loader2, X, Users, MapPin, Clock, Upload, Pencil, Check } from 'lucide-react';
 import { api } from '../../api/client';
+import { useToast } from '../../context/ToastContext';
 import { describeLocationStatus, describePlaceNameStatus } from '../../utils/evidence';
 import type { StoredEvidenceView } from './EvidenceUploader';
 
@@ -29,6 +30,7 @@ export const EvidenceGallery: React.FC<EvidenceGalleryProps> = ({
   emptyHint,
   canEditPlaceName = false,
 }) => {
+  const toast = useToast();
   const [viewing, setViewing] = useState<{ item: StoredEvidenceView; url: string } | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -314,7 +316,7 @@ export const EvidenceGallery: React.FC<EvidenceGalleryProps> = ({
                 <span style={{ minWidth: '118px', color: 'var(--text-tertiary)', fontWeight: 600, display: 'flex', alignItems: 'center', gap: 4 }}>
                   <Clock size={12} /> Photo capture time
                 </span>
-                <span style={{ color: viewing.item.captureTime ? '#334155' : '#94A3B8' }}>
+                <span style={{ color: viewing.item.captureTime ? 'var(--text-secondary)' : 'var(--text-tertiary)' }}>
                   {viewing.item.captureTime
                     ? `${new Date(viewing.item.captureTime).toLocaleString()} (EXIF metadata)`
                     : 'Capture time unavailable'}
@@ -325,7 +327,7 @@ export const EvidenceGallery: React.FC<EvidenceGalleryProps> = ({
                 <span style={{ minWidth: '118px', color: 'var(--text-tertiary)', fontWeight: 600, display: 'flex', alignItems: 'center', gap: 4 }}>
                   <MapPin size={12} /> Location
                 </span>
-                <span style={{ color: viewing.item.locationStatus === 'CAPTURED' ? '#334155' : '#94A3B8' }}>
+                <span style={{ color: viewing.item.locationStatus === 'CAPTURED' ? 'var(--text-secondary)' : 'var(--text-tertiary)' }}>
                   {describeLocationStatus(viewing.item.locationStatus)}
                   {viewing.item.locationStatus === 'CAPTURED' && viewing.item.accuracyMeters != null
                     ? ` · accuracy ±${Math.round(viewing.item.accuracyMeters)} m`
@@ -402,7 +404,7 @@ export const EvidenceGallery: React.FC<EvidenceGalleryProps> = ({
                       ) : null}
                     </div>
                   ) : (
-                    <span style={{ color: viewing.item.placeName ? '#334155' : '#94A3B8' }}>
+                    <span style={{ color: viewing.item.placeName ? 'var(--text-secondary)' : 'var(--text-tertiary)' }}>
                       {viewing.item.placeName
                         ? viewing.item.placeName
                         : viewing.item.locationStatus === 'CAPTURED'
@@ -460,7 +462,11 @@ export const EvidenceGallery: React.FC<EvidenceGalleryProps> = ({
 
             <button
               type="button"
-              onClick={() => api.counselling.downloadEvidence(viewing.item.evidenceId, viewing.item.fileName)}
+              onClick={() =>
+                api.counselling
+                  .downloadEvidence(viewing.item.evidenceId, viewing.item.fileName)
+                  .catch((err) => toast.error(`Could not download this photo: ${err?.message || 'Unknown error.'}`))
+              }
               style={{
                 marginTop: '0.85rem',
                 display: 'inline-flex',

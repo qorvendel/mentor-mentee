@@ -29,6 +29,7 @@ import { ROLES, INSTITUTION_INFO } from '../../config/constants.js';
 import { loadAnalytics } from '../analytics/analytics.controller.js';
 import { buildAnalytics } from '../analytics/analytics.service.js';
 import { sanitizeFileName } from '../mentorship/mentor-export.service.js';
+import { csvCell } from '../../utils/csv-safety.util.js';
 import { generatePdf } from '../../utils/universal-export.util.js';
 
 /**
@@ -457,8 +458,7 @@ export const EXPORT_POLICY = Object.freeze({
  * ========================================================================== */
 
 function csvEscape(value: string | number): string {
-  const text = String(value ?? '');
-  return `"${text.replace(/"/g, '""')}"`;
+  return csvCell(value);
 }
 
 function renderCsv(table: ExportTable): Buffer {

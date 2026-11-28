@@ -304,10 +304,10 @@ export const EvidenceUploader: React.FC<EvidenceUploaderProps> = ({
               marginTop: '0.6rem',
               padding: '0.5rem 0.65rem',
               borderRadius: '8px',
-              border: `1px solid ${captured ? '#BBF7D0' : '#FDE68A'}`,
-              backgroundColor: captured ? '#F0FDF4' : '#FFFBEB',
+              border: `1px solid ${captured ? 'var(--tone-success-border)' : 'var(--tone-warning-border)'}`,
+              backgroundColor: captured ? 'var(--tone-success-bg)' : 'var(--tone-warning-bg)',
               fontSize: '0.76rem',
-              color: captured ? '#166534' : '#92400E',
+              color: captured ? 'var(--tone-success-fg)' : 'var(--tone-warning-fg)',
               fontWeight: 600,
             }}
           >
@@ -422,8 +422,8 @@ export const EvidenceUploader: React.FC<EvidenceUploaderProps> = ({
                     gap: '0.6rem',
                     padding: '0.5rem 0.6rem',
                     borderRadius: '8px',
-                    border: `1px solid ${removing ? '#FECACA' : '#E2E8F0'}`,
-                    backgroundColor: removing ? '#FEF2F2' : '#ffffff',
+                    border: `1px solid ${removing ? 'var(--tone-danger-border)' : 'var(--border-color)'}`,
+                    backgroundColor: removing ? 'var(--tone-danger-bg)' : 'var(--surface)',
                     opacity: removing ? 0.65 : 1,
                   }}
                 >
@@ -531,7 +531,7 @@ export const EvidenceUploader: React.FC<EvidenceUploaderProps> = ({
                   <div style={{ fontSize: '0.62rem', color: 'var(--text-tertiary)', marginTop: 1 }}>
                     from {formatBytes(photo.originalBytes)}
                   </div>
-                  <div style={{ fontSize: '0.6rem', color: photo.captureTime ? '#334155' : '#94A3B8', marginTop: 1 }}>
+                  <div style={{ fontSize: '0.6rem', color: photo.captureTime ? 'var(--text-secondary)' : 'var(--text-tertiary)', marginTop: 1 }}>
                     {photo.captureTime
                       ? new Date(photo.captureTime).toLocaleString()
                       : 'Capture time unavailable'}

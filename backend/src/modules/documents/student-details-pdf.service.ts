@@ -45,7 +45,7 @@ async function buildWatermarkedFormCopy(
     const ext = path.extname(diskFileName);
     const stem = ext ? diskFileName.slice(0, -ext.length) : diskFileName;
     const watermarkedName = `${stem}-watermarked${ext || ''}`;
-    fs.writeFileSync(path.join(uploadsDir, watermarkedName), result.buffer);
+    fs.writeFileSync(path.join(uploadsDir, watermarkedName), result.buffer, { mode: 0o600 });
     return {
       watermarkedFileUrl: `/uploads/documents/${watermarkedName}`,
       watermarkStatus: 'applied',
@@ -101,7 +101,7 @@ export async function syncStudentDetailsPdf(
     const diskPath = path.join(UPLOADS_DIR, diskFileName);
 
     // Save physical PDF file (overwrites existing file if already present)
-    fs.writeFileSync(diskPath, Buffer.from(pdfBytes));
+    fs.writeFileSync(diskPath, Buffer.from(pdfBytes), { mode: 0o600 });
 
     const fileUrl = `/uploads/documents/${diskFileName}`;
     const fileName = 'Student Details Form.pdf';

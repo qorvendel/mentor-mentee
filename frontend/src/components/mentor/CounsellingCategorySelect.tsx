@@ -142,7 +142,7 @@ export const CounsellingCategorySelect: React.FC<CounsellingCategorySelectProps>
           padding: '0.5rem 0.85rem',
           cursor: 'pointer',
           fontSize: '0.86rem',
-          color: selectedCategories.length > 0 ? '#0F172A' : '#64748B',
+          color: selectedCategories.length > 0 ? 'var(--text-primary)' : 'var(--text-tertiary)',
         }}
       >
         <span>
@@ -152,7 +152,7 @@ export const CounsellingCategorySelect: React.FC<CounsellingCategorySelectProps>
         </span>
         <ChevronDown
           size={16}
-          color="#64748B"
+          color="var(--text-tertiary)"
           style={{
             transform: isOpen ? 'rotate(180deg)' : 'none',
             transition: 'transform 0.15s ease',
@@ -169,7 +169,7 @@ export const CounsellingCategorySelect: React.FC<CounsellingCategorySelectProps>
             backgroundColor: 'var(--surface)',
             border: '1px solid var(--border-color-hover)',
             borderRadius: '10px',
-            boxShadow: '0 8px 20px rgba(0, 0, 0, 0.1)',
+            boxShadow: 'var(--shadow-md)',
             padding: '0.5rem',
             zIndex: 50,
           }}
@@ -181,7 +181,7 @@ export const CounsellingCategorySelect: React.FC<CounsellingCategorySelectProps>
               textTransform: 'uppercase',
               color: 'var(--text-tertiary)',
               padding: '0.35rem 0.5rem 0.45rem',
-              borderBottom: '1px solid var(--color-slate-100)',
+              borderBottom: '1px solid var(--border-color)',
               marginBottom: '0.35rem',
             }}
           >
@@ -203,7 +203,7 @@ export const CounsellingCategorySelect: React.FC<CounsellingCategorySelectProps>
                     padding: '0.55rem 0.65rem',
                     borderRadius: '6px',
                     cursor: 'pointer',
-                    backgroundColor: isChecked ? '#F0F9FF' : 'transparent',
+                    backgroundColor: isChecked ? 'var(--surface-tint)' : 'transparent',
                     transition: 'background-color 0.12s ease',
                     minHeight: '40px',
                     userSelect: 'none',
@@ -218,20 +218,20 @@ export const CounsellingCategorySelect: React.FC<CounsellingCategorySelectProps>
                       width: '18px',
                       height: '18px',
                       cursor: 'pointer',
-                      accentColor: '#1D4ED8',
+                      accentColor: 'var(--primary)',
                     }}
                   />
                   <span
                     style={{
                       fontSize: '0.88rem',
                       fontWeight: isChecked ? 700 : 500,
-                      color: isChecked ? '#1E40AF' : '#1E293B',
+                      color: isChecked ? 'var(--tone-info-fg)' : 'var(--text-primary)',
                       flex: 1,
                     }}
                   >
                     {cat}
                   </span>
-                  {isChecked && <Check size={15} color="#1D4ED8" />}
+                  {isChecked && <Check size={15} color="var(--tone-info-fg)" />}
                 </label>
               );
             })}

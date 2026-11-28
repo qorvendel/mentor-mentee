@@ -57,6 +57,8 @@ export interface AuthUser {
 
 export interface AuthRequest extends Request {
   user?: AuthUser;
+  /** Signed claims already verified by enforcePasswordChange earlier in the chain. */
+  authClaims?: AuthUser;
 }
 
 import { User } from '../models/index.js';
@@ -69,7 +71,9 @@ export function authenticate(req: AuthRequest, res: Response, next: NextFunction
 
   const token = authHeader.split(' ')[1];
   try {
-    const decoded = jwt.verify(token, JWT_SECRET) as AuthUser;
+    // The global password-change gate already verified this same token for most
+    // routes; reuse those signed claims instead of verifying it twice.
+    const decoded = req.authClaims || (jwt.verify(token, JWT_SECRET) as AuthUser);
     // Enforce server-side revocation/versioning against current user state
     void (async () => {
       try {
@@ -105,7 +109,7 @@ export function optionalAuthenticate(req: AuthRequest, _res: Response, next: Nex
 
   const token = authHeader.split(' ')[1];
   try {
-    const decoded = jwt.verify(token, JWT_SECRET) as AuthUser;
+    const decoded = req.authClaims || (jwt.verify(token, JWT_SECRET) as AuthUser);
     void (async () => {
       try {
         const user: any = await User.findById(decoded.id);
@@ -165,6 +169,7 @@ export function enforcePasswordChange(req: AuthRequest, res: Response, next: Nex
   const token = authHeader.split(' ')[1];
   try {
     const decoded = jwt.verify(token, JWT_SECRET) as AuthUser;
+    req.authClaims = decoded;
     if (decoded.mustChangePassword === true) {
       return sendError(
         res,

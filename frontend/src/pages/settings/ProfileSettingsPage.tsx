@@ -483,13 +483,14 @@ export const ProfileSettingsPage: React.FC = () => {
                 {/* Profile Hero Banner */}
                 <div
                   style={{
-                    background: 'linear-gradient(135deg, #071526 0%, #13315C 100%)',
+                    backgroundColor: '#071526',
+                    backgroundImage: 'linear-gradient(135deg, #071526 0%, #13315C 100%)',
                     borderRadius: 'var(--radius-lg)',
-                    padding: '1.75rem',
+                    padding: 'clamp(1rem, 3vw, 1.75rem)',
                     color: '#ffffff',
                     display: 'flex',
                     alignItems: 'center',
-                    gap: '1.5rem',
+                    gap: '1.25rem',
                     flexWrap: 'wrap',
                     position: 'relative',
                     overflow: 'hidden',
@@ -518,7 +519,7 @@ export const ProfileSettingsPage: React.FC = () => {
                     {initials}
                   </div>
 
-                  <div style={{ flex: 1, minWidth: '240px' }}>
+                  <div style={{ flex: '1 1 200px', minWidth: 0 }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', flexWrap: 'wrap' }}>
                       <h2 style={{ margin: 0, fontSize: '1.45rem', fontWeight: 800, color: '#ffffff' }}>
                         {displayName}

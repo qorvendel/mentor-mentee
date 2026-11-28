@@ -82,8 +82,8 @@ A centralized, enterprise-grade Digital Mentor–Mentee Management and Academic 
 
 1. **Clone the Repository**:
    ```bash
-   git clone https://github.com/vishnu-techub/DIGITAL-MENTOR-MENTEE-.git
-   cd DIGITAL-MENTOR-MENTEE-
+   git clone https://github.com/vishnu-techub/DIGITAL-MENTOR-MENTEE.git
+   cd DIGITAL-MENTOR-MENTEE
    ```
 
 2. **Backend Configuration**:

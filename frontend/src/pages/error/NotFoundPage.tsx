@@ -34,7 +34,7 @@ export const NotFoundPage: React.FC<NotFoundPageProps> = ({ onGoDashboard, onGoB
       code="404"
       title="Page Not Found"
       message="The page you're looking for doesn't exist or may have been moved."
-      icon={<Compass size={32} color="#0B2545" />}
+      icon={<Compass size={32} color="var(--primary)" />}
       primaryAction={{
         label: 'Go to Dashboard',
         onClick: handleDashboard,

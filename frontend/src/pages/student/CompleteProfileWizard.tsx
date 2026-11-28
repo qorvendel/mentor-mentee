@@ -726,10 +726,10 @@ export const CompleteProfileWizard: React.FC<CompleteProfileWizardProps> = ({ on
               <ArrowLeft size={16} /> Back &amp; Edit
             </button>
             <button
-              className="btn"
+              className="btn btn-success"
               onClick={handleSubmitProfile}
               disabled={submitting}
-              style={{ backgroundColor: '#059669', color: '#fff', padding: '0.75rem 2rem', fontSize: '0.95rem' }}
+              style={{ padding: '0.75rem 2rem', fontSize: '0.95rem' }}
             >
               <CheckCircle2 size={18} />
               {submitting ? 'Submitting Profile...' : 'Submit Profile'}

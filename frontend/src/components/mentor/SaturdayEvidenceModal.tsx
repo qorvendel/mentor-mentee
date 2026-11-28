@@ -296,7 +296,7 @@ export const SaturdayEvidenceModal: React.FC<SaturdayEvidenceModalProps> = ({
                         padding: '0.5rem 0.65rem',
                         borderRadius: '6px',
                         border: '1px solid var(--border-color)',
-                        backgroundColor: status === 'PRESENT' ? '#F0FDF4' : '#FEF2F2',
+                        backgroundColor: status === 'PRESENT' ? 'var(--tone-success-bg)' : 'var(--tone-danger-bg)',
                         transition: 'background-color 0.15s',
                       }}
                     >
@@ -318,7 +318,7 @@ export const SaturdayEvidenceModal: React.FC<SaturdayEvidenceModalProps> = ({
                             gap: '0.3rem',
                             fontSize: '0.78rem',
                             fontWeight: 700,
-                            color: status === 'PRESENT' ? '#166534' : 'var(--text-tertiary)',
+                            color: status === 'PRESENT' ? 'var(--tone-success-fg)' : 'var(--text-tertiary)',
                             cursor: 'pointer',
                           }}
                         >
@@ -329,7 +329,7 @@ export const SaturdayEvidenceModal: React.FC<SaturdayEvidenceModalProps> = ({
                             checked={status === 'PRESENT'}
                             onChange={() => setStudentStatus(m.id, 'PRESENT')}
                           />
-                          Present <span style={{ fontSize: '0.68rem', color: '#15803D' }}>(+2 pts)</span>
+                          Present <span style={{ fontSize: '0.68rem', color: 'var(--tone-success-fg)' }}>(+2 pts)</span>
                         </label>
 
                         <label
@@ -339,7 +339,7 @@ export const SaturdayEvidenceModal: React.FC<SaturdayEvidenceModalProps> = ({
                             gap: '0.3rem',
                             fontSize: '0.78rem',
                             fontWeight: 700,
-                            color: status === 'ABSENT' ? '#991B1B' : 'var(--text-tertiary)',
+                            color: status === 'ABSENT' ? 'var(--tone-danger-fg)' : 'var(--text-tertiary)',
                             cursor: 'pointer',
                           }}
                         >
@@ -350,7 +350,7 @@ export const SaturdayEvidenceModal: React.FC<SaturdayEvidenceModalProps> = ({
                             checked={status === 'ABSENT'}
                             onChange={() => setStudentStatus(m.id, 'ABSENT')}
                           />
-                          Absent <span style={{ fontSize: '0.68rem', color: '#B91C1C' }}>(0 pts)</span>
+                          Absent <span style={{ fontSize: '0.68rem', color: 'var(--tone-danger-fg)' }}>(0 pts)</span>
                         </label>
                       </div>
                     </div>

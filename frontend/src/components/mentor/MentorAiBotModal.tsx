@@ -401,7 +401,7 @@ Important: answers are for your reference only and are never written to a studen
                         )}
                       </button>
 
-                      <span style={{ fontSize: 'var(--text-xs)', color: 'var(--slate-400)' }}>{m.timestamp}</span>
+                      <span style={{ fontSize: 'var(--text-xs)', color: 'var(--text-tertiary)' }}>{m.timestamp}</span>
                     </div>
                   )}
                 </div>

@@ -361,6 +361,47 @@ async function main() {
     return `own record 200; another student's record ${foreign.status}`;
   });
 
+  // Auth payloads drive the onboarding gate. Without the derived percentage a
+  // student whose four buckets are complete but who never submitted the wizard
+  // is trapped in the wizard forever.
+  const studentAuth = async (reg: string) => {
+    const r = await http('POST', '/api/auth/login', {
+      body: { username: reg, password: 'Student@123' },
+    });
+    assert(r.status === 200, `login for ${reg} -> ${r.status}`);
+    const token: string = r.body?.data?.token || r.body?.token;
+    assert(token, `login for ${reg} returned no token`);
+    const me = await http('GET', '/api/auth/me', { token });
+    assert(me.status === 200, `GET /api/auth/me for ${reg} -> ${me.status}`);
+    return { loginUser: r.body.data.user, meUser: me.body.data };
+  };
+
+  await check('Auth login payload carries the derived completion contract (the wizard flag alone is not enough)', async () => {
+    const { loginUser } = await studentAuth('731523199001');
+    assertEqual(loginUser.profile_completed, 0, 'stored wizard flag');
+    assertEqual(loginUser.profile_completion_percentage, 100, 'derived percentage');
+    assertEqual(loginUser.profile_completion_missing, [], 'missing buckets');
+    return `login user: flag=0 percentage=100 missing=[] -> gate must let this student through`;
+  });
+
+  await check('GET /api/auth/me carries the same derived completion keys and values', async () => {
+    const { meUser } = await studentAuth('731523199001');
+    for (const key of ['profile_completed', 'profile_completion_percentage', 'profile_completion_missing']) {
+      assert(key in meUser, `/auth/me is missing "${key}"`);
+    }
+    assertEqual(meUser.profile_completion_percentage, 100, 'derived percentage');
+    assertEqual(meUser.profile_completion_missing, [], 'missing buckets');
+    return `/auth/me: percentage=100 missing=[]`;
+  });
+
+  await check('Auth payloads of a genuinely incomplete student stay below 100 and name the missing buckets', async () => {
+    const { loginUser, meUser } = await studentAuth('731523199002');
+    assertEqual(loginUser.profile_completion_percentage, 50, 'login percentage');
+    assertEqual(meUser.profile_completion_percentage, 50, '/auth/me percentage');
+    assertEqual(meUser.profile_completion_missing, ['Contact details', 'Family details'], 'missing buckets');
+    return `flag=0 percentage=50 missing=[Contact details, Family details] -> gate correctly keeps wizard`;
+  });
+
   // ══════════════════════════════════════════════════════════════════════════
   // PART C — frontend invariant (the exact regression)
   // ══════════════════════════════════════════════════════════════════════════
@@ -386,6 +427,14 @@ async function main() {
     assert(!/profile_completion_percentage\s*\?\?/.test(src), 'FacultyDashboard.tsx still has a local fallback expression');
     assert(!/\?\s*100\s*:\s*40/.test(src), 'the fabricated `? 100 : 40` fallback is still present');
     return 'uses getProfileCompletion(); no `?? (… ? 100 : 40)` fallback remains';
+  });
+
+  await check('The student onboarding gate consumes the derived percentage, not just the wizard flag', () => {
+    const src = readFrontend('App.tsx');
+    assert(src.includes('getProfileCompletion('), 'App.tsx does not use the shared helper');
+    assert(src.includes('profile_completion_percentage'), 'App.tsx ignores the server-derived percentage');
+    assert(src.includes('profile_completion_missing'), 'App.tsx ignores the server-derived missing buckets');
+    return 'App.tsx passes profile_completed + percentage + missing through getProfileCompletion()';
   });
 
   await check('The completion helper exposes the normalised view (complete/percent/hasPercent/missing)', () => {

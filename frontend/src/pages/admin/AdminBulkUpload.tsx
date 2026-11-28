@@ -5,6 +5,8 @@ import {
   type BulkValidationResponse,
   type BulkImportResultRow,
   type BulkImportResponse,
+  type DetectedDepartment,
+  type FacultyDepartmentMapping,
 } from '../../api/client';
 import { useToast } from '../../context/ToastContext';
 import { Modal } from '../../components/common/Modal';
@@ -49,6 +51,18 @@ const STATUS_LABEL: Record<string, string> = {
   ALREADY_EXISTS: 'Already Exists',
 };
 
+const DEPT_STATUS_BADGE: Record<DetectedDepartment['status'], string> = {
+  MATCHED: 'badge-success',
+  MAPPED: 'badge-info',
+  UNMATCHED: 'badge-danger',
+};
+
+const DEPT_STATUS_LABEL: Record<DetectedDepartment['status'], string> = {
+  MATCHED: 'Matched',
+  MAPPED: 'Admin-mapped',
+  UNMATCHED: 'Unmatched',
+};
+
 const RESULT_BADGE: Record<BulkImportResultRow['status'], string> = {
   Imported: 'badge-success',
   Skipped: 'badge-warning',
@@ -76,6 +90,15 @@ export const AdminBulkUpload: React.FC = () => {
   const [showConfirmModal, setShowConfirmModal] = useState(false);
   const [importResult, setImportResult] = useState<BulkImportResponse | null>(null);
 
+  const [departmentMappings, setDepartmentMappings] = useState<FacultyDepartmentMapping[]>([]);
+  const [mappingTarget, setMappingTarget] = useState<DetectedDepartment | null>(null);
+  const [mappingAction, setMappingAction] = useState<'map' | 'create'>('map');
+  const [mappingDepartmentId, setMappingDepartmentId] = useState('');
+  const [mappingCode, setMappingCode] = useState('');
+  const [mappingName, setMappingName] = useState('');
+  const [mappingConfirm, setMappingConfirm] = useState(false);
+  const [isApplyingMapping, setIsApplyingMapping] = useState(false);
+
   const resetFlow = () => {
     setSelectedFile(null);
     setPreviewData(null);
@@ -83,6 +106,9 @@ export const AdminBulkUpload: React.FC = () => {
     setSearchQuery('');
     setStatusFilter('ALL');
     setIsDragging(false);
+    setDepartmentMappings([]);
+    setMappingTarget(null);
+    setMappingConfirm(false);
     if (fileInputRef.current) fileInputRef.current.value = '';
   };
 
@@ -92,15 +118,15 @@ export const AdminBulkUpload: React.FC = () => {
     resetFlow();
   };
 
-  const handleDownloadTemplate = async () => {
+  const handleDownloadTemplate = async (format: 'xlsx' | 'csv') => {
     setIsDownloadingTemplate(true);
     try {
       if (activeTarget === 'STUDENTS') {
-        await api.bulkUpload.downloadStudentTemplate();
-        toast.success('Student Excel template downloaded.');
+        await api.bulkUpload.downloadStudentTemplate(format);
+        toast.success(`Student ${format.toUpperCase()} template downloaded.`);
       } else {
-        await api.bulkUpload.downloadFacultyTemplate();
-        toast.success('Faculty Excel template downloaded.');
+        await api.bulkUpload.downloadFacultyTemplate(format);
+        toast.success(`Faculty ${format.toUpperCase()} template downloaded.`);
       }
     } catch (err: any) {
       toast.error(err.message || 'Failed to download template.');
@@ -110,8 +136,10 @@ export const AdminBulkUpload: React.FC = () => {
   };
 
   const validateAndSetFile = (file: File) => {
-    if (!file.name.toLowerCase().endsWith('.xlsx')) {
-      toast.error('Only .xlsx files are supported. CSV and other formats are not accepted.');
+    const isXlsx = file.name.toLowerCase().endsWith('.xlsx');
+    const isCsv = file.name.toLowerCase().endsWith('.csv');
+    if (!isXlsx && !isCsv) {
+      toast.error('Only .xlsx and .csv files are supported.');
       return;
     }
     if (file.size > MAX_FILE_BYTES) {
@@ -121,6 +149,8 @@ export const AdminBulkUpload: React.FC = () => {
     setSelectedFile(file);
     setPreviewData(null);
     setImportResult(null);
+    setDepartmentMappings([]);
+    setMappingTarget(null);
   };
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -141,7 +171,7 @@ export const AdminBulkUpload: React.FC = () => {
 
   const handleValidateFile = async () => {
     if (!selectedFile) {
-      toast.error('Please select an .xlsx file first.');
+      toast.error('Please select an .xlsx or .csv file first.');
       return;
     }
     setIsValidating(true);
@@ -149,7 +179,7 @@ export const AdminBulkUpload: React.FC = () => {
       const response =
         activeTarget === 'STUDENTS'
           ? await api.bulkUpload.validateStudents(selectedFile)
-          : await api.bulkUpload.validateFaculty(selectedFile);
+          : await api.bulkUpload.validateFaculty(selectedFile, departmentMappings);
 
       if (response.success && response.data) {
         setPreviewData(response.data);
@@ -167,6 +197,70 @@ export const AdminBulkUpload: React.FC = () => {
       toast.error(err.message || 'Validation failed. Please check the Excel file format.');
     } finally {
       setIsValidating(false);
+    }
+  };
+
+  const openMappingModal = (detected: DetectedDepartment) => {
+    const existing = departmentMappings.find(
+      (m) => m.source.trim().toLowerCase() === detected.rawName.trim().toLowerCase()
+    );
+    setMappingTarget(detected);
+    setMappingAction(existing?.action ?? 'map');
+    setMappingDepartmentId(existing?.action === 'map' ? existing.departmentId : '');
+    setMappingCode(existing?.action === 'create' ? existing.code : '');
+    setMappingName(existing?.action === 'create' ? existing.name : detected.canonicalName || detected.rawName);
+    setMappingConfirm(false); // every create needs a fresh, explicit confirmation
+  };
+
+  const applyDepartmentMapping = async () => {
+    if (!selectedFile || !mappingTarget) return;
+    if (mappingAction === 'map' && !mappingDepartmentId) {
+      toast.error('Choose the existing department to map this uploaded value to.');
+      return;
+    }
+    if (mappingAction === 'create') {
+      if (!mappingCode.trim() || !mappingName.trim()) {
+        toast.error('Department code and name are required.');
+        return;
+      }
+      if (!mappingConfirm) {
+        toast.error('Confirm the new department before it can be created.');
+        return;
+      }
+    }
+
+    const mapping: FacultyDepartmentMapping =
+      mappingAction === 'map'
+        ? { source: mappingTarget.rawName, action: 'map', departmentId: mappingDepartmentId }
+        : {
+            source: mappingTarget.rawName,
+            action: 'create',
+            code: mappingCode.trim(),
+            name: mappingName.trim(),
+            confirm: true,
+          };
+    const sameKey = (m: FacultyDepartmentMapping) =>
+      m.source.trim().toLowerCase() === mapping.source.trim().toLowerCase();
+    const nextMappings = [...departmentMappings.filter((m) => !sameKey(m)), mapping];
+
+    setIsApplyingMapping(true);
+    try {
+      const response = await api.bulkUpload.validateFaculty(selectedFile, nextMappings);
+      if (response.success && response.data) {
+        setPreviewData(response.data);
+        setDepartmentMappings(nextMappings);
+        setMappingTarget(null);
+        const s = response.data.summary;
+        toast.success(
+          `Department mapping applied — ${s.validRows} row${s.validRows === 1 ? '' : 's'} ready to import.`
+        );
+      } else {
+        toast.error(response.message || 'Department mapping failed.');
+      }
+    } catch (err: any) {
+      toast.error(err.message || 'Department mapping failed.');
+    } finally {
+      setIsApplyingMapping(false);
     }
   };
 
@@ -222,6 +316,9 @@ export const AdminBulkUpload: React.FC = () => {
 
   const summary = previewData?.summary;
   const hasResult = importResult !== null;
+  const departmentResolution =
+    activeTarget === 'FACULTY' && !hasResult ? previewData?.departments : undefined;
+  const hasUnmappedDepartments = (departmentResolution?.unmatched ?? 0) > 0;
 
   const activeStepIndex = hasResult
     ? 3
@@ -253,6 +350,7 @@ export const AdminBulkUpload: React.FC = () => {
         row.name.toLowerCase().includes(q) ||
         row.identifier.toLowerCase().includes(q) ||
         row.department.toLowerCase().includes(q) ||
+        String(raw.academicYear || '').toLowerCase().includes(q) ||
         String(raw.emailAddress || raw.email || '').toLowerCase().includes(q) ||
         String(raw.studentName || raw.fullName || '').toLowerCase().includes(q)
       );
@@ -289,9 +387,9 @@ export const AdminBulkUpload: React.FC = () => {
             Bulk Import Management
           </h1>
           <p className="bu-page-sub">
-            Import {targetLabel} in bulk from Microsoft Excel (<strong>.xlsx</strong>). Every row is
-            validated and previewed before anything is written — existing records are never
-            overwritten automatically.
+            Import {targetLabel} in bulk from Excel (<strong>.xlsx</strong>) or CSV (<strong>.csv</strong>).
+            Every row is validated and previewed before anything is written — existing records are
+            never overwritten automatically.
           </p>
         </div>
         <span className="bu-admin-chip">
@@ -320,8 +418,9 @@ export const AdminBulkUpload: React.FC = () => {
               )}
             </span>
             <span className="bu-selector-desc">
-              25-column student sheet: basic info, family details and schooling/admission
-              particulars. Creates student profiles, login accounts and 8-semester record books.
+              26-column student sheet: basic info (including mandatory Academic Year), family details
+              and schooling/admission particulars. Creates student profiles, login accounts and
+              8-semester record books.
             </span>
           </span>
         </button>
@@ -361,34 +460,43 @@ export const AdminBulkUpload: React.FC = () => {
           </span>
           <div>
             <h2 className="bu-template-title">
-              {activeTarget === 'STUDENTS' ? 'Student' : 'Faculty'} Excel Template
+              {activeTarget === 'STUDENTS' ? 'Student' : 'Faculty'} Templates
             </h2>
             <p className="bu-template-desc">
-              Three sheets — <strong>Instructions</strong>,{' '}
+              Excel: three sheets — <strong>Instructions</strong>,{' '}
               <strong>{activeTarget === 'STUDENTS' ? 'Students' : 'Faculty'}</strong> and{' '}
               <strong>Reference Values</strong> — with live department/batch lists, drop-downs for
-              controlled fields and one clearly marked sample row that can never be imported.
+              controlled fields and one clearly marked sample row. CSV: the identical headers and
+              live sample values in a flat file. Sample rows can never be imported.
             </p>
             <div className="bu-template-meta">
               <span className="badge badge-primary">.xlsx</span>
-              <span className="badge badge-neutral">Drop-downs included</span>
+              <span className="badge badge-primary">.csv</span>
+              <span className="badge badge-neutral">Live department master</span>
               <span className="badge badge-neutral">Max 10 MB</span>
             </div>
           </div>
         </div>
-        <button
-          type="button"
-          className="btn btn-secondary"
-          onClick={handleDownloadTemplate}
-          disabled={isDownloadingTemplate}
-        >
-          {isDownloadingTemplate ? (
-            <RefreshCw className="animate-spin" size={16} aria-hidden="true" />
-          ) : (
+        <div className="bu-template-actions">
+          <button
+            type="button"
+            className="btn btn-secondary"
+            onClick={() => handleDownloadTemplate('xlsx')}
+            disabled={isDownloadingTemplate}
+          >
             <Download size={16} aria-hidden="true" />
-          )}
-          Download {activeTarget === 'STUDENTS' ? 'Student' : 'Faculty'} Template (.xlsx)
-        </button>
+            Download .xlsx
+          </button>
+          <button
+            type="button"
+            className="btn btn-secondary"
+            onClick={() => handleDownloadTemplate('csv')}
+            disabled={isDownloadingTemplate}
+          >
+            <Download size={16} aria-hidden="true" />
+            Download .csv
+          </button>
+        </div>
       </section>
 
       {/* Workflow stepper */}
@@ -437,7 +545,7 @@ export const AdminBulkUpload: React.FC = () => {
               aria-label={
                 selectedFile
                   ? `Selected file ${selectedFile.name}. Press Enter to choose a different file.`
-                  : 'Upload an Excel file. Press Enter or Space to browse.'
+                  : 'Upload an Excel or CSV file. Press Enter or Space to browse.'
               }
               onClick={() => fileInputRef.current?.click()}
               onKeyDown={handleDropzoneKeyDown}
@@ -459,7 +567,7 @@ export const AdminBulkUpload: React.FC = () => {
               <input
                 ref={fileInputRef}
                 type="file"
-                accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+                accept=".xlsx,.csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv"
                 onChange={handleFileChange}
                 style={{ display: 'none' }}
                 tabIndex={-1}
@@ -492,8 +600,8 @@ export const AdminBulkUpload: React.FC = () => {
                     <span className="bu-dropzone-browse">browse</span>
                   </p>
                   <p className="bu-dropzone-hint">
-                    Only <strong>.xlsx</strong> files up to 10 MB are accepted. CSV is not
-                    supported.
+                    Only <strong>.xlsx</strong> and <strong>.csv</strong> files up to 10 MB are
+                    accepted.
                   </p>
                 </>
               )}
@@ -591,6 +699,101 @@ export const AdminBulkUpload: React.FC = () => {
               </div>
             </div>
 
+            {/* Faculty-only: every distinct uploaded department and its resolution */}
+            {activeTarget === 'FACULTY' && departmentResolution && (
+              <section className="bu-dept-panel" aria-label="Department resolution">
+                <div className="bu-dept-panel-head">
+                  <div>
+                    <h3 className="bu-dept-title">
+                      <ShieldCheck size={16} aria-hidden="true" /> Department resolution
+                    </h3>
+                    <p className="bu-dept-sub">
+                      Every distinct value in the uploaded Department column, resolved against the
+                      live Department Master. Case and spacing variants are matched automatically;
+                      unmatched values need your decision before import.
+                    </p>
+                  </div>
+                  <div className="bu-dept-counts">
+                    <span className="badge badge-success">Matched {departmentResolution.matched}</span>
+                    <span className="badge badge-info">Mapped {departmentResolution.mapped}</span>
+                    <span className="badge badge-danger">Unmatched {departmentResolution.unmatched}</span>
+                  </div>
+                </div>
+
+                {departmentResolution.detected.length === 0 ? (
+                  <p className="bu-cell-muted">No Department values were found in the upload.</p>
+                ) : (
+                  <div className="bu-dept-grid">
+                    {departmentResolution.detected.map((dept) => (
+                      <article key={dept.key} className="bu-dept-card">
+                        <div className="bu-dept-card-head">
+                          <strong title={dept.rawName}>{dept.rawName}</strong>
+                          <span className={`badge ${DEPT_STATUS_BADGE[dept.status]}`}>
+                            {DEPT_STATUS_LABEL[dept.status]}
+                          </span>
+                        </div>
+                        <p className="bu-dept-meta">
+                          {dept.rowCount} row{dept.rowCount === 1 ? '' : 's'} · source row
+                          {dept.rowNumbers.length === 1 ? '' : 's'} {dept.rowNumbers.join(', ')}
+                        </p>
+                        <p className="bu-dept-final">
+                          Final department:{' '}
+                          <strong>
+                            {dept.canonicalName && dept.canonicalCode
+                              ? `${dept.canonicalName} (${dept.canonicalCode})`
+                              : '— not resolved —'}
+                          </strong>
+                        </p>
+                        {dept.note && <p className="bu-cell-muted">{dept.note}</p>}
+                        {dept.suggestions && dept.suggestions.length > 0 && (
+                          <p className="bu-dept-suggestions">
+                            Possible matches:{' '}
+                            {dept.suggestions
+                              .map((s) => `${s.name} (${s.code})`)
+                              .join(', ')}
+                          </p>
+                        )}
+                        {dept.status !== 'MATCHED' && (
+                          <button
+                            type="button"
+                            className="btn btn-secondary btn-sm"
+                            onClick={() => openMappingModal(dept)}
+                          >
+                            {dept.status === 'UNMATCHED' ? 'Map or create' : 'Change mapping'}
+                          </button>
+                        )}
+                      </article>
+                    ))}
+                  </div>
+                )}
+
+                {departmentResolution.duplicateGroups.length > 0 && (
+                  <div className="bu-dept-duplicates">
+                    <strong>Possible duplicate department values</strong>
+                    <ul>
+                      {departmentResolution.duplicateGroups.map((group) => (
+                        <li key={group.key}>
+                          {group.variants.map((v) => `"${v}"`).join(' / ')} — rows{' '}
+                          {group.rowNumbers.join(', ')}
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+
+                {hasUnmappedDepartments && (
+                  <div className="notice notice-warning bu-dept-warning">
+                    <AlertTriangle size={16} aria-hidden="true" />
+                    <div>
+                      <strong>Resolve every unmatched department before importing.</strong> Valid
+                      faculty rows for those units are held back — they are not silently rejected.
+                      Map each value to an existing department or confirm creation of a new one.
+                    </div>
+                  </div>
+                )}
+              </section>
+            )}
+
             {/* Search + status filter */}
             <div className="bu-filter-bar">
               <div className="bu-chip-row" role="group" aria-label="Filter rows by status">
@@ -622,7 +825,7 @@ export const AdminBulkUpload: React.FC = () => {
                   type="search"
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="Search by name, ID, department, e-mail…"
+                  placeholder="Search by name, ID, department, academic year, e-mail…"
                   aria-label="Search preview rows"
                 />
               </div>
@@ -668,7 +871,14 @@ export const AdminBulkUpload: React.FC = () => {
                         <td>{row.rowNumber}</td>
                         <td className="bu-cell-strong">{row.identifier || '—'}</td>
                         <td>{row.name || '—'}</td>
-                        <td>{row.department || '—'}</td>
+                        <td>
+                          {row.department || '—'}
+                          {row.departmentNote && (
+                            <div className="bu-cell-muted" title={row.departmentNote}>
+                              {row.departmentNote}
+                            </div>
+                          )}
+                        </td>
                         <td>
                           <PreviewDetails row={row} target={activeTarget} />
                         </td>
@@ -722,14 +932,27 @@ export const AdminBulkUpload: React.FC = () => {
                 )}
                 {previewData.summary.readyForImport === 0 && (
                   <span style={{ fontSize: 'var(--text-sm)', color: 'var(--tone-danger-fg)', fontWeight: 600 }}>
-                    No valid rows to import yet — fix the Excel file and re-upload.
+                    No valid rows to import yet — fix the uploaded file and try again.
+                  </span>
+                )}
+                {hasUnmappedDepartments && (
+                  <span style={{ fontSize: 'var(--text-sm)', color: 'var(--tone-warning-fg)', fontWeight: 600 }}>
+                    Resolve {departmentResolution?.unmatched} unmatched department
+                    {departmentResolution?.unmatched === 1 ? '' : 's'} above to enable import.
                   </span>
                 )}
                 <button
                   type="button"
                   className="btn btn-gold"
                   onClick={() => setShowConfirmModal(true)}
-                  disabled={previewData.summary.readyForImport === 0 || isImporting}
+                  disabled={
+                    previewData.summary.readyForImport === 0 || hasUnmappedDepartments || isImporting
+                  }
+                  title={
+                    hasUnmappedDepartments
+                      ? 'Resolve the unmatched departments above before importing.'
+                      : undefined
+                  }
                 >
                   <Check size={16} aria-hidden="true" />
                   Import {previewData.summary.readyForImport} record
@@ -822,6 +1045,14 @@ export const AdminBulkUpload: React.FC = () => {
                           }`}
                         >
                           {res.reason}
+                          {res.temporaryPassword && (
+                            <span
+                              style={{ display: 'block', marginTop: '0.25rem', fontWeight: 600 }}
+                              title="Copy this one-time password before leaving the page."
+                            >
+                              One-time password: <code>{res.temporaryPassword}</code>
+                            </span>
+                          )}
                         </span>
                       </td>
                     </tr>
@@ -859,6 +1090,116 @@ export const AdminBulkUpload: React.FC = () => {
         )}
       </div>
 
+      {/* Faculty department mapping / confirmed creation */}
+      <Modal
+        isOpen={mappingTarget !== null}
+        onClose={() => setMappingTarget(null)}
+        title="Resolve uploaded department"
+        footer={
+          <>
+            <button type="button" className="btn btn-secondary" onClick={() => setMappingTarget(null)}>
+              Cancel
+            </button>
+            <button
+              type="button"
+              className="btn btn-gold"
+              onClick={applyDepartmentMapping}
+              disabled={isApplyingMapping}
+            >
+              {isApplyingMapping ? (
+                <RefreshCw size={16} className="animate-spin" aria-hidden="true" />
+              ) : (
+                <Check size={16} aria-hidden="true" />
+              )}
+              {mappingAction === 'create' ? 'Confirm & create' : 'Apply mapping'}
+            </button>
+          </>
+        }
+      >
+        {mappingTarget && (
+          <div style={{ display: 'grid', gap: '1rem' }}>
+            <div className="notice notice-info">
+              <Info size={16} aria-hidden="true" />
+              <div>
+                Uploaded value <strong>"{mappingTarget.rawName}"</strong> appears in{' '}
+                {mappingTarget.rowCount} row{mappingTarget.rowCount === 1 ? '' : 's'} (
+                {mappingTarget.rowNumbers.join(', ')}). Nothing is mapped or created until you
+                confirm here.
+              </div>
+            </div>
+
+            <div className="bu-mapping-choice" role="group" aria-label="Resolution action">
+              <button
+                type="button"
+                className={`bu-mapping-option ${mappingAction === 'map' ? 'active' : ''}`}
+                onClick={() => setMappingAction('map')}
+                aria-pressed={mappingAction === 'map'}
+              >
+                Map to an existing department
+              </button>
+              <button
+                type="button"
+                className={`bu-mapping-option ${mappingAction === 'create' ? 'active' : ''}`}
+                onClick={() => setMappingAction('create')}
+                aria-pressed={mappingAction === 'create'}
+              >
+                Create a new department
+              </button>
+            </div>
+
+            {mappingAction === 'map' ? (
+              <label className="bu-field">
+                <span>Department from the live master</span>
+                <select
+                  value={mappingDepartmentId}
+                  onChange={(e) => setMappingDepartmentId(e.target.value)}
+                >
+                  <option value="">Select a department…</option>
+                  {(previewData?.departments?.availableDepartments ?? []).map((dept) => (
+                    <option key={dept.id} value={dept.id}>
+                      {dept.name} ({dept.code})
+                    </option>
+                  ))}
+                </select>
+              </label>
+            ) : (
+              <>
+                <div className="bu-mapping-fields">
+                  <label className="bu-field">
+                    <span>Department code</span>
+                    <input
+                      value={mappingCode}
+                      onChange={(e) => setMappingCode(e.target.value.toUpperCase())}
+                      placeholder="e.g. CHEM"
+                      maxLength={30}
+                    />
+                  </label>
+                  <label className="bu-field">
+                    <span>Department name</span>
+                    <input
+                      value={mappingName}
+                      onChange={(e) => setMappingName(e.target.value)}
+                      placeholder="e.g. Chemistry"
+                    />
+                  </label>
+                </div>
+                <label className="bu-mapping-confirm">
+                  <input
+                    type="checkbox"
+                    checked={mappingConfirm}
+                    onChange={(e) => setMappingConfirm(e.target.checked)}
+                  />
+                  <span>
+                    I confirm this is a real department and want it created in the Department Master.
+                    Existing department IDs are preserved; a misspelled value will not be created.
+                  </span>
+                </label>
+              </>
+            )}
+          </div>
+        )}
+      </Modal>
+
       {/* Confirmation modal */}
       <Modal
         isOpen={showConfirmModal}
@@ -891,8 +1232,8 @@ export const AdminBulkUpload: React.FC = () => {
               <AlertTriangle size={16} aria-hidden="true" />
               <div>
                 <strong>Only valid, new rows are created.</strong> Existing records are never
-                overwritten. New accounts get the default password{' '}
-                <code style={{ fontFamily: 'monospace', fontWeight: 700 }}>Password@123</code>.
+                overwritten. New accounts receive a unique one-time password shown in the import
+                results; each account must change it on first login.
               </div>
             </div>
 
@@ -935,6 +1276,7 @@ const PreviewDetails: React.FC<{ row: BulkPreviewRow; target: UploadTarget }> = 
 
   if (target === 'STUDENTS') {
     const parts = [
+      raw.academicYear && `AY ${raw.academicYear}`,
       raw.academicBatch && `Batch ${raw.academicBatch}`,
       raw.year && `Yr ${raw.year}`,
       raw.section && `Sec ${raw.section}`,

@@ -14,6 +14,12 @@ import { ROLES } from '../../config/constants.js';
 import { calculateArrearStatistics } from '../../utils/arrears.util.js';
 import { isValidId, toLocalId, type LocalId } from '../../services/localId.js';
 import { sendUniversalExport, type UniversalExportTable } from '../../utils/universal-export.util.js';
+import { neutralizeCsvFormula } from '../../utils/csv-safety.util.js';
+
+/** Legacy CSV branch cells: quote RFC-4180 and neutralise spreadsheet formulas. */
+function legacyCsvText(value: unknown): string {
+  return `"${neutralizeCsvFormula(String(value ?? '')).replace(/"/g, '""')}"`;
+}
 
 export async function getDepartmentReport(req: AuthRequest, res: Response) {
   try {
@@ -173,14 +179,14 @@ export async function exportStudents(req: AuthRequest, res: Response) {
       const completedMeetings = meetingCountByStudent.get(key) ?? 0;
 
       return [
-        `"${s.registerNumber}"`,
-        `"${s.fullName}"`,
-        `"${dept.code || ''}"`,
-        `"${batch.name || ''}"`,
-        `"${s.residentialType || 'DAY_SCHOLAR'}"`,
-        `"${s.mobileNumber || ''}"`,
-        `"${s.email || ''}"`,
-        `"${mentorName}"`,
+        legacyCsvText(s.registerNumber),
+        legacyCsvText(s.fullName),
+        legacyCsvText(dept.code || ''),
+        legacyCsvText(batch.name || ''),
+        legacyCsvText(s.residentialType || 'DAY_SCHOLAR'),
+        legacyCsvText(s.mobileNumber || ''),
+        legacyCsvText(s.email || ''),
+        legacyCsvText(mentorName),
         arrearStats.activeArrearsCount,
         arrearStats.historicalArrearsCount,
         completedMeetings,

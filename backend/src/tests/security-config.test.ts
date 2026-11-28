@@ -2,6 +2,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert';
 import {
   buildCorsOptions,
+  normalizeAllowedOrigins,
   parseAllowedOrigins,
   resolveJwtExpiresIn,
   resolveTrustProxy,
@@ -21,6 +22,24 @@ describe('Security configuration', () => {
     );
     assert.deepStrictEqual(parseAllowedOrigins(''), []);
     assert.deepStrictEqual(parseAllowedOrigins(undefined), []);
+  });
+
+  it('completes Render host-only CORS entries to HTTPS origins', async () => {
+    assert.deepStrictEqual(
+      normalizeAllowedOrigins(['app.onrender.com', 'https://app2.onrender.com', 'http://localhost:3000', '*']),
+      ['https://app.onrender.com', 'https://app2.onrender.com', 'http://localhost:3000', '*']
+    );
+    const options = buildCorsOptions('app.onrender.com');
+    const origin = options.origin as (
+      requestOrigin: string | undefined,
+      callback: (err: Error | null, allow?: boolean) => void
+    ) => void;
+    const decide = (requestOrigin: string) =>
+      new Promise<boolean>((resolve, reject) => {
+        origin(requestOrigin, (err, allow) => (err ? reject(err) : resolve(allow === true)));
+      });
+    assert.strictEqual(await decide('https://app.onrender.com'), true);
+    assert.strictEqual(await decide('https://evil.example'), false);
   });
 
   it('keeps the permissive wildcard in development when CLIENT_URL is not configured', () => {
@@ -47,8 +66,17 @@ describe('Security configuration', () => {
     assert.strictEqual(await decide(undefined), true);
   });
 
-  it('honours an explicit wildcard opt-in even in production', () => {
-    assert.strictEqual(buildCorsOptions('*', true).origin, '*');
+  it('fails closed for an explicit wildcard in production', async () => {
+    const options = buildCorsOptions('*', true);
+    const origin = options.origin as (
+      requestOrigin: string | undefined,
+      callback: (err: Error | null, allow?: boolean) => void
+    ) => void;
+    assert.strictEqual(typeof origin, 'function');
+    const allow = await new Promise<boolean>((resolve, reject) => {
+      origin('https://app.example', (err, ok) => (err ? reject(err) : resolve(ok === true)));
+    });
+    assert.strictEqual(allow, false);
   });
 
   it('enforces an exact-origin allowlist when CLIENT_URL is configured', async () => {

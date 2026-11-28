@@ -156,13 +156,13 @@ const BandChip: React.FC<{ status: string | null; label: string | null; pct: num
     );
   }
   const tone: Record<string, { bg: string; fg: string; border: string }> = {
-    DISTINCTION: { bg: '#ECFDF5', fg: '#065F46', border: 'var(--tone-success-border)' },
-    FIRST_CLASS: { bg: '#EFF6FF', fg: '#1E40AF', border: 'var(--tone-info-border)' },
-    SECOND_CLASS: { bg: '#F0F9FF', fg: '#075985', border: 'var(--tone-info-border)' },
-    PASS: { bg: '#FFFBEB', fg: '#92400E', border: 'var(--tone-warning-border)' },
-    NEEDS_IMPROVEMENT: { bg: '#FEF2F2', fg: '#B91C1C', border: 'var(--tone-danger-border)' },
+    DISTINCTION: { bg: 'var(--tone-success-bg)', fg: 'var(--tone-success-fg)', border: 'var(--tone-success-border)' },
+    FIRST_CLASS: { bg: 'var(--tone-info-bg)', fg: 'var(--tone-info-fg)', border: 'var(--tone-info-border)' },
+    SECOND_CLASS: { bg: 'var(--tone-info-bg)', fg: 'var(--tone-info-fg)', border: 'var(--tone-info-border)' },
+    PASS: { bg: 'var(--tone-warning-bg)', fg: 'var(--tone-warning-fg)', border: 'var(--tone-warning-border)' },
+    NEEDS_IMPROVEMENT: { bg: 'var(--tone-danger-bg)', fg: 'var(--tone-danger-fg)', border: 'var(--tone-danger-border)' },
   };
-  const t = tone[status] ?? { bg: 'var(--color-slate-100)', fg: '#475569', border: 'var(--color-slate-200)' };
+  const t = tone[status] ?? { bg: 'var(--tone-neutral-bg)', fg: 'var(--tone-neutral-fg)', border: 'var(--tone-neutral-border)' };
   return (
     <span className="ap-band" style={{ background: t.bg, color: t.fg, borderColor: t.border }}>
       {label}

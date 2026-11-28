@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
+import React, { createContext, useContext, useState, useEffect, useCallback, useMemo } from 'react';
 import { useAuth } from './AuthContext';
 
 export type ThemeMode = 'light' | 'dark' | 'system' | 'midnight' | 'emerald' | 'purple' | 'neutral';
@@ -176,21 +176,24 @@ export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     [user, updatePreferences]
   );
 
+  const value = useMemo(
+    () => ({
+      theme,
+      resolvedTheme,
+      resolvedMode,
+      density,
+      fontSize,
+      reduceAnimations,
+      setTheme,
+      setDensity,
+      setFontSize,
+      setReduceAnimations,
+    }),
+    [theme, resolvedTheme, resolvedMode, density, fontSize, reduceAnimations, setTheme, setDensity, setFontSize, setReduceAnimations]
+  );
+
   return (
-    <ThemeContext.Provider
-      value={{
-        theme,
-        resolvedTheme,
-        resolvedMode,
-        density,
-        fontSize,
-        reduceAnimations,
-        setTheme,
-        setDensity,
-        setFontSize,
-        setReduceAnimations,
-      }}
-    >
+    <ThemeContext.Provider value={value}>
       {children}
     </ThemeContext.Provider>
   );

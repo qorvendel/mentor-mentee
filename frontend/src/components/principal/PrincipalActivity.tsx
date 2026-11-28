@@ -25,9 +25,9 @@ import { formatShortDay } from './PrincipalCharts';
 type AlertTone = 'amber' | 'red' | 'slate';
 
 const ALERT_PAINT: Record<AlertTone, { bg: string; fg: string }> = {
-  amber: { bg: 'var(--color-warning-50)', fg: 'var(--color-warning-600)' },
-  red: { bg: 'var(--color-danger-50)', fg: 'var(--color-danger-600)' },
-  slate: { bg: 'var(--color-slate-100)', fg: 'var(--color-slate-600)' },
+  amber: { bg: 'var(--tone-warning-bg)', fg: 'var(--tone-warning-fg)' },
+  red: { bg: 'var(--tone-danger-bg)', fg: 'var(--tone-danger-fg)' },
+  slate: { bg: 'var(--tone-neutral-bg)', fg: 'var(--tone-neutral-fg)' },
 };
 
 export const PrincipalActivityFeed: React.FC<{ departments: AdminDepartmentRow[] }> = ({

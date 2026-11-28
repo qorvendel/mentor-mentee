@@ -140,9 +140,17 @@ const DrillModal: React.FC<{
   const [data, setData] = useState<AnalyticsDrillResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [searchInput, setSearchInput] = useState('');
+  // Debounce the network query; typing stays instant while the server is asked
+  // only after the user pauses (same 300 ms pattern as the other search bars).
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(1);
   const fetchId = useRef(0);
+
+  useEffect(() => {
+    const timer = setTimeout(() => setSearch(searchInput), 300);
+    return () => clearTimeout(timer);
+  }, [searchInput]);
 
   const load = useCallback(async () => {
     const id = ++fetchId.current;
@@ -204,9 +212,9 @@ const DrillModal: React.FC<{
             <input
               type="search"
               placeholder="Search register number or name"
-              value={search}
+              value={searchInput}
               onChange={(e) => {
-                setSearch(e.target.value);
+                setSearchInput(e.target.value);
                 setPage(1);
               }}
               aria-label="Search the detail list"

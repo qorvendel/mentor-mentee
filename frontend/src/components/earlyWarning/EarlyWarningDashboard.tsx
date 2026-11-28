@@ -50,30 +50,30 @@ const PAGE_SIZE = 25;
 const SEVERITY_CONFIG: Record<string, { label: string; bg: string; text: string; border: string }> = {
   HIGH: {
     label: 'High Severity',
-    bg: '#FEE2E2',
-    text: '#991B1B',
-    border: '#FCA5A5',
+    bg: 'var(--tone-danger-bg)',
+    text: 'var(--tone-danger-fg)',
+    border: 'var(--tone-danger-border)',
   },
   MEDIUM: {
     label: 'Medium Severity',
-    bg: '#FEF3C7',
-    text: '#92400E',
-    border: '#FCD34D',
+    bg: 'var(--tone-warning-bg)',
+    text: 'var(--tone-warning-fg)',
+    border: 'var(--tone-warning-border)',
   },
   LOW: {
     label: 'Low Severity',
-    bg: '#EFF6FF',
-    text: '#1E40AF',
-    border: '#BFDBFE',
+    bg: 'var(--tone-info-bg)',
+    text: 'var(--tone-info-fg)',
+    border: 'var(--tone-info-border)',
   },
 };
 
 const STATUS_CONFIG: Record<string, { label: string; bg: string; text: string; border: string }> = {
-  OPEN: { label: 'Open', bg: '#EFF6FF', text: '#1E40AF', border: '#BFDBFE' },
-  ACKNOWLEDGED: { label: 'Acknowledged', bg: '#F3E8FF', text: '#6B21A8', border: '#D8B4FE' },
-  IN_PROGRESS: { label: 'In Progress', bg: '#FEF3C7', text: '#92400E', border: '#FCD34D' },
-  RESOLVED: { label: 'Resolved', bg: '#ECFDF5', text: '#065F46', border: '#A7F3D0' },
-  DISMISSED: { label: 'Dismissed', bg: '#F1F5F9', text: '#475569', border: '#CBD5E1' },
+  OPEN: { label: 'Open', bg: 'var(--tone-info-bg)', text: 'var(--tone-info-fg)', border: 'var(--tone-info-border)' },
+  ACKNOWLEDGED: { label: 'Acknowledged', bg: 'var(--tone-violet-bg)', text: 'var(--tone-violet-fg)', border: 'var(--border-color)' },
+  IN_PROGRESS: { label: 'In Progress', bg: 'var(--tone-warning-bg)', text: 'var(--tone-warning-fg)', border: 'var(--tone-warning-border)' },
+  RESOLVED: { label: 'Resolved', bg: 'var(--tone-success-bg)', text: 'var(--tone-success-fg)', border: 'var(--tone-success-border)' },
+  DISMISSED: { label: 'Dismissed', bg: 'var(--tone-neutral-bg)', text: 'var(--tone-neutral-fg)', border: 'var(--tone-neutral-border)' },
 };
 
 function formatFollowUpDate(dateStr?: string | null): string {
@@ -585,7 +585,7 @@ export const EarlyWarningDashboard: React.FC = () => {
       {/* Empty State */}
       {data && !error && data.students.length === 0 && (
         <EmptyState
-          icon={<ShieldCheck size={32} style={{ color: '#1e3a8a' }} />}
+          icon={<ShieldCheck size={32} style={{ color: 'var(--primary)' }} />}
           title={
             hasFilters
               ? 'No warnings match these filters'

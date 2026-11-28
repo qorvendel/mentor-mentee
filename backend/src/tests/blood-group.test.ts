@@ -317,7 +317,7 @@ async function main() {
 
     // Headers
     dataSheet.addRow([
-      'Student Name', 'Register No.', 'Department', 'Academic Batch', 'Year', 'Section',
+      'Student Name', 'Register No.', 'Department', 'Academic Batch', 'Academic Year', 'Year', 'Section',
       'Residential Status', 'Blood Group', 'Mobile', 'Date of Birth', 'Email Address',
       "Father's Name", 'Father Contact', "Father's Occupation / Job",
       "Mother's Name", 'Mother Contact', "Mother's Occupation / Job", 'Permanent Address',
@@ -327,7 +327,7 @@ async function main() {
 
     // Sample row
     dataSheet.addRow([
-      'SAMPLE Student', 'SAMPLE001', 'CSE', '2023-2027', '2', 'A',
+      'SAMPLE Student', 'SAMPLE001', 'CSE', '2023-2027', '2026-2027', '2', 'A',
       'Day Scholar', 'A+', '9000000000', '2006-01-01', 'sample@ksrce.test',
       'Father', '9000000001', 'Job', 'Mother', '9000000002', 'Job', 'Address',
       '450', 'School', '450', 'School', '180', 'Counselling', 'Nil',
@@ -335,7 +335,7 @@ async function main() {
 
     // Row 1: Detailed A subgroup (A1+)
     dataSheet.addRow([
-      'A1 Student', '713823BG010', 'CSE', '2023-2027', '2', 'A',
+      'A1 Student', '713823BG010', 'CSE', '2023-2027', '2026-2027', '2', 'A',
       'Day Scholar', 'A1+', '9876543210', '2006-01-01', 'a1@ksrce.test',
       'Father', '9876543211', 'Job', 'Mother', '9876543212', 'Job', 'Address',
       '450', 'School', '450', 'School', '180', 'Counselling', 'Nil',
@@ -343,7 +343,7 @@ async function main() {
 
     // Row 2: Detailed AB subgroup (A2B-)
     dataSheet.addRow([
-      'A2B Student', '713823BG011', 'CSE', '2023-2027', '2', 'A',
+      'A2B Student', '713823BG011', 'CSE', '2023-2027', '2026-2027', '2', 'A',
       'Hosteller', 'A2B-', '9876543220', '2006-01-01', 'a2b@ksrce.test',
       'Father', '9876543221', 'Job', 'Mother', '9876543222', 'Job', 'Address',
       '450', 'School', '450', 'School', '180', 'Counselling', 'Nil',
@@ -351,7 +351,7 @@ async function main() {
 
     // Row 3: Rare phenotype (Bombay (Oh))
     dataSheet.addRow([
-      'Bombay Student', '713823BG012', 'CSE', '2023-2027', '2', 'A',
+      'Bombay Student', '713823BG012', 'CSE', '2023-2027', '2026-2027', '2', 'A',
       'Day Scholar', 'Bombay (Oh)', '9876543230', '2006-01-01', 'bombay@ksrce.test',
       'Father', '9876543231', 'Job', 'Mother', '9876543232', 'Job', 'Address',
       '450', 'School', '450', 'School', '180', 'Counselling', 'Nil',
@@ -359,7 +359,7 @@ async function main() {
 
     // Row 4: Invalid blood group
     dataSheet.addRow([
-      'Bad Blood Student', '713823BG013', 'CSE', '2023-2027', '2', 'A',
+      'Bad Blood Student', '713823BG013', 'CSE', '2023-2027', '2026-2027', '2', 'A',
       'Day Scholar', 'InvalidGroupXYZ', '9876543240', '2006-01-01', 'bad@ksrce.test',
       'Father', '9876543241', 'Job', 'Mother', '9876543242', 'Job', 'Address',
       '450', 'School', '450', 'School', '180', 'Counselling', 'Nil',

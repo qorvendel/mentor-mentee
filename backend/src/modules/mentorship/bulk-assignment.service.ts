@@ -34,6 +34,7 @@ import { toIdString } from '../../utils/access.util.js';
 import { isValidId, toLocalId } from '../../services/localId.js';
 import { AuthUser } from '../../middleware/auth.middleware.js';
 import { ROLES } from '../../config/constants.js';
+import { neutralizeCsvFormula } from '../../utils/csv-safety.util.js';
 
 /* -------------------------------------------------------------------------
  * Limits & constants
@@ -320,7 +321,7 @@ export function generateAssignmentTemplateCsv(): string {
 }
 
 function csvEscape(value: string): string {
-  const v = value ?? '';
+  const v = neutralizeCsvFormula(value ?? '');
   return /[",\r\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v;
 }
 
@@ -928,12 +929,15 @@ export async function executeBulkAssignment(
           message: `Student ${student.fullName} (${student.registerNumber}) has been reassigned to you.`,
           relatedEntityId: created._id.toString(),
         });
-        if (currentAssignment.mentor?._id) {
+        // The recipient is a USER id, not the Faculty record id, and the event
+        // identity is the assignment that just ended — exactly as in the single
+        // reassignment path. Otherwise the previous mentor never sees the notice.
+        if (previousMentorUser._id) {
           await safeNotify({
-            user: String(currentAssignment.mentor._id),
+            user: String(previousMentorUser._id),
             title: 'Mentee Reassignment Completed',
             message: `Student ${student.fullName} (${student.registerNumber}) has been transferred to ${mentorUser.fullName || 'another mentor'}.`,
-            relatedEntityId: created._id.toString(),
+            relatedEntityId: currentAssignment._id.toString(),
           });
         }
 

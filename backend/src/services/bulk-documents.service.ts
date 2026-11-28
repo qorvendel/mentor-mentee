@@ -18,6 +18,7 @@
  */
 import JSZip from 'jszip';
 import path from 'path';
+import { neutralizeCsvFormula } from '../utils/csv-safety.util.js';
 
 export interface BulkArchiveEntry {
   /** Folder segments beneath the archive root, e.g. ['Students', 'Jane Doe_731...']. */
@@ -134,9 +135,13 @@ export function createArchive(entries: BulkArchiveEntry[]): JSZip {
   return zip;
 }
 
-/** Quote one CSV field per RFC 4180 when it contains a delimiter, quote or newline. */
+/**
+ * Quote one CSV field per RFC 4180 when it contains a delimiter, quote or
+ * newline. Names and titles come from stored records, so formula-looking text
+ * is neutralised before quoting to prevent spreadsheet formula injection.
+ */
 function csvField(value: unknown): string {
-  const s = value === null || value === undefined ? '' : String(value);
+  const s = neutralizeCsvFormula(value === null || value === undefined ? '' : String(value));
   if (/[",\r\n]/.test(s)) {
     return `"${s.replace(/"/g, '""')}"`;
   }

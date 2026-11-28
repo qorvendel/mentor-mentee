@@ -28,7 +28,19 @@ import { isValidId, toLocalId, type LocalId } from '../../services/localId.js';
 import { buildEvidenceViews, normaliseEvidenceRefs } from '../counselling/evidence.service.js';
 import { renderRecordBookHtmlToPdf } from './record-book-html.service.js';
 import { drawInstitutionalHeaderJsPdf } from './institutional-header.js';
-import { collectRecordBookData, collectStudentDocumentArchive } from './record-book-html.data.js';
+import {
+  collectMentoringEvidenceViews,
+  collectRecordBookData,
+  collectStudentDocumentArchive,
+  evidenceAccuracy,
+  evidenceCaption,
+  evidenceCapturedBy,
+  evidenceContextLabel,
+  evidenceDate,
+  evidenceLocation,
+  evidenceSourceLabel,
+  formatEvidenceTimestamp,
+} from './record-book-html.data.js';
 
 let logoBase64: string | null = null;
 try {
@@ -293,6 +305,21 @@ export async function generateStudentPdf(
     })
   );
 
+  // 9B. Mentoring evidence photographs — all records linked to this student,
+  // independent of the workflow that uploaded them. Read-only PDF input.
+  const referencedEvidenceIds = [
+    ...meetingDocs.flatMap((m: any) =>
+      normaliseEvidenceRefs(m.evidence).map((ref: any) => ref.evidenceId)
+    ),
+    ...counsellingDocs.flatMap((c: any) =>
+      normaliseEvidenceRefs(c.evidence).map((ref: any) => ref.evidenceId)
+    ),
+  ];
+  const mentoringEvidence =
+    mode === 'internal'
+      ? []
+      : await collectMentoringEvidenceViews(studentDoc._id, referencedEvidenceIds);
+
   // 10. Monthly Progress Records
   const progressDocs = await MonthlyProgress.find({ student: studentDoc._id })
     .populate({ path: 'mentor', populate: { path: 'user' } })
@@ -426,10 +453,17 @@ export async function generateStudentPdf(
 
   // Section numbers differ per document type: the full record book numbers
   // every section in one long sequence, the focused mentor-documents download
-  // uses its own short sequence. Titles are identical either way.
+  // uses its own short sequence. Optional sections advance the counter only
+  // when they are actually printed, so no number is ever skipped.
   const numbered = (fullNo: number, docsNo: number, title: string): string =>
     `${mode === 'full' ? fullNo : docsNo}. ${title}`;
-  const documentsSectionNo = mode === 'full' ? 10 : 5;
+  const hasArrearHistory = mode === 'full' && (arrearStats.arrearHistory?.length || 0) > 0;
+  const hasMonthlyProgress = mode === 'full' && monthlyProgress.length > 0;
+  // Sections 1–3 are fixed; from here on the counter follows the printed order.
+  let nextSectionNo = 4;
+  // Also read by the annexure embedding notices, which live outside the mode
+  // branch below. The focused download always numbers its archive as section 5.
+  let documentsSectionNo = 5;
 
   // ---- Internal assessment section (modes: full + internal) ----------------
   // Subject-wise IA1/IA2/End-Semester marks grouped under semester sub-headers.
@@ -474,18 +508,18 @@ export async function generateStudentPdf(
       theme: 'grid',
       head: [
         [{ content: sectionLabel, colSpan: 6, styles: { fillColor: primaryColor, textColor: [255, 255, 255], fontStyle: 'bold' } }],
-        ['Subject Code', 'Subject Name', 'IA1 (out of 50)', 'IA2 (out of 50)', 'End Semester (out of 100)', 'Total (of recorded marks)'],
+        ['Subject Code', 'Subject Name', 'IA1 / 50', 'IA2 / 50', 'End Sem / 100', 'Total'],
       ],
       body,
       headStyles: { fillColor: [40, 60, 90], textColor: [255, 255, 255], fontSize: 8, fontStyle: 'bold', halign: 'center' },
       styles: { fontSize: 8, cellPadding: 1.8, halign: 'center' },
       columnStyles: {
         0: { fontStyle: 'bold', halign: 'left', cellWidth: 26 },
-        1: { halign: 'left', cellWidth: 52 },
-        2: { cellWidth: 22 },
-        3: { cellWidth: 22 },
-        4: { cellWidth: 30 },
-        5: { cellWidth: 30 },
+        1: { halign: 'left', cellWidth: 62 },
+        2: { cellWidth: 21 },
+        3: { cellWidth: 21 },
+        4: { cellWidth: 28 },
+        5: { cellWidth: 24 },
       },
     });
 
@@ -503,32 +537,71 @@ export async function generateStudentPdf(
     }
   };
 
-  // ---- Photo evidence pages (modes: full + mentor-documents) ---------------
-  // One grid of every evidence photo the student's mentoring records point at,
-  // deduplicated by evidence id (a shared Saturday photo appears once), with a
-  // caption naming the record it belongs to and the stored file metadata.
-  const collectPhotoItems = (): Array<{ caption: string; view: any }> => {
+  // ---- Mentoring evidence pages (modes: full + mentor-documents) -----------
+  // Every evidence record linked to the student is printed here, whether it was
+  // uploaded from a Saturday meeting or an individual mentoring record. The
+  // removed counselling presentation is NOT restored; the neutral evidence data
+  // is simply independent of that workflow.
+  const collectMentoringEvidenceItems = (): Array<{ caption: string; view: any }> => {
     const items: Array<{ caption: string; view: any }> = [];
     const seen = new Set<string>();
-    const push = (views: any[], caption: string) => {
-      for (const v of views || []) {
-        const key = String(v?.evidenceId || '');
-        if (!key || seen.has(key)) continue;
-        seen.add(key);
-        items.push({ caption, view: v });
-      }
-    };
-    for (const m of meetings as any[]) {
-      push(m.evidence, `Saturday Meeting \u2022 ${m.meeting_date}`);
-    }
-    for (const c of counsellingRecords as any[]) {
-      push(c.evidence, `Counselling \u2022 ${c.session_date} \u2022 ${c.category}`);
+    for (const view of mentoringEvidence as any[]) {
+      const key = String(view?.evidenceId || '');
+      if (!key || seen.has(key)) continue;
+      seen.add(key);
+      items.push({
+        caption: evidenceCaption(view, currentMentor?.mentor_name || ''),
+        view,
+      });
     }
     return items;
   };
 
-  const drawPhotoEvidence = (sectionLabel: string): void => {
-    const photoItems = collectPhotoItems();
+  const drawMentoringEvidenceMetadata = (sectionLabel: string): void => {
+    const items = collectMentoringEvidenceItems();
+    if (items.length === 0) return;
+    if (currentY > pageHeight - 60) {
+      doc.addPage();
+      renderHeader(false);
+      currentY = 38;
+    }
+    const sizeText = (view: any): string =>
+      view.fileSize != null ? `${(Number(view.fileSize) / 1024).toFixed(1)} KB` : 'Size not recorded';
+
+    autoTable(doc, {
+      startY: currentY,
+      margin: { left: margin, right: margin },
+      theme: 'grid',
+      head: [
+        [{ content: `${sectionLabel} — ${items.length} RECORD(S) ON FILE`, colSpan: 7, styles: { fillColor: primaryColor, textColor: [255, 255, 255], fontStyle: 'bold' } }],
+        ['#', 'Evidence Date', 'File Name / Size', 'Capture Time', 'Location / GPS Accuracy', 'Captured By / Mentor', 'Source'],
+      ],
+      body: items.map(({ view }, index) => [
+        String(index + 1),
+        evidenceDate(view),
+        `${view.fileName || '-'}\n${sizeText(view)}`,
+        formatEvidenceTimestamp(view.captureTime || view.locationCapturedAt),
+        `${evidenceLocation(view)}\nGPS ${evidenceAccuracy(view)}`,
+        evidenceCapturedBy(view, currentMentor?.mentor_name || ''),
+        evidenceSourceLabel(view),
+      ]),
+      headStyles: { fillColor: [40, 60, 90], textColor: [255, 255, 255], fontSize: 7, fontStyle: 'bold' },
+      styles: { fontSize: 7, cellPadding: 1.5, valign: 'top' },
+      columnStyles: {
+        0: { cellWidth: 7, halign: 'center', fontStyle: 'bold' },
+        1: { cellWidth: 20 },
+        2: { cellWidth: 40 },
+        3: { cellWidth: 30 },
+        4: { cellWidth: 36 },
+        5: { cellWidth: 26 },
+        6: { cellWidth: 23 },
+      },
+    });
+    currentY = (doc as any).lastAutoTable.finalY + 6;
+  };
+
+  const drawPhotoEvidence = (): void => {
+    const photoItems = collectMentoringEvidenceItems();
     if (photoItems.length === 0) return;
     const shown = photoItems.slice(0, EMBED_LIMITS.photos);
     photosUnavailable = 0;
@@ -537,11 +610,12 @@ export async function generateStudentPdf(
     renderHeader(false);
     currentY = 38;
 
+    const heading = `MENTORING EVIDENCE PHOTOS — ${photoItems.length} PHOTO(S) ON RECORD`;
     const drawHeading = () => {
       doc.setFont('helvetica', 'bold');
       doc.setFontSize(9.5);
       doc.setTextColor(primaryColor[0], primaryColor[1], primaryColor[2]);
-      doc.text(`${sectionLabel} — ${photoItems.length} PHOTO(S) ON RECORD`, margin, currentY);
+      doc.text(heading, margin, currentY);
       doc.setDrawColor(goldColor[0], goldColor[1], goldColor[2]);
       doc.setLineWidth(0.6);
       doc.line(margin, currentY + 1.5, pageWidth - margin, currentY + 1.5);
@@ -549,37 +623,51 @@ export async function generateStudentPdf(
     };
     drawHeading();
 
-    const truncateToWidth = (text: string, maxWidth: number): string => {
-      const lines = doc.splitTextToSize(text, maxWidth) as string[];
-      if (lines.length <= 1) return text;
-      const first = lines[0];
-      return first.length > 1 ? `${first.slice(0, -1)}…` : `${first}…`;
-    };
-
     const gap = 6;
     const cellW = (pageWidth - margin * 2 - gap) / 2;
-    const imgBoxH = 40;
-    const cellH = imgBoxH + 12;
+    const imgBoxH = 34;
+    const textW = cellW - 4;
+    const lineH = 2.6;
+    let col = 0;
+    let rowHeight = 0;
 
     for (let i = 0; i < shown.length; i++) {
-      const col = i % 2;
-      if (col === 0 && currentY + cellH > pageHeight - 18) {
+      const { caption, view } = shown[i];
+      const sizeLabel =
+        view.fileSize != null ? ` — ${(Number(view.fileSize) / 1024).toFixed(1)} KB` : '';
+      const details: string[] = [
+        `${i + 1}. ${caption}`,
+        `${view.fileName || 'photo'}${sizeLabel}`,
+      ];
+      const capturedBy = evidenceCapturedBy(view, currentMentor?.mentor_name || '');
+      if (capturedBy !== '-') details.push(`Captured by: ${capturedBy}`);
+      const location = evidenceLocation(view);
+      if (location !== '-') details.push(`Location: ${location}`);
+      const accuracy = evidenceAccuracy(view);
+      if (accuracy !== '-') details.push(`GPS accuracy: ${accuracy}`);
+      const uploadTime = formatEvidenceTimestamp(view.uploadedAt || view.serverUploadedAt);
+      if (uploadTime !== '-') details.push(`Uploaded: ${uploadTime}`);
+
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(6.4);
+      const detailLines = details.flatMap((line) => doc.splitTextToSize(line, textW) as string[]);
+      const cellH = imgBoxH + 2 + detailLines.length * lineH + 2;
+      if (currentY + cellH > pageHeight - 18) {
         doc.addPage();
         renderHeader(false);
         currentY = 38;
         drawHeading();
+        col = 0;
+        rowHeight = 0;
       }
 
-      const { caption, view } = shown[i];
       const x = margin + col * (cellW + gap);
-
-      // Frame for the photo cell.
       doc.setDrawColor(215, 215, 215);
       doc.setLineWidth(0.3);
       doc.roundedRect(x, currentY, cellW, imgBoxH, 1.5, 1.5, 'S');
 
-      // Resolve the bytes through the SAME uploads resolver every other part of
-      // the application uses, then trust the content sniff over the MIME claim.
+      // Resolve bytes through the SAME uploads resolver used everywhere else,
+      // then trust the sniffed content type over the declared MIME value.
       let drawn = false;
       try {
         const located = locateStoredUpload(view.storedPath, {
@@ -618,7 +706,6 @@ export async function generateStudentPdf(
       }
 
       if (!drawn) {
-        // Never silently drop a photo: the cell states the failure in place.
         photosUnavailable++;
         doc.setFont('helvetica', 'italic');
         doc.setFontSize(7);
@@ -627,16 +714,23 @@ export async function generateStudentPdf(
       }
 
       doc.setFont('helvetica', 'normal');
-      doc.setFontSize(6.5);
+      doc.setFontSize(6.4);
       doc.setTextColor(90, 90, 90);
-      doc.text(truncateToWidth(`${i + 1}. ${caption}`, cellW), x, currentY + imgBoxH + 4);
-      const sizeLabel =
-        view.fileSize != null ? ` — ${(Number(view.fileSize) / 1024).toFixed(1)} KB` : '';
-      doc.text(truncateToWidth(`${view.fileName || 'photo'}${sizeLabel}`, cellW), x, currentY + imgBoxH + 7.5);
+      let detailY = currentY + imgBoxH + 2;
+      for (const line of detailLines) {
+        doc.text(line, x, detailY);
+        detailY += lineH;
+      }
 
-      if (col === 1) currentY += cellH;
+      col += 1;
+      rowHeight = Math.max(rowHeight, cellH);
+      if (col === 2) {
+        currentY += rowHeight + 2;
+        col = 0;
+        rowHeight = 0;
+      }
     }
-    if (shown.length % 2 === 1) currentY += cellH;
+    if (col === 1) currentY += rowHeight + 2;
 
     if (photoItems.length > shown.length) {
       doc.setFont('helvetica', 'italic');
@@ -694,49 +788,78 @@ export async function generateStudentPdf(
           ],
         ],
         styles: { fontSize: 8.5, cellPadding: 2.2 },
+        columnStyles: {
+          0: { cellWidth: 36 },
+          1: { cellWidth: 56 },
+          2: { cellWidth: 36 },
+          3: { cellWidth: 54 },
+        },
       });
 
       currentY = (doc as any).lastAutoTable.finalY + 6;
 
       // SECTION 2: ADMISSION & SCHOOLING DETAILS
+      // Counselling-derived admission values stay in JSON but are not printed;
+      // only lateral-entry and management modes have a PDF admission-mode cell.
+      const admissionMode =
+        school?.admission_type === 'LATERAL_ENTRY'
+          ? 'LATERAL ENTRY'
+          : school?.admission_type === 'MANAGEMENT'
+            ? 'MANAGEMENT'
+            : '';
+      const cutoffValue = school?.cutoff_mark ? `${school.cutoff_mark} / 200` : 'N/A';
+      const cutoffRow: any[] = [
+        { content: 'TNEA Cut-off Mark:', styles: { fontStyle: 'bold', fillColor: [248, 249, 250] } },
+        admissionMode
+          ? cutoffValue
+          : { content: cutoffValue, colSpan: 3, styles: { fillColor: [248, 249, 250] } },
+      ];
+      if (admissionMode) {
+        cutoffRow.push(
+          { content: 'Admission Mode:', styles: { fontStyle: 'bold', fillColor: [248, 249, 250] } },
+          admissionMode
+        );
+      }
+      const section2Rows: any[][] = [
+        [
+          { content: '10th Mark & School:', styles: { fontStyle: 'bold', fillColor: [248, 249, 250] } },
+          `${school?.tenth_mark ? `${school.tenth_mark}/500` : 'N/A'} — ${school?.tenth_school || 'N/A'}`,
+          { content: '12th Mark & School:', styles: { fontStyle: 'bold', fillColor: [248, 249, 250] } },
+          `${school?.twelfth_mark ? `${school.twelfth_mark}/600` : 'N/A'} — ${school?.twelfth_school || 'N/A'}`,
+        ],
+        cutoffRow,
+        ...(school?.admission_type === 'LATERAL_ENTRY' && school?.lateral_entry ? [
+          [
+            { content: 'Lateral Entry College:', styles: { fontStyle: 'bold' as const, fillColor: [248, 249, 250] } },
+            `${school.lateral_entry.previousCollegeName || school.lateral_entry.previousInstitution || 'N/A'}`,
+            { content: 'Previous Course / Diploma:', styles: { fontStyle: 'bold' as const, fillColor: [248, 249, 250] } },
+            `${school.lateral_entry.previousCourseDiploma || school.lateral_entry.previousCourse || 'N/A'}`,
+          ] as any,
+          [
+            { content: 'Previous Institution:', styles: { fontStyle: 'bold' as const, fillColor: [248, 249, 250] } },
+            `${school.lateral_entry.previousInstitution || 'N/A'}`,
+            { content: 'Qualification & Adm Year:', styles: { fontStyle: 'bold' as const, fillColor: [248, 249, 250] } },
+            `${school.lateral_entry.previousQualificationDetails || 'N/A'} (Adm: ${school.lateral_entry.admissionYear || 'N/A'})`,
+          ] as any,
+        ] : []),
+        [
+          { content: 'Scholarship Details:', styles: { fontStyle: 'bold' as const, fillColor: [248, 249, 250] } },
+          { content: school?.scholarship_details || 'Nil', colSpan: 3 },
+        ],
+      ];
       autoTable(doc, {
         startY: currentY,
         margin: { left: margin, right: margin },
         theme: 'grid',
         head: [[{ content: '2. SCHOOLING & ADMISSION PARTICULARS', colSpan: 4, styles: { fillColor: primaryColor, textColor: [255, 255, 255], fontStyle: 'bold' } }]],
-        body: [
-          [
-            { content: '10th Mark & School:', styles: { fontStyle: 'bold', fillColor: [248, 249, 250] } },
-            `${school?.tenth_mark ? `${school.tenth_mark}/500` : 'N/A'} — ${school?.tenth_school || 'N/A'}`,
-            { content: '12th Mark & School:', styles: { fontStyle: 'bold', fillColor: [248, 249, 250] } },
-            `${school?.twelfth_mark ? `${school.twelfth_mark}/600` : 'N/A'} — ${school?.twelfth_school || 'N/A'}`,
-          ],
-          [
-            { content: 'TNEA Cut-off Mark:', styles: { fontStyle: 'bold', fillColor: [248, 249, 250] } },
-            school?.cutoff_mark ? `${school.cutoff_mark} / 200` : 'N/A',
-            { content: 'Admission Mode:', styles: { fontStyle: 'bold', fillColor: [248, 249, 250] } },
-            school?.admission_type === 'LATERAL_ENTRY' ? 'LATERAL ENTRY' : school?.admission_type === 'MANAGEMENT' ? 'MANAGEMENT' : 'COUNSELLING',
-          ],
-          ...(school?.admission_type === 'LATERAL_ENTRY' && school?.lateral_entry ? [
-            [
-              { content: 'Lateral Entry College:', styles: { fontStyle: 'bold' as const, fillColor: [248, 249, 250] } },
-              `${school.lateral_entry.previousCollegeName || school.lateral_entry.previousInstitution || 'N/A'}`,
-              { content: 'Previous Course / Diploma:', styles: { fontStyle: 'bold' as const, fillColor: [248, 249, 250] } },
-              `${school.lateral_entry.previousCourseDiploma || school.lateral_entry.previousCourse || 'N/A'}`,
-            ] as any,
-            [
-              { content: 'Previous Institution:', styles: { fontStyle: 'bold' as const, fillColor: [248, 249, 250] } },
-              `${school.lateral_entry.previousInstitution || 'N/A'}`,
-              { content: 'Qualification & Adm Year:', styles: { fontStyle: 'bold' as const, fillColor: [248, 249, 250] } },
-              `${school.lateral_entry.previousQualificationDetails || 'N/A'} (Adm: ${school.lateral_entry.admissionYear || 'N/A'})`,
-            ] as any,
-          ] : []),
-          [
-            { content: 'Scholarship Details:', styles: { fontStyle: 'bold' as const, fillColor: [248, 249, 250] } },
-            { content: school?.scholarship_details || 'Nil', colSpan: 3 },
-          ],
-        ],
+        body: section2Rows,
         styles: { fontSize: 8.5, cellPadding: 2.2 },
+        columnStyles: {
+          0: { cellWidth: 36 },
+          1: { cellWidth: 56 },
+          2: { cellWidth: 36 },
+          3: { cellWidth: 54 },
+        },
       });
 
       currentY = (doc as any).lastAutoTable.finalY + 6;
@@ -771,7 +894,7 @@ export async function generateStudentPdf(
             colSpan: 6,
             styles: { fillColor: primaryColor, textColor: [255, 255, 255], fontStyle: 'bold' },
           }],
-          ['Semester', 'CGPA', 'SGPA', 'Semester Arrears', 'Arrear Subjects', 'Clearance Remarks & Status'],
+          ['Semester', 'CGPA', 'SGPA', 'Arrears', 'Arrear Subjects', 'Status / Remarks'],
         ],
         body: semesterRows,
         headStyles: { fillColor: [40, 60, 90], textColor: [255, 255, 255], fontSize: 8, fontStyle: 'bold', halign: 'center' },
@@ -780,8 +903,8 @@ export async function generateStudentPdf(
           0: { fontStyle: 'bold', halign: 'left', cellWidth: 26 },
           1: { cellWidth: 16 },
           2: { cellWidth: 16 },
-          3: { cellWidth: 28 },
-          4: { halign: 'left', cellWidth: 36 },
+          3: { cellWidth: 22 },
+          4: { halign: 'left', cellWidth: 44 },
           5: { halign: 'left' },
         },
       });
@@ -789,7 +912,7 @@ export async function generateStudentPdf(
       currentY = (doc as any).lastAutoTable.finalY + 6;
 
       // SECTION 3B: ARREAR HISTORY (If any history exists)
-      if (arrearStats.arrearHistory && arrearStats.arrearHistory.length > 0) {
+      if (hasArrearHistory) {
         const arrearHistoryRows = arrearStats.arrearHistory.map((h: any) => [
           h.subjectCode,
           `Semester 0${h.originalSemester}`,
@@ -806,21 +929,21 @@ export async function generateStudentPdf(
           theme: 'grid',
           head: [
             [{
-              content: `ARREAR HISTORY (Preserved Records) — Current Active: ${arrearStats.activeArrearsCount} | Total History: ${arrearStats.historicalArrearsCount} | Cleared: ${arrearStats.clearedCount}`,
+              content: `${nextSectionNo++}. ARREAR HISTORY (Preserved Records) — Current Active: ${arrearStats.activeArrearsCount} | Total History: ${arrearStats.historicalArrearsCount} | Cleared: ${arrearStats.clearedCount}`,
               colSpan: 7,
               styles: { fillColor: [70, 80, 95], textColor: [255, 255, 255], fontStyle: 'bold' },
             }],
-            ['Subject Code', 'Original Semester', 'Attempt', 'Cleared In', 'Cleared Date', 'Status', 'Remarks'],
+            ['Subject Code', 'Semester', 'Attempt', 'Cleared In', 'Cleared Date', 'Status', 'Remarks'],
           ],
           body: arrearHistoryRows,
           headStyles: { fillColor: [55, 65, 80], textColor: [255, 255, 255], fontSize: 7.5, fontStyle: 'bold', halign: 'center' },
           styles: { fontSize: 7.5, cellPadding: 1.6, halign: 'center' },
           columnStyles: {
-            0: { fontStyle: 'bold', halign: 'left', cellWidth: 26 },
-            1: { cellWidth: 28 },
-            2: { cellWidth: 20 },
+            0: { fontStyle: 'bold', halign: 'left', cellWidth: 32 },
+            1: { cellWidth: 24 },
+            2: { cellWidth: 18 },
             3: { cellWidth: 24 },
-            4: { cellWidth: 24 },
+            4: { cellWidth: 26 },
             5: { fontStyle: 'bold', cellWidth: 28 },
             6: { halign: 'left' },
           },
@@ -831,11 +954,11 @@ export async function generateStudentPdf(
     }
 
     if (mode === 'full') {
-      drawInternalAssessmentSection('4. INTERNAL ASSESSMENT MARKS');
+      drawInternalAssessmentSection(`${nextSectionNo++}. INTERNAL ASSESSMENT MARKS`);
     }
 
     if (mode === 'full') {
-      // SECTION 5: MENTOR ASSIGNMENT & REASSIGNMENT HISTORY (Immutable Lineage)
+      // SECTION: MENTOR ASSIGNMENT & REASSIGNMENT HISTORY (Immutable Lineage)
       //
       // The "Tenure Duration" column was removed from this table. `assignedFrom` /
       // `assignedUntil` remain on the MentorAssignment model (other modules still
@@ -856,17 +979,21 @@ export async function generateStudentPdf(
         margin: { left: margin, right: margin },
         theme: 'grid',
         head: [
-          [{ content: '5. MENTOR ASSIGNMENT & HISTORICAL REASSIGNMENT LINEAGE', colSpan: 5, styles: { fillColor: primaryColor, textColor: [255, 255, 255], fontStyle: 'bold' } }],
-          ['#', 'Mentor Name', 'Designation', 'Status', 'Reason for Change / Allocation'],
+          [{ content: `${nextSectionNo++}. MENTOR ASSIGNMENT HISTORY`, colSpan: 4, styles: { fillColor: primaryColor, textColor: [255, 255, 255], fontStyle: 'bold' } }],
+          ['#', 'Mentor / Designation', 'Status', 'Reason / Allocation'],
         ],
-        body: mentorHistoryRows,
+        body: mentorHistoryRows.map((row) => [
+          row[0],
+          { content: `${row[1]}\n${row[2] || 'Faculty Mentor'}`, styles: { fontStyle: 'bold' as const } },
+          { content: row[3], styles: { halign: 'center' as const } },
+          row[4],
+        ]),
         headStyles: { fillColor: [40, 60, 90], textColor: [255, 255, 255], fontSize: 8, fontStyle: 'bold' },
         styles: { fontSize: 8, cellPadding: 2 },
         columnStyles: {
           0: { cellWidth: 10, halign: 'center' },
-          1: { fontStyle: 'bold', cellWidth: 46 },
-          2: { cellWidth: 38 },
-          3: { cellWidth: 26, halign: 'center' },
+          1: { cellWidth: 56 },
+          2: { cellWidth: 26, halign: 'center' },
         },
       });
     } else {
@@ -907,20 +1034,32 @@ export async function generateStudentPdf(
           ],
         ],
         styles: { fontSize: 8.5, cellPadding: 2.2 },
+        columnStyles: {
+          0: { cellWidth: 36 },
+          1: { cellWidth: 56 },
+          2: { cellWidth: 36 },
+          3: { cellWidth: 54 },
+        },
       });
       currentY = (doc as any).lastAutoTable.finalY + 6;
     }
 
-    // PAGE 2 (or Next Page) for Meetings & Counselling
+    // SECTION: SATURDAY MENTORING LOG ONLY. Formal counselling records and their
+    // empty state are deliberately absent from every generated PDF. The records
+    // remain intact in JSON storage and fully available through their own APIs
+    // and forms. Mentoring evidence is independent and printed separately.
+    const meetingSectionNo = mode === 'full' ? nextSectionNo : 2;
+    nextSectionNo = meetingSectionNo + 1;
+
+    // PAGE 2 (or Next Page) for the Saturday mentoring log
     doc.addPage();
     renderHeader(false);
     currentY = 38;
 
-    // SECTION 6: WEEKLY SATURDAY MEETINGS RECORD
     const meetingRows = meetings.length > 0
       ? meetings.map((m: any) => [
           m.meeting_date,
-          `${m.meeting_time}\n(${m.location})`,
+          `${m.meeting_time || ''}\n(${m.location || ''})`,
           m.attendance_status,
           m.challenges_discussed || 'None reported',
           m.corrective_action || 'Regular mentoring guidance',
@@ -933,121 +1072,34 @@ export async function generateStudentPdf(
       margin: { left: margin, right: margin },
       theme: 'grid',
       head: [
-        [{ content: numbered(6, 2, 'WEEKLY SATURDAY MENTOR\u2013MENTEE MEETINGS LOG'), colSpan: 6, styles: { fillColor: primaryColor, textColor: [255, 255, 255], fontStyle: 'bold' } }],
-        ['Date', 'Time & Location', 'Attendance', 'Challenges Discussed', 'Corrective Action Taken', 'Mentor Remarks'],
+        [{ content: numbered(meetingSectionNo, 2, 'SATURDAY MENTORING LOG'), colSpan: 6, styles: { fillColor: primaryColor, textColor: [255, 255, 255], fontStyle: 'bold' } }],
+        ['Date', 'Time & Location', 'Attendance', 'Challenges Discussed', 'Corrective Action', 'Mentor Remarks'],
       ],
       body: meetingRows,
       headStyles: { fillColor: [40, 60, 90], textColor: [255, 255, 255], fontSize: 8, fontStyle: 'bold' },
       styles: { fontSize: 7.5, cellPadding: 2 },
       columnStyles: {
         0: { fontStyle: 'bold', cellWidth: 22 },
-        1: { cellWidth: 28 },
-        2: { cellWidth: 20, halign: 'center' },
-        3: { cellWidth: 40 },
-        4: { cellWidth: 40 },
-        5: { cellWidth: 32 },
+        1: { cellWidth: 30 },
+        2: { cellWidth: 27, halign: 'center' },
+        3: { cellWidth: 37 },
+        4: { cellWidth: 37 },
+        5: { cellWidth: 31 },
       },
     });
 
     currentY = (doc as any).lastAutoTable.finalY + 6;
 
-    // SECTION 7: 5-DOMAIN COUNSELLING & INTERVENTION RECORDS
-    const counsellingRows = counsellingRecords.length > 0
-      ? counsellingRecords.map((c: any) => [
-          c.session_date,
-          c.category,
-          c.discussion_with,
-          c.challenge_observed,
-          c.corrective_action,
-          c.student_feedback || 'Acknowledged',
-          c.mentor_remarks || 'Action initiated',
-        ])
-      : [['No formal counselling sessions logged.', '-', '-', '-', '-', '-', '-']];
-
-    autoTable(doc, {
-      startY: currentY,
-      margin: { left: margin, right: margin },
-      theme: 'grid',
-      head: [
-        [{ content: numbered(7, 3, '5-DOMAIN COUNSELLING & CORRECTIVE ACTION RECORDS'), colSpan: 7, styles: { fillColor: primaryColor, textColor: [255, 255, 255], fontStyle: 'bold' } }],
-        ['Date', 'Category Domain', 'Discussion With', 'Challenge Observed', 'Corrective Action Prescribed', 'Student Feedback', 'Mentor Remarks'],
-      ],
-      body: counsellingRows,
-      headStyles: { fillColor: [40, 60, 90], textColor: [255, 255, 255], fontSize: 8, fontStyle: 'bold' },
-      styles: { fontSize: 7.5, cellPadding: 2 },
-      columnStyles: {
-        0: { fontStyle: 'bold', cellWidth: 20 },
-        1: { fontStyle: 'bold', cellWidth: 28 },
-        2: { fontStyle: 'bold', cellWidth: 26 },
-        3: { cellWidth: 36 },
-        4: { cellWidth: 36 },
-        5: { cellWidth: 26 },
-        6: { cellWidth: 24 },
-      },
-    });
-
-    currentY = (doc as any).lastAutoTable.finalY + 6;
-
-    // SECTION 7.1: GEO-TAGGED EVIDENCE PHOTOS
-    // The physical images are served through the authenticated evidence
-    // endpoints; the official record book carries their verifiable metadata
-    // (capture time, human-readable place name, accuracy, owner) and each file's
-    // byte size, so an auditor can confirm every photo is under the 200 KB
-    // limit. The location label is ALWAYS the place name: raw coordinates are
-    // never printed, and a record with no place name is left blank rather than
-    // carrying a "not available" placeholder. Full record book only — the
-    // mentor-documents download shows the photos themselves in the photo
-    // evidence section instead.
-    const allEvidence: any[] = [];
-    for (const record of counsellingRecords as any[]) {
-      for (const item of record.evidence || []) allEvidence.push({ ...item, session_date: record.session_date });
-    }
-    if (mode === 'full' && allEvidence.length > 0) {
-      if (currentY > pageHeight - 70) {
-        doc.addPage();
-        currentY = margin;
-      }
-      const evidenceRows = allEvidence.map((e: any) => [
-        e.session_date || '-',
-        e.fileName || '-',
-        `${(e.fileSize / 1024).toFixed(1)} KB`,
-        e.capturedAt ? new Date(e.capturedAt).toISOString().slice(0, 19).replace('T', ' ') : '-',
-        typeof e.placeName === 'string' ? e.placeName.trim() : '',
-        e.accuracy != null ? `+/- ${Number(e.accuracy).toFixed(0)} m` : '-',
-        e.capturedBy || '-',
-      ]);
-      autoTable(doc, {
-        startY: currentY,
-        margin: { left: margin, right: margin },
-        theme: 'grid',
-        head: [
-          [{ content: '7.1  GEO-TAGGED EVIDENCE PHOTOS (each file <= 200 KB)', colSpan: 7, styles: { fillColor: primaryColor, textColor: [255, 255, 255], fontStyle: 'bold' } }],
-          ['Date', 'File Name', 'Size', 'Captured At (UTC)', 'Location', 'Accuracy', 'Captured By'],
-        ],
-        body: evidenceRows,
-        headStyles: { fillColor: [40, 60, 90], textColor: [255, 255, 255], fontSize: 8, fontStyle: 'bold' },
-        styles: { fontSize: 7.5, cellPadding: 2 },
-        columnStyles: {
-          0: { fontStyle: 'bold', cellWidth: 20 },
-          1: { cellWidth: 40 },
-          2: { cellWidth: 16 },
-          3: { cellWidth: 34 },
-          4: { cellWidth: 38 },
-          5: { cellWidth: 18 },
-          6: { cellWidth: 28 },
-        },
-      });
-      currentY = (doc as any).lastAutoTable.finalY + 6;
+    // SECTION: MENTORING EVIDENCE — neutral metadata + photographs for every
+    // linked evidence record. Numbered only when at least one record exists.
+    if (mentoringEvidence.length > 0) {
+      drawMentoringEvidenceMetadata(numbered(nextSectionNo, 3, 'MENTORING EVIDENCE'));
+      drawPhotoEvidence();
+      nextSectionNo++;
     }
 
-    // SECTION 8: MENTORING PHOTO EVIDENCE — the physical photos themselves,
-    // reproduced from the same storage resolver used everywhere else. Deduped by
-    // evidence id, so a shared Saturday photo appears once. Both the full record
-    // book and the mentor-documents download carry these pages.
-    drawPhotoEvidence(numbered(8, 4, 'MENTORING PHOTO EVIDENCE'));
-
-    // SECTION 9: MONTHLY PROGRESS EVALUATION LEDGER
-    if (mode === 'full' && monthlyProgress.length > 0) {
+    // SECTION: MONTHLY PROGRESS EVALUATION LEDGER
+    if (hasMonthlyProgress) {
       if (currentY > pageHeight - 65) {
         doc.addPage();
         renderHeader(false);
@@ -1068,7 +1120,7 @@ export async function generateStudentPdf(
         margin: { left: margin, right: margin },
         theme: 'grid',
         head: [
-          [{ content: '9. MONTHLY PROGRESS EVALUATION LEDGER', colSpan: 6, styles: { fillColor: primaryColor, textColor: [255, 255, 255], fontStyle: 'bold' } }],
+          [{ content: `${nextSectionNo++}. MONTHLY PROGRESS EVALUATION LEDGER`, colSpan: 6, styles: { fillColor: primaryColor, textColor: [255, 255, 255], fontStyle: 'bold' } }],
           ['Period', 'Academic', 'Placement', 'Extra-Curricular', 'Innovation', 'Skill Development'],
         ],
         body: progressRows,
@@ -1079,7 +1131,10 @@ export async function generateStudentPdf(
       currentY = (doc as any).lastAutoTable.finalY + 6;
     }
 
-    // SECTION 10: STUDENT DOCUMENTS & CERTIFICATES OFFICIAL ARCHIVE
+    // SECTION: STUDENT DOCUMENTS & CERTIFICATES OFFICIAL ARCHIVE
+    // The counter now points at the first unused number, so the archive closes
+    // the sequence with no gap whether or not the optional sections were shown.
+    documentsSectionNo = nextSectionNo;
     //
     // Every document on the student's record is listed here with its metadata, and
     // the actual file is embedded: images inline on the following pages, PDFs as
@@ -1092,56 +1147,65 @@ export async function generateStudentPdf(
     }
 
     const uploadedCount = studentDocuments.filter((d: any) => !d.is_system_form).length;
-    const docRows =
-      studentDocuments.length > 0
-        ? studentDocuments.map((d: any, i: number) => [
-            String(i + 1),
-            d.title.length > 38 ? `${d.title.slice(0, 37)}…` : d.title,
-            `${d.document_type}\n${d.category}`,
-            d.event_details.length > 46 ? `${d.event_details.slice(0, 45)}…` : d.event_details,
-            d.uploaded_on,
-            d.verification_status,
-          ])
-        : [['—', 'No documents on record.', '-', '-', '-', '-']];
+    const hasDocuments = studentDocuments.length > 0;
+    const archiveTitle = `${documentsSectionNo}. STUDENT DOCUMENTS & CERTIFICATES – OFFICIAL ARCHIVE`;
+
+    // With no documents at all, print one compact status row. There is no
+    // annexure to announce and nothing to verify, so the old annexure promise
+    // is deliberately suppressed instead of showing a misleading note.
+    const archiveHead: any[][] = [[{
+      content: archiveTitle,
+      colSpan: hasDocuments ? 6 : 1,
+      styles: { fillColor: primaryColor, textColor: [255, 255, 255], fontStyle: 'bold' },
+    }]];
+    if (hasDocuments) {
+      archiveHead.push(['#', 'Document Name', 'Type / Category', 'Event / Details', 'Upload Date', 'Status']);
+    }
+    const docRows: any[][] = hasDocuments
+      ? studentDocuments.map((d: any, i: number) => [
+          String(i + 1),
+          String(d.title || 'Document'),
+          `${d.document_type}\n${d.category}`,
+          String(d.event_details || 'N/A'),
+          d.uploaded_on,
+          d.verification_status,
+        ])
+      : [['No documents on record.']];
 
     autoTable(doc, {
       startY: currentY,
       margin: { left: margin, right: margin },
       theme: 'grid',
-      head: [
-        [
-          {
-            content: `${documentsSectionNo}. STUDENT DOCUMENTS & CERTIFICATES – OFFICIAL ARCHIVE`,
-            colSpan: 6,
-            styles: { fillColor: primaryColor, textColor: [255, 255, 255], fontStyle: 'bold' },
-          },
-        ],
-        ['#', 'Document Name', 'Type / Category', 'Event / Details', 'Upload Date', 'Status'],
-      ],
+      head: archiveHead,
       body: docRows,
       headStyles: { fillColor: [40, 60, 90], textColor: [255, 255, 255], fontSize: 8, fontStyle: 'bold' },
       styles: { fontSize: 7.5, cellPadding: 2 },
-      columnStyles: {
-        0: { cellWidth: 8, halign: 'center' },
-        1: { fontStyle: 'bold', cellWidth: 40 },
-        2: { cellWidth: 30 },
-        3: { cellWidth: 42 },
-        4: { cellWidth: 24, halign: 'center' },
-        5: { cellWidth: 24, halign: 'center' },
-      },
+      columnStyles: hasDocuments
+        ? {
+            0: { cellWidth: 8, halign: 'center' },
+            1: { fontStyle: 'bold', cellWidth: 52 },
+            2: { cellWidth: 30 },
+            3: { cellWidth: 54 },
+            4: { cellWidth: 25, halign: 'center' },
+            5: { cellWidth: 21, halign: 'center' },
+          }
+        : undefined,
     });
 
-    currentY = (doc as any).lastAutoTable.finalY + 5;
+    currentY = (doc as any).lastAutoTable.finalY + (hasDocuments ? 5 : 2);
 
-    doc.setFont('helvetica', 'italic');
-    doc.setFontSize(7.5);
-    doc.setTextColor(100, 100, 100);
-    doc.text(
-      `${uploadedCount} student-uploaded document(s) on record. Certificate scans are reproduced in full as annexures following the signed record. Verification is carried out by the assigned mentor / administrator.`,
-      margin,
-      currentY
-    );
-    currentY += 8;
+    // Only mention annexures when at least one student-uploaded file exists.
+    if (hasDocuments && uploadedCount > 0) {
+      doc.setFont('helvetica', 'italic');
+      doc.setFontSize(7.5);
+      doc.setTextColor(100, 100, 100);
+      doc.text(
+        `${uploadedCount} student-uploaded document(s) on record. Certificate scans are reproduced in full as annexures following the signed record. Verification is carried out by the assigned mentor / administrator.`,
+        margin,
+        currentY
+      );
+      currentY += 8;
+    }
 
     // ---- Embed the actual files -------------------------------------------------
     // Images are drawn inline; PDFs are collected and appended after the record is

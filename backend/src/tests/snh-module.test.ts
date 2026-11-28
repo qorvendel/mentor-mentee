@@ -19,6 +19,7 @@
 
 import bcrypt from 'bcryptjs';
 import { useTemporaryLocalStore } from './helpers/local-test-store.js';
+import { currentAcademicYear } from '../utils/academicYear.util.js';
 
 const store = useTemporaryLocalStore('snh-module-verify');
 process.env.TMPDIR = store.dataDir;
@@ -128,8 +129,21 @@ async function main() {
   const mechDept = await Department.findOne({ code: 'MECH' });
   assert(cseDept && itDept && eceDept && mechDept, 'Departments CSE, IT, ECE, MECH must exist');
 
-  const batch = await Batch.findOne({ name: '2024-2028' });
-  assert(batch, 'Batch 2024-2028 must exist');
+  // SNH eligibility follows the same batch-derived year rule as Class
+  // Management, so the fixture cohort must be the current academic year's
+  // admissions batch (not a hardcoded 2024-2028 cohort).
+  const firstYearStart = Number(currentAcademicYear().slice(0, 4));
+  const firstYearBatchName = `${firstYearStart}-${firstYearStart + 4}`;
+  let batch: any = await Batch.findOne({ name: firstYearBatchName });
+  if (!batch) {
+    batch = await Batch.create({
+      name: firstYearBatchName,
+      startYear: firstYearStart,
+      endYear: firstYearStart + 4,
+      isActive: true,
+    });
+  }
+  assert(batch, `Batch ${firstYearBatchName} must exist`);
 
   // 3. Create Principal User
   const principalUser = await User.create({
@@ -595,6 +609,78 @@ async function main() {
     assert(data.crossDepartmentFlows.length > 0, 'Cross-department flows must be reported');
 
     return `SNH Dashboard: totalAssigned=25, fullMentors=1, activeMentors=2, maxCap=20, flows=${data.crossDepartmentFlows.length}`;
+  });
+
+  // TEST 11b: First-year eligibility must come from the current academic year's
+  // batch, never from a stale stored `year: 1` on an older cohort.
+  await check('First-year eligibility excludes stale year:1 students from older cohorts', async () => {
+    const oldBatch = await Batch.findOne({ name: '2024-2028' });
+    assert(oldBatch, 'Batch 2024-2028 must exist for the stale-year fixture');
+
+    const staleStudents: any[] = [];
+    for (let i = 1; i <= 2; i++) {
+      const registerNumber = `STALE2024YR1${i}`;
+      const sUser = await User.create({
+        username: `stale_year_one_${i}`,
+        email: `stale_year_one_${i}@ksrce.test`,
+        passwordHash,
+        role: 'STUDENT',
+        fullName: `Stale Year One Student ${i}`,
+        department: itDept._id,
+        isActive: true,
+      });
+      staleStudents.push(
+        await Student.create({
+          user: sUser._id,
+          registerNumber,
+          fullName: `Stale Year One Student ${i}`,
+          department: itDept._id,
+          batch: oldBatch._id,
+          year: 1,
+          residentialType: 'DAY_SCHOLAR',
+          isActive: true,
+        })
+      );
+    }
+
+    const listRes = await http('GET', '/api/snh/students?limit=100', { token: adminToken });
+    assert(listRes.status === 200, `Students list failed: ${listRes.status}`);
+    const listedRegisters = new Set(
+      (listRes.body.data.students || []).map((s: any) => s.register_number)
+    );
+    for (const s of staleStudents) {
+      assert(
+        !listedRegisters.has(s.registerNumber),
+        `Stale student ${s.registerNumber} must not appear in the SNH student list`
+      );
+    }
+
+    const dashRes = await http('GET', '/api/snh/dashboard', { token: adminToken });
+    assert(dashRes.status === 200, `Dashboard failed: ${dashRes.status}`);
+    const { summary } = dashRes.body.data;
+    assert(
+      summary.totalFirstYearStudents === listRes.body.data.total,
+      `Dashboard first-year count ${summary.totalFirstYearStudents} != eligible students ${listRes.body.data.total}`
+    );
+    assert(
+      summary.totalUnassigned === Math.max(0, summary.totalFirstYearStudents - summary.totalAssigned),
+      `Unassigned count ${summary.totalUnassigned} is not derived from the eligible population`
+    );
+
+    const staleAllocation = await http('POST', '/api/snh/allocate', {
+      token: adminToken,
+      body: {
+        mentorId: mechMentor._id.toString(),
+        studentIds: [staleStudents[0]._id.toString()],
+      },
+    });
+    assert(staleAllocation.status === 400, 'Allocating a stale year:1 student must be rejected');
+    assert(
+      String(staleAllocation.body.message || '').includes('reserved for first-year students'),
+      `Unexpected rejection message: ${staleAllocation.body.message}`
+    );
+
+    return `Excluded ${staleStudents.length} stale year:1 students; eligible=${summary.totalFirstYearStudents}, assigned=${summary.totalAssigned}, unassigned=${summary.totalUnassigned}`;
   });
 
   // TEST 12: Normal Mentor dashboard data and functionality remain unchanged

@@ -191,11 +191,11 @@ export const BulkAttendanceUploadModal: React.FC<BulkAttendanceUploadModalProps>
             {/* Drag & Drop File Zone */}
             <div
               style={{
-                border: '2px dashed var(--color-slate-300)',
+                border: '2px dashed var(--border-color-hover)',
                 borderRadius: '10px',
                 padding: '2.5rem 1.5rem',
                 textAlign: 'center',
-                backgroundColor: 'var(--surface-raised, #F8FAFC)',
+                backgroundColor: 'var(--surface-subtle)',
                 cursor: 'pointer',
                 transition: 'border-color 0.2s',
               }}
@@ -208,11 +208,11 @@ export const BulkAttendanceUploadModal: React.FC<BulkAttendanceUploadModalProps>
                 onChange={handleFileSelect}
                 style={{ display: 'none' }}
               />
-              <FileSpreadsheet size={40} style={{ color: 'var(--color-navy-600)', margin: '0 auto 0.75rem' }} />
+              <FileSpreadsheet size={40} style={{ color: 'var(--primary)', margin: '0 auto 0.75rem' }} />
               <div style={{ fontSize: '1rem', fontWeight: 600, color: 'var(--text-primary)', marginBottom: '0.25rem' }}>
                 {uploadFile ? uploadFile.name : 'Click to select or drag and drop Excel file (.xlsx)'}
               </div>
-              <div style={{ fontSize: '0.8rem', color: 'var(--color-slate-500)' }}>
+              <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
                 {uploadFile ? `${(uploadFile.size / 1024).toFixed(1)} KB` : 'Maximum file size 10 MB'}
               </div>
             </div>
@@ -239,21 +239,21 @@ export const BulkAttendanceUploadModal: React.FC<BulkAttendanceUploadModalProps>
             {/* Summary Cards */}
             {validation && (
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(130px, 100%), 1fr))', gap: '0.75rem', marginBottom: '1rem' }}>
-                <div className="card" style={{ padding: '0.75rem', textAlign: 'center', background: '#F8FAFC' }}>
-                  <div style={{ fontSize: '0.75rem', color: 'var(--color-slate-600)', fontWeight: 600 }}>Total Rows</div>
-                  <div style={{ fontSize: '1.35rem', fontWeight: 800, color: 'var(--color-navy-900)' }}>{validation.totalRows}</div>
+                <div className="card" style={{ padding: '0.75rem', textAlign: 'center', background: 'var(--surface-subtle)' }}>
+                  <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', fontWeight: 600 }}>Total Rows</div>
+                  <div style={{ fontSize: '1.35rem', fontWeight: 800, color: 'var(--text-primary)' }}>{validation.totalRows}</div>
                 </div>
-                <div className="card" style={{ padding: '0.75rem', textAlign: 'center', background: '#ECFDF5', border: '1px solid #A7F3D0' }}>
-                  <div style={{ fontSize: '0.75rem', color: '#065F46', fontWeight: 600 }}>Valid Rows</div>
-                  <div style={{ fontSize: '1.35rem', fontWeight: 800, color: '#047857' }}>{validation.validCount}</div>
+                <div className="card" style={{ padding: '0.75rem', textAlign: 'center', background: 'var(--tone-success-bg)', border: '1px solid var(--tone-success-border)' }}>
+                  <div style={{ fontSize: '0.75rem', color: 'var(--tone-success-fg)', fontWeight: 600 }}>Valid Rows</div>
+                  <div style={{ fontSize: '1.35rem', fontWeight: 800, color: 'var(--tone-success-fg)' }}>{validation.validCount}</div>
                 </div>
-                <div className="card" style={{ padding: '0.75rem', textAlign: 'center', background: validation.invalidCount > 0 ? '#FEF2F2' : '#F8FAFC', border: validation.invalidCount > 0 ? '1px solid #FECACA' : '1px solid var(--color-slate-200)' }}>
-                  <div style={{ fontSize: '0.75rem', color: validation.invalidCount > 0 ? '#991B1B' : 'var(--color-slate-600)', fontWeight: 600 }}>Invalid Rows</div>
-                  <div style={{ fontSize: '1.35rem', fontWeight: 800, color: validation.invalidCount > 0 ? '#DC2626' : 'var(--color-slate-600)' }}>{validation.invalidCount}</div>
+                <div className="card" style={{ padding: '0.75rem', textAlign: 'center', background: validation.invalidCount > 0 ? 'var(--tone-danger-bg)' : 'var(--surface-subtle)', border: validation.invalidCount > 0 ? '1px solid var(--tone-danger-border)' : '1px solid var(--border-color)' }}>
+                  <div style={{ fontSize: '0.75rem', color: validation.invalidCount > 0 ? 'var(--tone-danger-fg)' : 'var(--text-secondary)', fontWeight: 600 }}>Invalid Rows</div>
+                  <div style={{ fontSize: '1.35rem', fontWeight: 800, color: validation.invalidCount > 0 ? 'var(--tone-danger-fg)' : 'var(--text-secondary)' }}>{validation.invalidCount}</div>
                 </div>
-                <div className="card" style={{ padding: '0.75rem', textAlign: 'center', background: '#EFF6FF', border: '1px solid #BFDBFE' }}>
-                  <div style={{ fontSize: '0.75rem', color: '#1E40AF', fontWeight: 600 }}>Month</div>
-                  <div style={{ fontSize: '1.1rem', fontWeight: 700, color: '#1D4ED8' }}>{validation.month}</div>
+                <div className="card" style={{ padding: '0.75rem', textAlign: 'center', background: 'var(--tone-info-bg)', border: '1px solid var(--tone-info-border)' }}>
+                  <div style={{ fontSize: '0.75rem', color: 'var(--tone-info-fg)', fontWeight: 600 }}>Month</div>
+                  <div style={{ fontSize: '1.1rem', fontWeight: 700, color: 'var(--tone-info-fg)' }}>{validation.month}</div>
                 </div>
               </div>
             )}
@@ -262,22 +262,22 @@ export const BulkAttendanceUploadModal: React.FC<BulkAttendanceUploadModalProps>
             {validation?.alreadyExists && (
               <div
                 style={{
-                  backgroundColor: '#FFFBEB',
-                  border: '1px solid #FCD34D',
-                  borderLeft: '5px solid #F59E0B',
+                  backgroundColor: 'var(--tone-warning-bg)',
+                  border: '1px solid var(--tone-warning-border)',
+                  borderLeft: '5px solid var(--tone-warning-fg)',
                   borderRadius: '8px',
                   padding: '1rem',
                   marginBottom: '1rem',
                 }}
               >
-                <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', color: '#B45309', fontWeight: 700, marginBottom: '0.35rem' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', color: 'var(--tone-warning-fg)', fontWeight: 700, marginBottom: '0.35rem' }}>
                   <AlertTriangle size={18} /> Existing Records Detected for Month: {validation.month}
                 </div>
-                <p style={{ margin: '0 0 0.75rem 0', fontSize: '0.875rem', color: '#92400E' }}>
+                <p style={{ margin: '0 0 0.75rem 0', fontSize: '0.875rem', color: 'var(--text-secondary)' }}>
                   This class already has <strong>{validation.existingCount}</strong> attendance record(s) on file for {validation.month}.
                   Uploading again will overwrite the existing records for this month. Previous months will remain unaffected.
                 </p>
-                <label style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', cursor: 'pointer', fontSize: '0.875rem', fontWeight: 600, color: '#78350F' }}>
+                <label style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', cursor: 'pointer', fontSize: '0.875rem', fontWeight: 600, color: 'var(--text-primary)' }}>
                   <input
                     type="checkbox"
                     checked={allowUpdate}
@@ -293,9 +293,9 @@ export const BulkAttendanceUploadModal: React.FC<BulkAttendanceUploadModalProps>
             {validation && validation.errors.length > 0 && (
               <div
                 style={{
-                  backgroundColor: '#FEF2F2',
-                  border: '1px solid #FECACA',
-                  borderLeft: '5px solid #DC2626',
+                  backgroundColor: 'var(--tone-danger-bg)',
+                  border: '1px solid var(--tone-danger-border)',
+                  borderLeft: '5px solid var(--tone-danger-fg)',
                   borderRadius: '8px',
                   padding: '0.85rem 1rem',
                   marginBottom: '1rem',
@@ -303,10 +303,10 @@ export const BulkAttendanceUploadModal: React.FC<BulkAttendanceUploadModalProps>
                   overflowY: 'auto',
                 }}
               >
-                <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', color: '#991B1B', fontWeight: 700, fontSize: '0.875rem', marginBottom: '0.4rem' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', color: 'var(--tone-danger-fg)', fontWeight: 700, fontSize: '0.875rem', marginBottom: '0.4rem' }}>
                   <AlertTriangle size={16} /> Validation Errors Found ({validation.errors.length}):
                 </div>
-                <ul style={{ margin: 0, paddingLeft: '1.25rem', fontSize: '0.8rem', color: '#B91C1C' }}>
+                <ul style={{ margin: 0, paddingLeft: '1.25rem', fontSize: '0.8rem', color: 'var(--tone-danger-fg)' }}>
                   {validation.errors.map((err, i) => (
                     <li key={i} style={{ marginBottom: '0.2rem' }}>
                       <strong>Row {err.rowNumber}:</strong> {err.message}
@@ -317,9 +317,9 @@ export const BulkAttendanceUploadModal: React.FC<BulkAttendanceUploadModalProps>
             )}
 
             {/* Preview Table */}
-            <div style={{ maxHeight: '280px', overflowY: 'auto', border: '1px solid var(--color-slate-200)', borderRadius: '8px', marginBottom: '1.25rem' }}>
+            <div className="table-responsive" style={{ maxHeight: '280px', overflowY: 'auto', border: '1px solid var(--border-color)', borderRadius: '8px', marginBottom: '1.25rem' }}>
               <table className="table" style={{ margin: 0, fontSize: '0.8rem' }}>
-                <thead style={{ position: 'sticky', top: 0, background: 'var(--surface, #FFF)', zIndex: 1 }}>
+                <thead style={{ position: 'sticky', top: 0, background: 'var(--surface)', zIndex: 1 }}>
                   <tr>
                     <th style={{ width: '50px' }}>Row</th>
                     <th>Register No</th>
@@ -337,7 +337,7 @@ export const BulkAttendanceUploadModal: React.FC<BulkAttendanceUploadModalProps>
                     <tr
                       key={row.rowNumber}
                       style={{
-                        backgroundColor: row.status === 'INVALID' ? '#FEF2F2' : row.isLowAttendance ? '#FFFBEB' : undefined,
+                        backgroundColor: row.status === 'INVALID' ? 'var(--tone-danger-bg)' : row.isLowAttendance ? 'var(--tone-warning-bg)' : undefined,
                       }}
                     >
                       <td style={{ fontWeight: 600, color: 'var(--color-slate-500)' }}>{row.rowNumber}</td>

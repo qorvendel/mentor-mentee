@@ -47,9 +47,8 @@ import { logAudit } from '../../middleware/audit.middleware.js';
 import { ROLES } from '../../config/constants.js';
 import { parseEmail, joinErrors } from '../../utils/validation.util.js';
 import { isValidId } from '../../services/localId.js';
+import { resolveTemporaryPassword } from '../../utils/temporary-password.util.js';
 
-/** Default password follows the same convention as faculty / student creation. */
-const DEFAULT_PASSWORD = 'Password@123';
 const MIN_PASSWORD_LENGTH = 6;
 
 /**
@@ -277,11 +276,9 @@ export async function createHod(req: AuthRequest, res: Response) {
     }
     const uName = explicitUsername || (await deriveUsername(mail.split('@')[0] || 'hod'));
 
-    const rawPassword =
-      password !== undefined && password !== null && String(password) !== ''
-        ? String(password)
-        : DEFAULT_PASSWORD;
-    const passwordHash = await bcrypt.hash(rawPassword, 10);
+    const { password: effectivePassword, generated: mustChangePassword } =
+      resolveTemporaryPassword(password);
+    const passwordHash = await bcrypt.hash(effectivePassword, 10);
 
     const user = await User.create({
       username: uName,
@@ -291,6 +288,7 @@ export async function createHod(req: AuthRequest, res: Response) {
       fullName: name,
       department: deptDoc._id,
       isActive: isActive === false ? false : true,
+      mustChangePassword,
     });
 
     await logAudit({
@@ -303,7 +301,12 @@ export async function createHod(req: AuthRequest, res: Response) {
     });
 
     const deptMap = await buildDepartmentMap();
-    return sendSuccess(res, toHodRow(user, deptMap), 'HOD account created successfully.', 201);
+    const row: any = toHodRow(user, deptMap);
+    if (mustChangePassword) {
+      // One-time hand-off; the new HOD must replace it before using any API.
+      row.temporaryPassword = effectivePassword;
+    }
+    return sendSuccess(res, row, 'HOD account created successfully.', 201);
   } catch (err: any) {
     console.error('createHod error:', err);
     if (err?.code === 11000 || /must be unique/i.test(err?.message || '')) {
@@ -369,9 +372,16 @@ export async function updateHod(req: AuthRequest, res: Response) {
       return sendError(res, 'Email already registered.', 409);
     }
 
+    const previousDepartmentId = toIdString(user.department);
     if (fullName !== undefined) user.fullName = String(fullName).trim();
     if (mail !== undefined) user.email = mail;
-    if (deptDoc) user.department = deptDoc._id;
+    if (deptDoc && toIdString(deptDoc._id) !== previousDepartmentId) {
+      user.department = deptDoc._id;
+      // The department is baked into the signed token and drives every HOD
+      // query. Revoke existing tokens so a moved HOD cannot keep acting on the
+      // former department until the token expires.
+      user.tokenVersion = typeof user.tokenVersion === 'number' ? user.tokenVersion + 1 : 1;
+    }
     if (isActive !== undefined) user.isActive = isActive;
     // Role and department are the two things that define a HOD; neither the
     // request body nor any caller can change the role here.

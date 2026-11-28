@@ -33,9 +33,15 @@ import {
 } from '../../utils/validation.util.js';
 import { syncStudentDetailsPdf } from '../documents/student-details-pdf.service.js';
 import { isValidId, toLocalId, type LocalId } from '../../services/localId.js';
+
+/** User input is matched literally: a stray `(` must not become a 500 or a regex bomb. */
+function escapeSearchTerm(value: string): string {
+  return value.slice(0, 100).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
 import { buildEvidenceViews, normaliseEvidenceRefs } from '../counselling/evidence.service.js';
 import { calculateProfileCompletion } from '../../utils/profile-completion.util.js';
 import { parseBloodGroup } from '../../utils/bloodGroup.util.js';
+import { resolveTemporaryPassword } from '../../utils/temporary-password.util.js';
 
 /**
  * SINGLE SOURCE OF TRUTH for a student's institutional email.
@@ -133,7 +139,7 @@ export async function getStudents(req: AuthRequest, res: Response) {
     }
 
     if (search && search.trim() !== '') {
-      const regex = new RegExp(search.trim(), 'i');
+      const regex = new RegExp(escapeSearchTerm(search.trim()), 'i');
       filter.$or = [{ fullName: regex }, { registerNumber: regex }, { email: regex }];
     }
 
@@ -614,7 +620,7 @@ export async function createStudent(req: AuthRequest, res: Response) {
     departmentId,
     batchId,
     username,
-    temporaryPassword = 'Password@123',
+    temporaryPassword,
     isActive = 1,
   } = req.body;
 
@@ -653,7 +659,9 @@ export async function createStudent(req: AuthRequest, res: Response) {
       batchDoc = await Batch.findOne();
     }
 
-    const passwordHash = await bcrypt.hash(temporaryPassword.trim(), 10);
+    const { password: effectivePassword, generated: mustChangePassword } =
+      resolveTemporaryPassword(temporaryPassword);
+    const passwordHash = await bcrypt.hash(effectivePassword, 10);
 
     // Single source of truth: computed ONCE and written identically to both
     // Student.email and the mirrored User.email.
@@ -667,6 +675,7 @@ export async function createStudent(req: AuthRequest, res: Response) {
       fullName: fullName.trim(),
       department: deptDoc?._id,
       isActive: isActive === 1 || isActive === true,
+      mustChangePassword,
     });
 
     const newStudent = await Student.create({
@@ -715,7 +724,7 @@ export async function createStudent(req: AuthRequest, res: Response) {
         userId: newUser._id.toString(),
         registerNumber: newStudent.registerNumber,
         username: effectiveUsername,
-        temporaryPassword: temporaryPassword.trim(),
+        temporaryPassword: effectivePassword,
         fullName: newStudent.fullName,
         departmentName: deptDoc?.name,
         batchName: batchDoc?.name,
@@ -1134,7 +1143,7 @@ export async function submitStudentProfile(req: AuthRequest, res: Response) {
 // Admin resets student password
 export async function resetStudentPassword(req: AuthRequest, res: Response) {
   const id = req.params.id as string;
-  const { newPassword = 'Password@123' } = req.body;
+  const { newPassword } = req.body;
 
   try {
     const student = await findStudentByIdOrReg(id);
@@ -1142,8 +1151,10 @@ export async function resetStudentPassword(req: AuthRequest, res: Response) {
       return sendError(res, 'Student not found.', 404);
     }
 
-    const passwordHash = await bcrypt.hash(newPassword.trim(), 10);
-    await User.findByIdAndUpdate(student.user, { passwordHash });
+    const { password: effectivePassword, generated: mustChangePassword } =
+      resolveTemporaryPassword(newPassword);
+    const passwordHash = await bcrypt.hash(effectivePassword, 10);
+    await User.findByIdAndUpdate(student.user, { passwordHash, mustChangePassword });
 
     await logAudit({
       userId: req.user!.id,
@@ -1156,7 +1167,7 @@ export async function resetStudentPassword(req: AuthRequest, res: Response) {
 
     return sendSuccess(
       res,
-      { registerNumber: student.registerNumber, newPassword: newPassword.trim() },
+      { registerNumber: student.registerNumber, newPassword: effectivePassword },
       'Student password reset successfully.'
     );
   } catch (err: any) {

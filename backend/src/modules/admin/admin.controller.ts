@@ -27,6 +27,7 @@ import { resolveStoredUploadPath } from '../../config/storage.js';
 import { RECORD_STATE } from '../../utils/record-permission.util.js';
 import { isValidId, toLocalId, type LocalId } from '../../services/localId.js';
 import { toIdString } from '../../utils/access.util.js';
+import { resolveTemporaryPassword } from '../../utils/temporary-password.util.js';
 
 // Dashboard Overview Statistics
 export async function getAdminDashboardStats(req: AuthRequest, res: Response) {
@@ -385,7 +386,9 @@ export async function createFaculty(req: AuthRequest, res: Response) {
       return sendError(res, 'Valid department is required.', 400);
     }
 
-    const passwordHash = await bcrypt.hash(password || 'Password@123', 10);
+    const { password: effectivePassword, generated: mustChangePassword } =
+      resolveTemporaryPassword(password);
+    const passwordHash = await bcrypt.hash(effectivePassword, 10);
 
     const user = await User.create({
       username: uName,
@@ -395,6 +398,7 @@ export async function createFaculty(req: AuthRequest, res: Response) {
       fullName: fullName.trim(),
       department: deptDoc._id,
       isActive: true,
+      mustChangePassword,
     });
 
     const faculty = await Faculty.create({
@@ -424,6 +428,10 @@ export async function createFaculty(req: AuthRequest, res: Response) {
         userId: user._id.toString(),
         fullName: user.fullName,
         employeeId: faculty.employeeId,
+        // One-time delivery to the authenticated admin. The account is flagged
+        // for mandatory change on first login, so this value is not reusable
+        // after the faculty member chooses their own password.
+        ...(mustChangePassword ? { temporaryPassword: effectivePassword } : {}),
       },
       'Faculty created successfully.',
       201

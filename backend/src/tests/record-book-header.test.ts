@@ -153,6 +153,7 @@ function buildSyntheticRecordBook(): RecordBookData {
     mentorHistory: [],
     meetings: [],
     counsellingRecords: [],
+    mentoringEvidence: [],
     monthlyProgress: [],
     studentDocuments: [],
   } as RecordBookData;

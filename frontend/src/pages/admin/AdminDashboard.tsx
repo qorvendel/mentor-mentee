@@ -28,6 +28,7 @@ import { ExportDropdown } from '../../components/common/ExportDropdown';
 import { MentorCopilot } from '../../components/ai/MentorCopilot';
 import { BulkAssignMentees } from '../../components/mentorship/BulkAssignMentees';
 import { SnhDashboard } from '../../components/snh/SnhDashboard';
+import { AcademicYearPromotionCard } from './AcademicYearPromotionCard';
 import { useRowSelection } from '../../hooks/useRowSelection';
 import { BulkActionBar, type BulkBusyAction } from '../../components/bulk/BulkActionBar';
 import { BulkDeleteModal } from '../../components/bulk/BulkDeleteModal';
@@ -285,7 +286,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
     departmentId: '',
     batchId: '',
     username: '',
-    temporaryPassword: 'Password@123',
+    temporaryPassword: '',
     isActive: 1,
   });
 
@@ -296,7 +297,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
 
   // Reset password dialog state
   const [resetPasswordModalData, setResetPasswordModalData] = useState<{ studentId: string; registerNumber: string; studentName: string } | null>(null);
-  const [tempNewPassword, setTempNewPassword] = useState('Password@123');
+  const [tempNewPassword, setTempNewPassword] = useState('');
   const [showResetPasswordModal, setShowResetPasswordModal] = useState(false);
 
   // Edit Student Modal state
@@ -560,7 +561,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
           departmentId: itDept?.id || '',
           batchId: batches[0]?.id || '',
           username: '',
-          temporaryPassword: 'Password@123',
+          temporaryPassword: '',
           isActive: 1,
         });
       } else {
@@ -578,7 +579,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
     try {
       const res = await api.students.resetPassword(resetPasswordModalData.studentId, tempNewPassword);
       if (res.success) {
-        toast.success(`Password for student ${resetPasswordModalData.registerNumber} (${resetPasswordModalData.studentName}) reset to: ${tempNewPassword}`);
+        const oneTimePassword =
+          (res.data as { newPassword?: string } | undefined)?.newPassword || tempNewPassword;
+        toast.success(`Password for student ${resetPasswordModalData.registerNumber} (${resetPasswordModalData.studentName}) reset to: ${oneTimePassword}`);
         setShowResetPasswordModal(false);
       } else {
         toast.error(res.message || 'Failed to reset password.');
@@ -649,10 +652,15 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
   const handleAddFaculty = async (e: React.FormEvent) => {
     e.preventDefault();
     try {
-      await api.admin.createFaculty(newFacultyForm);
+      const res = await api.admin.createFaculty(newFacultyForm);
       setShowAddFacultyModal(false);
       loadData();
-      toast.success('Faculty registered successfully.');
+      const temp = (res.data as { temporaryPassword?: string } | undefined)?.temporaryPassword;
+      toast.success(
+        temp
+          ? `Faculty registered successfully. One-time password: ${temp}`
+          : 'Faculty registered successfully.'
+      );
     } catch (err: any) {
       toast.error('Error creating faculty: ' + err.message);
     }
@@ -1159,13 +1167,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(200px, 100%), 1fr))', gap: '1.25rem', marginBottom: '1.5rem' }}>
             {(
               [
-                { key: 'totalStudents', label: 'Total Students', value: stats?.totalStudents ?? 0, icon: <GraduationCap size={24} />, iconBg: 'var(--color-navy-50)', iconColor: 'var(--color-navy-800)' },
-                { key: 'totalFaculty', label: 'Total Faculty', value: stats?.totalFaculty ?? 0, icon: <Users size={24} />, iconBg: '#EFF6FF', iconColor: '#1D4ED8' },
-                { key: 'assignedMentees', label: 'Assigned Mentees', value: stats?.assignedMentees ?? 0, icon: <UserCheck size={24} />, iconBg: 'var(--color-success-50)', iconColor: '#059669' },
-                { key: 'unassignedStudents', label: 'Unassigned Students', value: stats?.unassignedStudents ?? 0, icon: <UserPlus size={24} />, iconBg: 'var(--color-warning-50)', iconColor: '#D97706' },
-                { key: 'activeArrears', label: 'Active Arrears', value: stats?.activeArrears ?? 0, icon: <AlertCircle size={24} />, iconBg: 'var(--color-danger-50)', iconColor: '#DC2626' },
-                { key: 'mentoringSessions', label: 'Mentoring Sessions', value: stats?.counsellingSessions ?? 0, icon: <BookOpen size={24} />, iconBg: '#F5F3FF', iconColor: '#7C3AED' },
-                { key: 'uploadedDocuments', label: 'Uploaded Documents', value: stats?.uploadedDocuments ?? 0, icon: <FileText size={24} />, iconBg: 'var(--color-warning-100)', iconColor: '#B45309' },
+                { key: 'totalStudents', label: 'Total Students', value: stats?.totalStudents ?? 0, icon: <GraduationCap size={24} />, iconBg: 'var(--primary-lighter)', iconColor: 'var(--primary)' },
+                { key: 'totalFaculty', label: 'Total Faculty', value: stats?.totalFaculty ?? 0, icon: <Users size={24} />, iconBg: 'var(--tone-info-bg)', iconColor: 'var(--tone-info-fg)' },
+                { key: 'assignedMentees', label: 'Assigned Mentees', value: stats?.assignedMentees ?? 0, icon: <UserCheck size={24} />, iconBg: 'var(--tone-success-bg)', iconColor: 'var(--tone-success-fg)' },
+                { key: 'unassignedStudents', label: 'Unassigned Students', value: stats?.unassignedStudents ?? 0, icon: <UserPlus size={24} />, iconBg: 'var(--tone-warning-bg)', iconColor: 'var(--tone-warning-fg)' },
+                { key: 'activeArrears', label: 'Active Arrears', value: stats?.activeArrears ?? 0, icon: <AlertCircle size={24} />, iconBg: 'var(--tone-danger-bg)', iconColor: 'var(--tone-danger-fg)' },
+                { key: 'mentoringSessions', label: 'Mentoring Sessions', value: stats?.counsellingSessions ?? 0, icon: <BookOpen size={24} />, iconBg: 'var(--tone-violet-bg)', iconColor: 'var(--tone-violet-fg)' },
+                { key: 'uploadedDocuments', label: 'Uploaded Documents', value: stats?.uploadedDocuments ?? 0, icon: <FileText size={24} />, iconBg: 'var(--tone-gold-bg)', iconColor: 'var(--accent-text)' },
               ] as {
                 key: StatCardKey;
                 label: string;
@@ -1553,7 +1561,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
                                 registerNumber: s.register_number,
                                 studentName: s.full_name,
                               });
-                              setTempNewPassword('Password@123');
+                              setTempNewPassword('');
                               setShowResetPasswordModal(true);
                             }}
                           >
@@ -1562,7 +1570,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
                           <button
                             className="btn btn-pdf btn-sm"
                             title="Download Official PDF"
-                            onClick={() => api.pdf.downloadStudentPdf(s.id, `KSRCE_Mentee_${s.register_number}_Dossier.pdf`)}
+                            onClick={() => api.pdf.downloadStudentPdf(s.id, `KSRCE_Mentee_${s.register_number}_Dossier.pdf`).catch((err) => toast.error(`Could not download the dossier: ${err?.message || 'Unknown error.'}`))}
                           >
                             <FileText size={13} /> PDF
                           </button>
@@ -1606,9 +1614,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
                     style={{
                       padding: '1rem',
                       borderRadius: '12px',
-                      border: studentSelection.has(s.id) ? '1px solid var(--color-gold-500)' : '1px solid #E2E8F0',
-                      boxShadow: '0 2px 6px rgba(0,0,0,0.04)',
-                      background: studentSelection.has(s.id) ? '#FFFBEB' : '#ffffff',
+                      border: studentSelection.has(s.id) ? '1px solid var(--color-gold-500)' : '1px solid var(--border-color)',
+                      boxShadow: 'var(--shadow-sm)',
+                      background: studentSelection.has(s.id) ? 'var(--table-row-selected)' : 'var(--surface)',
                     }}
                   >
                     <div style={{ display: 'flex', alignItems: 'flex-start', gap: '0.6rem', marginBottom: '0.5rem' }}>
@@ -1691,7 +1699,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
                       </button>
                       <button
                         className="btn btn-pdf btn-sm"
-                        onClick={() => api.pdf.downloadStudentPdf(s.id, `KSRCE_Mentee_${s.register_number}_Dossier.pdf`)}
+                        onClick={() => api.pdf.downloadStudentPdf(s.id, `KSRCE_Mentee_${s.register_number}_Dossier.pdf`).catch((err) => toast.error(`Could not download the dossier: ${err?.message || 'Unknown error.'}`))}
                         style={{ minHeight: '44px', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.35rem', fontWeight: 600 }}
                       >
                         <FileText size={15} /> PDF
@@ -1700,7 +1708,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
                         className="btn btn-sm"
                         onClick={() => {
                           setResetPasswordModalData({ studentId: s.id, registerNumber: s.register_number, studentName: s.full_name });
-                          setTempNewPassword('Password@123');
+                          setTempNewPassword('');
                           setShowResetPasswordModal(true);
                         }}
                         style={{ minHeight: '44px', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.35rem', fontWeight: 600, backgroundColor: 'var(--color-slate-50)', color: 'var(--color-slate-600)', border: '1px solid var(--border-color)', borderRadius: '8px' }}
@@ -2012,9 +2020,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
                     style={{
                       padding: '1rem',
                       borderRadius: '12px',
-                      border: facultySelection.has(f.id) ? '1px solid var(--color-gold-500)' : '1px solid #E2E8F0',
-                      boxShadow: '0 2px 6px rgba(0,0,0,0.04)',
-                      background: facultySelection.has(f.id) ? '#FFFBEB' : '#ffffff',
+                      border: facultySelection.has(f.id) ? '1px solid var(--color-gold-500)' : '1px solid var(--border-color)',
+                      boxShadow: 'var(--shadow-sm)',
+                      background: facultySelection.has(f.id) ? 'var(--table-row-selected)' : 'var(--surface)',
                     }}
                   >
                     <div style={{ display: 'flex', alignItems: 'flex-start', gap: '0.6rem', marginBottom: '0.5rem' }}>
@@ -2365,9 +2373,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
                   padding: '0.85rem 1rem',
                   borderRadius: '6px',
                   marginBottom: '1.25rem',
-                  backgroundColor: settings.my_growth_plan_enabled === 'ENABLED' ? '#ecfdf5' : '#fef2f2',
-                  border: `1px solid ${settings.my_growth_plan_enabled === 'ENABLED' ? '#a7f3d0' : '#fecaca'}`,
-                  color: settings.my_growth_plan_enabled === 'ENABLED' ? '#065f46' : '#991b1b',
+                  backgroundColor: settings.my_growth_plan_enabled === 'ENABLED' ? 'var(--tone-success-bg)' : 'var(--tone-danger-bg)',
+                  border: `1px solid ${settings.my_growth_plan_enabled === 'ENABLED' ? 'var(--tone-success-border)' : 'var(--tone-danger-border)'}`,
+                  color: settings.my_growth_plan_enabled === 'ENABLED' ? 'var(--tone-success-fg)' : 'var(--tone-danger-fg)',
                   fontSize: '0.85rem',
                   lineHeight: 1.5,
                 }}
@@ -2424,9 +2432,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
                   padding: '0.85rem 1rem',
                   borderRadius: '6px',
                   marginBottom: '1.25rem',
-                  backgroundColor: settings.five_domain_mentoring_enabled === 'ENABLED' ? '#ecfdf5' : '#fef2f2',
-                  border: `1px solid ${settings.five_domain_mentoring_enabled === 'ENABLED' ? '#a7f3d0' : '#fecaca'}`,
-                  color: settings.five_domain_mentoring_enabled === 'ENABLED' ? '#065f46' : '#991b1b',
+                  backgroundColor: settings.five_domain_mentoring_enabled === 'ENABLED' ? 'var(--tone-success-bg)' : 'var(--tone-danger-bg)',
+                  border: `1px solid ${settings.five_domain_mentoring_enabled === 'ENABLED' ? 'var(--tone-success-border)' : 'var(--tone-danger-border)'}`,
+                  color: settings.five_domain_mentoring_enabled === 'ENABLED' ? 'var(--tone-success-fg)' : 'var(--tone-danger-fg)',
                   fontSize: '0.85rem',
                   lineHeight: 1.5,
                 }}
@@ -2451,6 +2459,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
                 {settings.five_domain_mentoring_enabled === 'ENABLED' ? 'Disable 5-Domain Mentoring' : 'Enable 5-Domain Mentoring'}
               </button>
             </div>
+          </div>
+
+          {/* Academic-year promotion: the Admin-only confirmation that lets class
+              assignments move to the next session (kept in System Settings so it
+              sits with the other institutional controls). */}
+          <div>
+            <AcademicYearPromotionCard />
           </div>
         </div>
       )}
@@ -2495,7 +2510,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
                       <td><span className="badge badge-info">{log.action}</span></td>
                       <td>{log.entity}</td>
                       <td style={{ fontSize: '0.78rem' }}>{log.entity_id || '-'}</td>
-                      <td style={{ fontSize: '0.72rem', color: 'var(--color-slate-400)' }}>{log.ip_address || '127.0.0.1'}</td>
+                      <td style={{ fontSize: '0.72rem', color: 'var(--text-tertiary)' }}>{log.ip_address || '127.0.0.1'}</td>
                     </tr>
                   ))
                 )}
@@ -3489,7 +3504,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
                         <button
                           className="btn btn-secondary btn-sm"
                           onClick={() => {
-                            api.pdf.downloadStudentPdf(s.id, `KSRCE_Mentee_${s.register_number}_Dossier.pdf`);
+                            api.pdf
+                              .downloadStudentPdf(s.id, `KSRCE_Mentee_${s.register_number}_Dossier.pdf`)
+                              .catch((err) => toast.error(`Could not download the dossier: ${err?.message || 'Unknown error.'}`));
                           }}
                         >
                           <Download size={14} /> Download PDF
@@ -3605,28 +3622,28 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
                                 {rf.fullName && (
                                   <div>
                                     <span style={{ color: 'var(--color-slate-500)' }}>Name:</span>{' '}
-                                    <span style={{ textDecoration: 'line-through', color: 'var(--color-slate-400)' }}>{cv.fullName || '—'}</span>{' '}
+                                    <span style={{ textDecoration: 'line-through', color: 'var(--text-tertiary)' }}>{cv.fullName || '—'}</span>{' '}
                                     <strong style={{ color: 'var(--heading)' }}>➔ {rf.fullName}</strong>
                                   </div>
                                 )}
                                 {rf.registerNumber && (
                                   <div>
                                     <span style={{ color: 'var(--color-slate-500)' }}>Reg No:</span>{' '}
-                                    <span style={{ textDecoration: 'line-through', color: 'var(--color-slate-400)' }}>{cv.registerNumber || '—'}</span>{' '}
+                                    <span style={{ textDecoration: 'line-through', color: 'var(--text-tertiary)' }}>{cv.registerNumber || '—'}</span>{' '}
                                     <strong style={{ color: 'var(--heading)' }}>➔ {rf.registerNumber}</strong>
                                   </div>
                                 )}
                                 {rf.departmentName && (
                                   <div>
                                     <span style={{ color: 'var(--color-slate-500)' }}>Dept:</span>{' '}
-                                    <span style={{ textDecoration: 'line-through', color: 'var(--color-slate-400)' }}>{cv.departmentName || '—'}</span>{' '}
+                                    <span style={{ textDecoration: 'line-through', color: 'var(--text-tertiary)' }}>{cv.departmentName || '—'}</span>{' '}
                                     <strong style={{ color: 'var(--heading)' }}>➔ {rf.departmentName}</strong>
                                   </div>
                                 )}
                                 {rf.batchName && (
                                   <div>
                                     <span style={{ color: 'var(--color-slate-500)' }}>Batch:</span>{' '}
-                                    <span style={{ textDecoration: 'line-through', color: 'var(--color-slate-400)' }}>{cv.batchName || '—'}</span>{' '}
+                                    <span style={{ textDecoration: 'line-through', color: 'var(--text-tertiary)' }}>{cv.batchName || '—'}</span>{' '}
                                     <strong style={{ color: 'var(--heading)' }}>➔ {rf.batchName}</strong>
                                   </div>
                                 )}
@@ -3668,7 +3685,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
                                   )}
                                 </div>
                               ) : (
-                                <span style={{ color: 'var(--color-slate-400)' }}>Awaiting decision</span>
+                                <span style={{ color: 'var(--text-tertiary)' }}>Awaiting decision</span>
                               )}
                             </td>
                             <td>
@@ -3798,8 +3815,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
                 className="form-control"
                 value={newStudentForm.temporaryPassword}
                 onChange={(e) => setNewStudentForm({ ...newStudentForm, temporaryPassword: e.target.value })}
-                placeholder="e.g. Password@123"
-                required
+                placeholder="Leave blank to auto-generate"
               />
             </div>
           </div>
@@ -3888,7 +3904,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
                 type="button"
                 className="btn btn-secondary"
                 onClick={() => {
-                  const text = `KSRCE Digital Mentor–Mentee Management System\nStudent Login Credentials\n==========================================\nName: ${createdStudentCredentials.fullName}\nRegister Number: ${createdStudentCredentials.registerNumber}\nStudent ID: ${createdStudentCredentials.studentId}\nDepartment: ${createdStudentCredentials.department}\nBatch: ${createdStudentCredentials.batch}\nUsername / Login ID: ${createdStudentCredentials.username}\nTemporary Password: ${createdStudentCredentials.temporaryPassword}\nStatus: ${createdStudentCredentials.isActive}\nPortal: http://localhost:3000\n==========================================\nUpon your first login, you will complete your student profile.`;
+                  const text = `KSRCE Digital Mentor–Mentee Management System\nStudent Login Credentials\n==========================================\nName: ${createdStudentCredentials.fullName}\nRegister Number: ${createdStudentCredentials.registerNumber}\nStudent ID: ${createdStudentCredentials.studentId}\nDepartment: ${createdStudentCredentials.department}\nBatch: ${createdStudentCredentials.batch}\nUsername / Login ID: ${createdStudentCredentials.username}\nTemporary Password: ${createdStudentCredentials.temporaryPassword}\nStatus: ${createdStudentCredentials.isActive}\nPortal: ${window.location.origin}\n==========================================\nUpon your first login, you will complete your student profile.`;
                   navigator.clipboard.writeText(text);
                   setCopiedCredentials(true);
                   setTimeout(() => setCopiedCredentials(false), 2500);
@@ -3929,8 +3945,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
                 className="form-control"
                 value={tempNewPassword}
                 onChange={(e) => setTempNewPassword(e.target.value)}
-                placeholder="e.g. Password@123"
-                required
+                placeholder="Leave blank to auto-generate"
               />
               <span style={{ fontSize: '0.72rem', color: 'var(--color-slate-500)' }}>Provide this new temporary password to the student.</span>
             </div>
@@ -4122,7 +4137,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
                 </select>
               </div>
               <div className="form-group">
-                <label className="form-label">New Password <span style={{ color: 'var(--color-slate-400)', fontSize: '0.75rem' }}>(leave blank to keep current)</span></label>
+                <label className="form-label">New Password <span style={{ color: 'var(--text-tertiary)', fontSize: '0.75rem' }}>(leave blank to keep current)</span></label>
                 <input
                   type="text"
                   className="form-control"
@@ -4708,7 +4723,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
               <label style={{ fontSize: '0.85rem', fontWeight: 700, color: 'var(--color-slate-700)', display: 'block', marginBottom: '0.5rem' }}>
                 Requested Modifications:
               </label>
-              <div style={{ border: '1px solid var(--border-color)', borderRadius: '8px', overflow: 'hidden' }}>
+              <div className="table-responsive" style={{ border: '1px solid var(--border-color)', borderRadius: '8px' }}>
                 <table className="table" style={{ margin: 0, fontSize: '0.85rem' }}>
                   <thead>
                     <tr style={{ background: 'var(--surface-sunken)' }}>
@@ -4766,15 +4781,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
                   <label style={{ fontSize: '0.85rem', fontWeight: 700, color: 'var(--color-slate-700)', display: 'block', marginBottom: '0.5rem' }}>
                     Administrative Action *
                   </label>
-                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem' }}>
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(180px, 100%), 1fr))', gap: '0.75rem' }}>
                     <button
                       type="button"
-                      className={`btn ${reviewAction === 'APPROVED' ? 'btn-primary' : 'btn-secondary'}`}
+                      className={`btn ${reviewAction === 'APPROVED' ? 'btn-success' : 'btn-secondary'}`}
                       style={{
                         padding: '0.75rem',
                         fontWeight: 700,
-                        backgroundColor: reviewAction === 'APPROVED' ? '#059669' : undefined,
-                        borderColor: reviewAction === 'APPROVED' ? '#059669' : undefined,
                         display: 'flex',
                         alignItems: 'center',
                         justifyContent: 'center',
@@ -4790,8 +4803,6 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
                       style={{
                         padding: '0.75rem',
                         fontWeight: 700,
-                        backgroundColor: reviewAction === 'REJECTED' ? '#DC2626' : undefined,
-                        borderColor: reviewAction === 'REJECTED' ? '#DC2626' : undefined,
                         display: 'flex',
                         alignItems: 'center',
                         justifyContent: 'center',
@@ -4822,7 +4833,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
                   />
                 </div>
 
-                <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.75rem' }}>
+                <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.75rem', flexWrap: 'wrap' }}>
                   <button
                     type="button"
                     className="btn btn-secondary"
@@ -4833,11 +4844,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
                   </button>
                   <button
                     type="submit"
-                    className={`btn ${reviewAction === 'APPROVED' ? 'btn-primary' : 'btn-danger'}`}
-                    style={{
-                      backgroundColor: reviewAction === 'APPROVED' ? '#059669' : '#DC2626',
-                      borderColor: reviewAction === 'APPROVED' ? '#059669' : '#DC2626',
-                    }}
+                    className={`btn ${reviewAction === 'APPROVED' ? 'btn-success' : 'btn-danger'}`}
                     disabled={submittingReview}
                   >
                     {submittingReview
@@ -5029,7 +5036,7 @@ const AssignMenteesModal: React.FC<AssignMenteesModalProps> = ({
 
         {/* Result message */}
         {resultMsg && (
-          <div style={{ padding: '0.6rem 1.5rem', background: resultMsg.startsWith('✅') ? '#D1FAE5' : '#FEE2E2', color: resultMsg.startsWith('✅') ? '#065F46' : '#DC2626', fontSize: '0.82rem', fontWeight: 600 }}>
+          <div style={{ padding: '0.6rem 1.5rem', background: resultMsg.startsWith('✅') ? 'var(--tone-success-bg)' : 'var(--tone-danger-bg)', color: resultMsg.startsWith('✅') ? 'var(--tone-success-fg)' : 'var(--tone-danger-fg)', fontSize: '0.82rem', fontWeight: 600 }}>
             {resultMsg}
           </div>
         )}
@@ -5037,26 +5044,26 @@ const AssignMenteesModal: React.FC<AssignMenteesModalProps> = ({
         {/* Student List */}
         <div style={{ flex: 1, overflowY: 'auto', padding: '0.5rem 0' }}>
           {loading ? (
-            <div style={{ padding: '2rem', textAlign: 'center', color: 'var(--color-slate-500)', fontSize: '0.9rem' }}>⏳ Loading students...</div>
+            <div style={{ padding: '2rem', textAlign: 'center', color: 'var(--text-tertiary)', fontSize: '0.9rem' }}>⏳ Loading students...</div>
           ) : students.length === 0 ? (
-            <div style={{ padding: '2rem', textAlign: 'center', color: 'var(--color-slate-500)', fontSize: '0.9rem' }}>
+            <div style={{ padding: '2rem', textAlign: 'center', color: 'var(--text-tertiary)', fontSize: '0.9rem' }}>
               {search ? `No students found for "${search}"` : 'No students found with current filters.'}
             </div>
           ) : (
             <>
               {/* Select All */}
-              <div style={{ padding: '0.5rem 1.5rem', display: 'flex', alignItems: 'center', gap: '0.6rem', borderBottom: '1px solid var(--color-slate-100)' }}>
+              <div style={{ padding: '0.5rem 1.5rem', display: 'flex', alignItems: 'center', gap: '0.6rem', borderBottom: '1px solid var(--border-color)' }}>
                 <input
                   type="checkbox"
                   checked={students.filter((s) => !s.has_active_mentor).length > 0 && students.filter((s) => !s.has_active_mentor).every((s) => selected.has(s.student_id))}
                   onChange={toggleAll}
                   style={{ width: '16px', height: '16px', cursor: 'pointer' }}
                 />
-                <span style={{ fontSize: '0.8rem', color: 'var(--color-slate-500)', fontWeight: 600 }}>
+                <span style={{ fontSize: '0.8rem', color: 'var(--text-tertiary)', fontWeight: 600 }}>
                   Select all unassigned ({students.filter((s) => !s.has_active_mentor).length})
                 </span>
                 {selected.size > 0 && (
-                  <span style={{ marginLeft: 'auto', background: '#0B2545', color: '#fff', fontSize: '0.72rem', padding: '2px 10px', borderRadius: '9999px', fontWeight: 700 }}>
+                  <span style={{ marginLeft: 'auto', background: 'var(--primary)', color: 'var(--text-on-primary)', fontSize: '0.72rem', padding: '2px 10px', borderRadius: '9999px', fontWeight: 700 }}>
                     {selected.size} selected
                   </span>
                 )}
@@ -5071,8 +5078,8 @@ const AssignMenteesModal: React.FC<AssignMenteesModalProps> = ({
                     onClick={() => toggleSelect(s.student_id, hasOtherMentor)}
                     style={{
                       display: 'flex', alignItems: 'flex-start', gap: '0.75rem', padding: '0.75rem 1.5rem',
-                      borderBottom: '1px solid #F8FAFC', cursor: hasOtherMentor ? 'not-allowed' : 'pointer',
-                      background: isSelected ? '#EFF6FF' : hasOtherMentor ? '#FAFAFA' : 'transparent',
+                      borderBottom: '1px solid var(--border-color)', cursor: hasOtherMentor ? 'not-allowed' : 'pointer',
+                      background: isSelected ? 'var(--table-row-selected)' : hasOtherMentor ? 'var(--surface-subtle)' : 'transparent',
                       opacity: hasOtherMentor ? 0.7 : 1, transition: 'background 0.1s',
                     }}
                   >

@@ -7,6 +7,7 @@ import { toIdString } from '../../utils/access.util.js';
 import { JWT_SECRET, AuthRequest } from '../../middleware/auth.middleware.js';
 import { logAudit } from '../../middleware/audit.middleware.js';
 import { resolveJwtExpiresIn } from '../../config/security.js';
+import { calculateProfileCompletion } from '../../utils/profile-completion.util.js';
 
 /**
  * Build the JWT claim set shared by login and a successful password change.
@@ -19,6 +20,10 @@ async function buildTokenPayload(user: any) {
   let facultyId: string | null = null;
   let studentId: string | null = null;
   let profileCompleted = false;
+  // The wizard flag alone is not the whole truth: a record can satisfy every
+  // required bucket without ever submitting the wizard. Carry the same derived
+  // contract the student detail endpoint uses so the onboarding gate agrees.
+  let profileCompletion: ReturnType<typeof calculateProfileCompletion> | null = null;
 
   if (user.role === 'FACULTY' || user.role === 'HOD') {
     const fac = await Faculty.findOne({ user: user._id });
@@ -27,7 +32,8 @@ async function buildTokenPayload(user: any) {
     const stu = await Student.findOne({ user: user._id });
     if (stu) {
       studentId = stu._id.toString();
-      profileCompleted = stu.profileCompleted === true;
+      profileCompletion = calculateProfileCompletion(stu);
+      profileCompleted = profileCompletion.completed || stu.profileCompleted === true;
     }
   }
 
@@ -44,6 +50,13 @@ async function buildTokenPayload(user: any) {
     facultyId,
     studentId,
     profileCompleted,
+    ...(profileCompletion
+      ? {
+          profile_completed: profileCompletion.completed ? 1 : 0,
+          profile_completion_percentage: profileCompletion.percentage,
+          profile_completion_missing: profileCompletion.missing,
+        }
+      : {}),
     mustChangePassword: user.mustChangePassword === true,
     tokenVersion: typeof user.tokenVersion === 'number' ? user.tokenVersion : 0,
   };
@@ -52,13 +65,15 @@ async function buildTokenPayload(user: any) {
 export async function login(req: Request, res: Response) {
   const { username, password } = req.body;
 
-  if (!username || !password) {
+  if (typeof username !== 'string' || typeof password !== 'string' || !username.trim() || !password) {
     return sendError(res, 'Username and password are required.', 400);
   }
 
   try {
     const cleanUsername = username.trim();
-    const cleanPassword = password.trim();
+    // Passwords are exact, whitespace-sensitive secrets. Trimming here meant a
+    // password set with leading/trailing spaces could never authenticate.
+    const cleanPassword = password;
 
     // 1. Direct match by username or email
     let user = await User.findOne({
@@ -155,6 +170,10 @@ export async function getMe(req: AuthRequest, res: Response) {
       extraDetails.student = stu;
       extraDetails.studentId = stu?._id.toString();
       extraDetails.profileCompleted = stu?.profileCompleted === true;
+      const completion = stu ? calculateProfileCompletion(stu) : null;
+      extraDetails.profile_completed = completion?.completed ? 1 : 0;
+      extraDetails.profile_completion_percentage = completion?.percentage ?? 0;
+      extraDetails.profile_completion_missing = completion?.missing ?? [];
     }
 
     const deptAny = user.department as any;
@@ -355,6 +374,10 @@ export async function updateProfile(req: AuthRequest, res: Response) {
         extraDetails.student = stu;
         extraDetails.studentId = stu._id.toString();
         extraDetails.profileCompleted = stu.profileCompleted === true;
+        const completion = calculateProfileCompletion(stu);
+        extraDetails.profile_completed = completion.completed ? 1 : 0;
+        extraDetails.profile_completion_percentage = completion.percentage;
+        extraDetails.profile_completion_missing = completion.missing;
       }
     } else if (user.role === 'FACULTY' || user.role === 'HOD') {
       const fac = await Faculty.findOne({ user: user._id }).populate('department');

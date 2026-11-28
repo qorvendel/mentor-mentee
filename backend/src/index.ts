@@ -2,14 +2,16 @@ import express from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
 import dotenv from 'dotenv';
-import { connectDB, isDBConnected } from './config/database.js';
+import { connectDB, disconnectDB, getStoreHealth } from './config/database.js';
 import { ensureSystemBootstrap } from './database/bootstrap.js';
 import { warmUpLexicon } from './modules/grammar/vocabulary/lexicon.js';
 import { authenticate, enforcePasswordChange } from './middleware/auth.middleware.js';
 import { serveLegacyUpload, UPLOADS_DIR } from './modules/documents/document.controller.js';
 import { buildCorsOptions, resolveTrustProxy, isProduction } from './config/security.js';
 import { enforceProductionConfig } from './config/production-config.js';
+import { apiRateLimit } from './middleware/api-rate-limit.middleware.js';
 import { dataDir } from './services/localStorage.service.js';
+import { startBackupScheduler, stopBackupScheduler } from './services/backup-scheduler.service.js';
 import { UPLOADS_BASE } from './config/storage.js';
 
 import authRoutes from './modules/auth/auth.routes.js';
@@ -43,6 +45,7 @@ import growthPlanRoutes from './modules/growth-plans/growth-plan.routes.js';
 import placementReadinessRoutes from './modules/placement-readiness/placement-readiness.routes.js';
 import certificateRoutes from './modules/certificates/certificate.routes.js';
 import snhRoutes from './modules/snh/snh.routes.js';
+import academicYearRoutes from './modules/academic-year/promotion.routes.js';
 import {
   scheduleMeetingNotificationSync,
 } from './modules/notifications/notification.service.js';
@@ -67,7 +70,10 @@ app.use((req, res, next) => {
   res.on('finish', () => {
     const ms = Date.now() - start;
     if (ms > 500 && process.env.NODE_ENV !== 'test') {
-      console.log(`[slow] ${req.method} ${req.originalUrl} ${res.statusCode} ${ms}ms`);
+      // `req.originalUrl` includes the query string. Student search accepts a
+      // name, register number or email in `search`, so logging it verbatim wrote
+      // PII into server logs whenever a request was slow. Log the path only.
+      console.log(`[slow] ${req.method} ${req.path} ${res.statusCode} ${ms}ms`);
     }
   });
   next();
@@ -97,25 +103,39 @@ app.get('/uploads/*', authenticate, (req, res, next) => {
   return serveLegacyUpload(req as any, res).catch(next);
 });
 
+// Coarse request budget for expensive endpoints (production only).
+app.use('/api', apiRateLimit);
+
 // Institutional Database Health Check Endpoint (Requirement 13)
 app.get('/api/health', (req, res) => {
-  if (isDBConnected()) {
+  const health = getStoreHealth();
+  if (health.healthy) {
     return res.status(200).json({
       status: 'ok',
-      database: 'connected',
+      database: health.database,
+      storage: { healthy: true, writer: health.writer },
     });
   }
 
   return res.status(503).json({
     status: 'error',
-    database: 'disconnected',
+    database: health.database,
+    storage: {
+      healthy: false,
+      issues: health.issues,
+      writer: health.writer,
+      ...(health.lastWriteErrorAt ? { lastWriteErrorAt: health.lastWriteErrorAt } : {}),
+    },
   });
 });
 
-// Guard: API routes require the local store to be open before processing operations
+// Guard: API routes require the local store to be open AND currently healthy.
+// A disk that fills or a collection that becomes corrupt after boot must not
+// keep serving writes while health reports success.
 app.use('/api', (req, res, next) => {
   if (req.path === '/health') return next();
-  if (!isDBConnected()) {
+  const health = getStoreHealth();
+  if (!health.healthy) {
     return res.status(503).json({
       success: false,
       statusCode: 503,
@@ -148,6 +168,8 @@ app.use('/api/students', studentRoutes);
 app.use('/api/mentorship', mentorshipRoutes);
 app.use('/api/mentor', mentorshipRoutes); // Alias for mentor-scoped paths
 app.use('/api/snh', snhRoutes);
+// Academic-year promotion: read for Admin + HOD, confirmation Admin-only.
+app.use('/api/academic-year', academicYearRoutes);
 app.use('/api/meetings', meetingRoutes);
 app.use('/api/counselling', counsellingRoutes);
 app.use('/api/hod', hodRoutes);
@@ -238,6 +260,9 @@ app.all('/api/*', (req, res) => {
 // Global Error Handler
 app.use((err: any, req: express.Request, res: express.Response, next: express.NextFunction) => {
   console.error('Unhandled Server Error:', err);
+  // A download may fail after its headers/body have started. Calling json()
+  // again would throw a second error and can corrupt the stream; stop here.
+  if (res.headersSent) return next(err);
   const status = Number(err.status || err.statusCode) || 500;
   // In production or for 500s, never expose raw exception stack traces or DB errors to client
   const safeMessage = status === 500
@@ -253,6 +278,26 @@ app.use((err: any, req: express.Request, res: express.Response, next: express.Ne
 });
 
 // Server Initialization
+let httpServer: ReturnType<typeof app.listen> | null = null;
+let shuttingDown = false;
+
+function positiveTimeout(name: string, fallback: number): number {
+  const value = Number(process.env[name]);
+  return Number.isFinite(value) && value > 0 ? value : fallback;
+}
+
+// Last-resort crash handling. Express 4 does not forward every rejected async
+// handler to the error middleware, so an unhandled rejection must never leave a
+// half-updated JSON store running with no operator notification.
+process.on('unhandledRejection', (reason) => {
+  console.error('[fatal] Unhandled promise rejection:', reason);
+  process.exit(1);
+});
+process.on('uncaughtException', (err) => {
+  console.error('[fatal] Uncaught exception:', err);
+  process.exit(1);
+});
+
 async function startServer() {
   try {
     // 0. Fail closed on unsafe production configuration (missing JWT secret or
@@ -269,6 +314,10 @@ async function startServer() {
 
     // 2. Apply non-destructive system defaults (Admin account, Feeder schools, master lookups)
     await ensureSystemBootstrap();
+
+    // 2b. Arm scheduled off-host backups when configured. The guard above
+    //     refuses to boot if a schedule exists without a complete destination.
+    startBackupScheduler();
 
     // 3. Start automatic reminder synchronisation. Reminders must fire
     //    without an operator pressing a button, so the schedulers run at boot
@@ -290,7 +339,7 @@ async function startServer() {
     }
 
     // 5. Start listening for incoming API requests
-    app.listen(PORT, () => {
+    httpServer = app.listen(PORT, () => {
       console.log(`============================================================`);
       console.log(`KSRCE Digital Mentor-Mentee Management Server`);
       console.log(`K.S.R. College of Engineering (Tiruchengode)`);
@@ -308,6 +357,44 @@ async function startServer() {
           'DATA_DIR / UPLOADS_DIR point at a persistent volume.'
       );
     });
+
+    // Bound slow headers and whole requests so a stalled client or a long PDF
+    // cannot hold an event-loop slot forever. Values are configurable because
+    // large dossier exports legitimately take longer than short API calls.
+    httpServer.headersTimeout = positiveTimeout('HEADERS_TIMEOUT_MS', 10_000);
+    httpServer.requestTimeout = positiveTimeout('REQUEST_TIMEOUT_MS', 120_000);
+    httpServer.keepAliveTimeout = 5_000;
+
+    async function shutdown(signal: string): Promise<void> {
+      if (shuttingDown || !httpServer) return;
+      shuttingDown = true;
+      console.log(`\nReceived ${signal}. Closing HTTP listener and draining JSON writes...`);
+
+      const hardExit = setTimeout(() => {
+        console.error('Graceful shutdown timed out; exiting with code 1.');
+        process.exit(1);
+      }, 10_000);
+      hardExit.unref();
+
+      try {
+        await new Promise<void>((resolve, reject) => {
+          httpServer!.close((err) => (err ? reject(err) : resolve()));
+          httpServer!.closeAllConnections?.();
+        });
+        stopBackupScheduler();
+        await disconnectDB();
+        clearTimeout(hardExit);
+        console.log('Shutdown complete.');
+        process.exit(0);
+      } catch (err: any) {
+        clearTimeout(hardExit);
+        console.error('Error during graceful shutdown:', err?.message || err);
+        process.exit(1);
+      }
+    }
+
+    process.once('SIGINT', () => void shutdown('SIGINT'));
+    process.once('SIGTERM', () => void shutdown('SIGTERM'));
   } catch (err: any) {
     console.error('Failed to initialize server:', err.message);
     process.exit(1);

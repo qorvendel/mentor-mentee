@@ -58,6 +58,27 @@ function isoOf(value: any): string | null {
 }
 
 /**
+ * Owner filter for one verified token id. A handful of pre-normalisation rows
+ * in the file store embed the whole User document under `user` instead of its
+ * id; those notices still belong to that person and must not become invisible.
+ * Matching both forms keeps the boundary structural — no request parameter
+ * ever reaches this filter.
+ */
+function recipientFilter(userObjId: any): Record<string, any> {
+  return {
+    $or: [{ user: userObjId }, { 'user._id': userObjId }],
+  };
+}
+
+/** Owner id for the API contract, including legacy embedded-User rows. */
+function ownerIdOf(row: any): string {
+  if (row?.user && typeof row.user === 'object') {
+    return String(row.user._id || row.user.id || '');
+  }
+  return String(row?.user || '');
+}
+
+/**
  * Fill `department_name` on rows that carry a `department` id. One lookup for
  * the whole batch — the department is stored as an id so a rename is picked up
  * on the next read instead of being frozen into every old notification.
@@ -98,6 +119,7 @@ export async function getUserNotifications(req: AuthRequest, res: Response) {
   try {
     const userId = req.user!.id;
     const userObjId = isValidId(userId) ? toLocalId(userId) : userId;
+    const owner = recipientFilter(userObjId);
 
     const q: any = req.query || {};
     const unreadOnly = q.unread === '1' || q.unread === 'true' || q.unread === true;
@@ -111,7 +133,7 @@ export async function getUserNotifications(req: AuthRequest, res: Response) {
       : 50;
 
     // Summary over the caller's FULL set — never just the page.
-    const allRows = (await Notification.find({ user: userObjId })
+    const allRows = (await Notification.find(owner)
       .select('type isRead')
       .lean()) as any[];
     const total = allRows.length;
@@ -125,7 +147,7 @@ export async function getUserNotifications(req: AuthRequest, res: Response) {
       .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
       .map(([value, count]) => ({ type: value, label: notificationTypeLabel(value), count }));
 
-    const listFilter: Record<string, any> = { user: userObjId };
+    const listFilter: Record<string, any> = { ...owner };
     if (typeFilter) listFilter.type = typeFilter;
     if (unreadOnly) listFilter.isRead = false;
 
@@ -143,7 +165,7 @@ export async function getUserNotifications(req: AuthRequest, res: Response) {
     const notifications = rawNotifications.map((n: any) => ({
       id: n._id.toString(),
       _id: n._id.toString(),
-      user_id: n.user?.toString() || '',
+      user_id: ownerIdOf(n),
       title: n.title,
       message: n.message,
       type: n.type,
@@ -151,6 +173,8 @@ export async function getUserNotifications(req: AuthRequest, res: Response) {
       is_read: n.isRead ? 1 : 0,
       related_entity: n.relatedEntity || null,
       related_entity_id: n.relatedEntityId || null,
+      // Stored by some producers; never guess a destination on the client.
+      action_url: n.actionUrl || null,
       created_at: isoOf(n.createdAt),
       // Faculty -> department notices carry their author and department here.
       // Every other notification type returns null for both.
@@ -344,7 +368,7 @@ export async function getSentFacultyNotifications(req: AuthRequest, res: Respons
     const facultyId = await resolveFacultyIdForUser(req.user!);
     if (!facultyId) {
       // No Faculty record => nothing could have been sent. Empty, not an error.
-      return sendSuccess(res, { notifications: [], unreadCount: 0 });
+      return sendSuccess(res, { notifications: [], unreadCount: 0, totalCount: 0 });
     }
 
     const filter = {
@@ -354,6 +378,7 @@ export async function getSentFacultyNotifications(req: AuthRequest, res: Respons
     };
     const rows = await Notification.find(filter).sort({ createdAt: -1 }).limit(50).lean();
     const unreadCount = await Notification.countDocuments({ ...filter, isRead: false });
+    const totalCount = await Notification.countDocuments(filter);
 
     const notifications = (rows as any[]).map((n) => ({
       id: String(n._id),
@@ -370,7 +395,7 @@ export async function getSentFacultyNotifications(req: AuthRequest, res: Respons
 
     await attachDepartmentNames(notifications);
 
-    return sendSuccess(res, { notifications, unreadCount });
+    return sendSuccess(res, { notifications, unreadCount, totalCount });
   } catch (err: any) {
     console.error('getSentFacultyNotifications error:', err);
     return sendError(res, 'Failed to fetch sent notifications.', 500);
@@ -383,25 +408,24 @@ export async function markNotificationAsRead(req: AuthRequest, res: Response) {
   try {
     const userId = req.user!.id;
     const userObjId = isValidId(userId) ? toLocalId(userId) : userId;
+    const owner = recipientFilter(userObjId);
 
     if (id === 'all') {
-      await Notification.updateMany({ user: userObjId }, { isRead: true });
-      return sendSuccess(res, null, 'All notifications marked as read.');
+      // The local store stamps updatedAt on every matched row, so modifiedCount
+      // is a MATCH count, not a "became read" count. Count the unread rows first
+      // and report how many actually changed.
+      const toMark = await Notification.countDocuments({ ...owner, isRead: false });
+      await Notification.updateMany({ ...owner }, { isRead: true });
+      return sendSuccess(res, { marked: toMark }, 'All notifications marked as read.');
     }
 
-    if (isValidId(id)) {
-      await Notification.updateOne(
-        { _id: toLocalId(id), user: userObjId },
-        { isRead: true }
-      );
-    } else {
-      await Notification.updateOne(
-        { _id: id, user: userObjId },
-        { isRead: true }
-      );
-    }
+    const targetId = isValidId(id) ? toLocalId(id) : id;
+    const unreadTarget = await Notification.findOne({ _id: targetId, ...owner, isRead: false });
+    await Notification.updateOne({ _id: targetId, ...owner }, { isRead: true });
 
-    return sendSuccess(res, null, 'Notification marked as read.');
+    // Still a 200 for a foreign/missing/already-read id (a self-scoped no-op),
+    // but the caller now gets an honest count of newly-read rows.
+    return sendSuccess(res, { marked: unreadTarget ? 1 : 0 }, 'Notification marked as read.');
   } catch (err: any) {
     console.error('markNotificationAsRead error:', err);
     return sendError(res, 'Failed to update notification.', 500);

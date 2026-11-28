@@ -75,14 +75,14 @@ export const PrincipalInternalMarksView: React.FC = () => {
           alignItems: 'center',
           gap: '0.75rem',
           padding: '0.85rem 1.15rem',
-          backgroundColor: '#f8fafc',
-          border: '1px solid #cbd5e1',
+          backgroundColor: 'var(--surface-subtle)',
+          border: '1px solid var(--border-color)',
           borderRadius: '8px',
-          color: '#334155',
+          color: 'var(--text-secondary)',
           fontSize: '0.85rem',
         }}
       >
-        <Lock size={18} style={{ color: '#64748b', flexShrink: 0 }} />
+        <Lock size={18} style={{ color: 'var(--text-tertiary)', flexShrink: 0 }} />
         <div>
           <strong>View-Only Oversight Mode:</strong> Mark entry, updates, and bulk uploads are exclusively authorized for the Head of Department (HOD). This institutional view is strictly read-only.
         </div>
@@ -92,8 +92,8 @@ export const PrincipalInternalMarksView: React.FC = () => {
       <div className="card" style={{ padding: '1rem 1.25rem' }}>
         <div style={{ display: 'flex', gap: '1rem', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between' }}>
           <div style={{ display: 'flex', gap: '1rem', flexWrap: 'wrap', alignItems: 'center', flex: 1 }}>
-            <div style={{ position: 'relative', minWidth: '260px', flex: 1 }}>
-              <Search size={15} style={{ position: 'absolute', left: '11px', top: '11px', color: '#94a3b8' }} />
+            <div style={{ position: 'relative', minWidth: 'min(260px, 100%)', flex: 1 }}>
+              <Search size={15} style={{ position: 'absolute', left: '11px', top: '11px', color: 'var(--text-tertiary)' }} />
               <input
                 type="text"
                 className="form-control"
@@ -105,7 +105,7 @@ export const PrincipalInternalMarksView: React.FC = () => {
             </div>
 
             <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-              <Filter size={15} style={{ color: '#64748b' }} />
+              <Filter size={15} style={{ color: 'var(--text-tertiary)' }} />
               <select
                 className="form-control"
                 style={{ fontSize: '0.85rem', minWidth: '150px' }}
@@ -120,7 +120,7 @@ export const PrincipalInternalMarksView: React.FC = () => {
             </div>
           </div>
 
-          <div style={{ fontSize: '0.82rem', color: '#64748b', fontWeight: 600 }}>
+          <div style={{ fontSize: '0.82rem', color: 'var(--text-tertiary)', fontWeight: 600 }}>
             Showing {filteredMarks.length} records
           </div>
         </div>
@@ -128,7 +128,7 @@ export const PrincipalInternalMarksView: React.FC = () => {
 
       {/* Marks Table */}
       {error && (
-        <div className="card" style={{ padding: '1rem', backgroundColor: '#fef2f2', border: '1px solid #fecaca', color: '#991b1b' }}>
+        <div className="card" style={{ padding: '1rem', backgroundColor: 'var(--tone-danger-bg)', border: '1px solid var(--tone-danger-border)', color: 'var(--tone-danger-fg)' }}>
           {error}
         </div>
       )}
@@ -151,13 +151,13 @@ export const PrincipalInternalMarksView: React.FC = () => {
             <tbody>
               {loading ? (
                 <tr>
-                  <td colSpan={8} style={{ textAlign: 'center', padding: '3rem', color: '#64748b' }}>
+                  <td colSpan={8} style={{ textAlign: 'center', padding: '3rem', color: 'var(--text-tertiary)' }}>
                     Loading institutional internal marks overview...
                   </td>
                 </tr>
               ) : filteredMarks.length === 0 ? (
                 <tr>
-                  <td colSpan={8} style={{ textAlign: 'center', padding: '3rem', color: '#64748b' }}>
+                  <td colSpan={8} style={{ textAlign: 'center', padding: '3rem', color: 'var(--text-tertiary)' }}>
                     No internal assessment marks found matching criteria.
                   </td>
                 </tr>
@@ -169,16 +169,16 @@ export const PrincipalInternalMarksView: React.FC = () => {
                   return (
                     <tr key={m.id}>
                       <td>
-                        <div style={{ fontWeight: 600, color: '#0f172a' }}>{m.student_name || '—'}</div>
-                        <div style={{ fontSize: '0.75rem', color: '#64748b' }}>{m.register_number}</div>
+                        <div style={{ fontWeight: 600, color: 'var(--text-primary)' }}>{m.student_name || '—'}</div>
+                        <div style={{ fontSize: '0.75rem', color: 'var(--text-tertiary)' }}>{m.register_number}</div>
                       </td>
                       <td>
                         <span className="badge badge-info">{m.department_code || m.department_name || '—'}</span>
                       </td>
                       <td style={{ fontWeight: 600 }}>Sem {m.semester_number}</td>
                       <td>
-                        <div style={{ fontWeight: 600, color: '#1e293b' }}>{m.subject_code}</div>
-                        <div style={{ fontSize: '0.75rem', color: '#64748b' }}>{m.subject_name}</div>
+                        <div style={{ fontWeight: 600, color: 'var(--text-primary)' }}>{m.subject_code}</div>
+                        <div style={{ fontSize: '0.75rem', color: 'var(--text-tertiary)' }}>{m.subject_name}</div>
                       </td>
                       <td style={{ textAlign: 'center' }}>
                         {m.ia1 != null ? (
@@ -186,7 +186,7 @@ export const PrincipalInternalMarksView: React.FC = () => {
                             {m.ia1}
                           </span>
                         ) : (
-                          <span style={{ color: '#94a3b8' }}>—</span>
+                          <span style={{ color: 'var(--text-tertiary)' }}>—</span>
                         )}
                       </td>
                       <td style={{ textAlign: 'center' }}>
@@ -195,14 +195,14 @@ export const PrincipalInternalMarksView: React.FC = () => {
                             {m.ia2}
                           </span>
                         ) : (
-                          <span style={{ color: '#94a3b8' }}>—</span>
+                          <span style={{ color: 'var(--text-tertiary)' }}>—</span>
                         )}
                       </td>
                       <td style={{ textAlign: 'center' }}>
                         {m.end_sem != null ? (
-                          <span style={{ fontWeight: 700, color: '#334155' }}>{m.end_sem}</span>
+                          <span style={{ fontWeight: 700, color: 'var(--text-secondary)' }}>{m.end_sem}</span>
                         ) : (
-                          <span style={{ color: '#94a3b8' }}>—</span>
+                          <span style={{ color: 'var(--text-tertiary)' }}>—</span>
                         )}
                       </td>
                       <td style={{ textAlign: 'center' }}>

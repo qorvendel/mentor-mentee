@@ -10,7 +10,7 @@ import { StudentDocument } from '../../models/StudentDocument.model.js';
 import { ROLES } from '../../config/constants.js';
 import { sendSuccess, sendError } from '../../utils/response.js';
 import { logAudit } from '../../middleware/audit.middleware.js';
-import { checkStudentAccess } from '../../utils/access.util.js';
+import { checkStudentAccess, loadAccessibleStudent } from '../../utils/access.util.js';
 import {
   RECORD_STATE,
   RECORD_STATES,
@@ -22,7 +22,11 @@ import {
   type RecordState,
   type RecordPermissions,
 } from '../../utils/record-permission.util.js';
-import { resolveStoredUploadPath, resolveWritableUploadsDir } from '../../config/storage.js';
+import {
+  resolveStoredUploadPath,
+  resolveWritableUploadsDir,
+  sniffStoredFileType,
+} from '../../config/storage.js';
 import { normaliseStoredFileKey } from '../../utils/uploaded-file-key.util.js';
 import { isValidId, toLocalId, type LocalId } from '../../services/localId.js';
 
@@ -66,6 +70,42 @@ export const progressUploadMiddleware = multer({
     fileSize: 10 * 1024 * 1024, // 10MB limit
   },
 });
+
+/**
+ * Replace a client-supplied extension with one derived from the actual bytes.
+ * The new name stays unique so an existing upload is never overwritten.
+ */
+function canonicaliseUploadedCertificate(file: Express.Multer.File): void {
+  const actualType = sniffStoredFileType(file.path);
+  if (!actualType) {
+    try {
+      fs.unlinkSync(file.path);
+    } catch {
+      /* best effort */
+    }
+    const invalid: any = new Error('The uploaded certificate is not a valid PDF, JPEG or PNG file.');
+    invalid.status = 400;
+    throw invalid;
+  }
+
+  const ext = actualType === 'application/pdf' ? '.pdf' : actualType === 'image/png' ? '.png' : '.jpg';
+  if (path.extname(file.filename).toLowerCase() === ext) {
+    file.mimetype = actualType;
+    return;
+  }
+
+  const stem = file.filename.replace(/\.[^.]+$/, '');
+  let candidate = `${stem}${ext}`;
+  let counter = 1;
+  while (fs.existsSync(path.join(UPLOADS_DIR, candidate))) {
+    candidate = `${stem}-${counter++}${ext}`;
+  }
+  const target = path.join(UPLOADS_DIR, candidate);
+  fs.renameSync(file.path, target);
+  file.filename = candidate;
+  file.path = target;
+  file.mimetype = actualType;
+}
 
 /**
  * Helper to resolve authenticated student document
@@ -333,19 +373,33 @@ function summariseProgress(records: UnifiedProgressRecord[]) {
 
 // 1. POST /api/student/progress - Create new achievement / progress record
 export async function createStudentProgress(req: AuthRequest, res: Response) {
+  let installedUploadPath: string | null = null;
   try {
     let student = await resolveAuthStudent(req);
 
-    // If Admin/HOD is submitting on behalf of a student with body studentId
+    // If Admin/HOD is submitting on behalf of a student with body studentId,
+    // resolve through the shared helper so an ObjectId or register number is
+    // checked against the caller's own scope before any record is written.
     if (!student && (req.user?.role === ROLES.ADMIN || req.user?.role === ROLES.HOD)) {
       const targetId = req.body.studentId;
       if (targetId) {
-        student = await Student.findById(targetId).populate('department batch');
+        const { student: target, decision } = await loadAccessibleStudent(req.user, String(targetId));
+        if (!target) {
+          return sendError(res, decision.message, decision.status);
+        }
+        student = await Student.findById(target._id).populate('department batch');
       }
     }
 
     if (!student) {
       return sendError(res, 'Student profile not found or access unauthorized.', 403);
+    }
+
+    // Applies to the self-service STUDENT path too: the central utility keeps
+    // the existing self-only rule while limiting a HOD to their department.
+    const access = await checkStudentAccess(req.user, student);
+    if (!access.allowed) {
+      return sendError(res, access.message, access.status);
     }
 
     const {
@@ -372,9 +426,12 @@ export async function createStudentProgress(req: AuthRequest, res: Response) {
     let fileType = '';
 
     if (file) {
+      canonicaliseUploadedCertificate(file);
+      installedUploadPath = file.path;
       certificateUrl = `/uploads/progress/${file.filename}`;
       fileName = file.originalname;
       fileSize = file.size;
+      // Sniffed bytes, not the caller's claimed MIME type.
       fileType = file.mimetype;
     }
 
@@ -403,6 +460,9 @@ export async function createStudentProgress(req: AuthRequest, res: Response) {
       status: RECORD_STATE.PENDING,
     });
 
+    // Metadata is committed: do not delete the installed upload on later errors.
+    installedUploadPath = null;
+
     await logAudit({
       userId: req.user!.id,
       action: 'CREATE_STUDENT_PROGRESS',
@@ -426,8 +486,20 @@ export async function createStudentProgress(req: AuthRequest, res: Response) {
       201
     );
   } catch (err: any) {
+    if (installedUploadPath) {
+      try {
+        fs.unlinkSync(installedUploadPath);
+      } catch {
+        /* best effort */
+      }
+    }
     console.error('createStudentProgress error:', err);
-    return sendError(res, err.message || 'Failed to create student progress record.', 500);
+    const status = Number(err?.status || err?.statusCode) || 500;
+    return sendError(
+      res,
+      status === 500 ? 'Failed to create student progress record.' : err.message,
+      status
+    );
   }
 }
 
@@ -467,20 +539,23 @@ export async function getStudentProgressList(req: AuthRequest, res: Response) {
 
 // 3. PUT /api/student/progress/:id - Update student's own progress record
 export async function updateStudentProgress(req: AuthRequest, res: Response) {
+  let installedUploadPath: string | null = null;
+  let supersededUploadPath: string | null = null;
   try {
     const { id } = req.params;
-    const student = await resolveAuthStudent(req);
 
     const record = await StudentProgress.findById(id);
     if (!record) {
       return sendError(res, 'Progress record not found.', 404);
     }
 
-    // Authorization check
-    if (req.user?.role === ROLES.STUDENT) {
-      if (!student || record.studentId.toString() !== student._id.toString()) {
-        return sendError(res, 'Access denied: You can only edit your own progress records.', 403);
-      }
+    // Authorise against the student LINKED TO THE RECORD, not a body-supplied
+    // id. checkStudentAccess keeps STUDENT self-only, restricts HOD writes to
+    // their own department, and leaves Admin broad.
+    const recordStudent = await Student.findById(record.studentId);
+    const access = await checkStudentAccess(req.user, recordStudent);
+    if (!access.allowed) {
+      return sendError(res, access.message, access.status);
     }
 
     // A mentor-confirmed record is an official verified entry and is immutable.
@@ -521,12 +596,12 @@ export async function updateStudentProgress(req: AuthRequest, res: Response) {
     // If new file uploaded, update certificate info
     const file = req.file;
     if (file) {
-      // Remove old file if exists
+      canonicaliseUploadedCertificate(file);
+      installedUploadPath = file.path;
+      // Remember the old bytes, but delete them only AFTER the new metadata is
+      // committed. Deleting first could leave the record pointing at a gap.
       if (record.certificateUrl) {
-        const oldPath = resolveStoredUploadPath(record.certificateUrl);
-        if (oldPath && fs.existsSync(oldPath)) {
-          try { fs.unlinkSync(oldPath); } catch (_) {}
-        }
+        supersededUploadPath = resolveStoredUploadPath(record.certificateUrl);
       }
       record.certificateUrl = `/uploads/progress/${file.filename}`;
       record.fileName = file.originalname;
@@ -542,6 +617,16 @@ export async function updateStudentProgress(req: AuthRequest, res: Response) {
     }
 
     await record.save();
+    installedUploadPath = null;
+
+    // Best-effort cleanup of the superseded file after the metadata is durable.
+    if (supersededUploadPath && supersededUploadPath !== installedUploadPath) {
+      try {
+        if (fs.existsSync(supersededUploadPath)) fs.unlinkSync(supersededUploadPath);
+      } catch {
+        /* orphan cleanup can retry later; never fail a committed update */
+      }
+    }
 
     await logAudit({
       userId: req.user!.id,
@@ -553,8 +638,20 @@ export async function updateStudentProgress(req: AuthRequest, res: Response) {
 
     return sendSuccess(res, record, 'Progress record updated successfully.');
   } catch (err: any) {
+    if (installedUploadPath) {
+      try {
+        fs.unlinkSync(installedUploadPath);
+      } catch {
+        /* best effort */
+      }
+    }
     console.error('updateStudentProgress error:', err);
-    return sendError(res, err.message || 'Failed to update progress record.', 500);
+    const status = Number(err?.status || err?.statusCode) || 500;
+    return sendError(
+      res,
+      status === 500 ? 'Failed to update progress record.' : err.message,
+      status
+    );
   }
 }
 
@@ -562,17 +659,19 @@ export async function updateStudentProgress(req: AuthRequest, res: Response) {
 export async function deleteStudentProgress(req: AuthRequest, res: Response) {
   try {
     const { id } = req.params;
-    const student = await resolveAuthStudent(req);
 
     const record = await StudentProgress.findById(id);
     if (!record) {
       return sendError(res, 'Progress record not found.', 404);
     }
 
-    if (req.user?.role === ROLES.STUDENT) {
-      if (!student || record.studentId.toString() !== student._id.toString()) {
-        return sendError(res, 'Access denied: You can only delete your own progress records.', 403);
-      }
+    // Authorise against the student linked to the existing record. A HOD may
+    // only delete progress for students in their own department; STUDENT stays
+    // self-only and Admin remains broad.
+    const recordStudent = await Student.findById(record.studentId);
+    const access = await checkStudentAccess(req.user, recordStudent);
+    if (!access.allowed) {
+      return sendError(res, access.message, access.status);
     }
 
     // Confirmed records are permanently locked: deletion is rejected too.
@@ -674,7 +773,7 @@ export async function submitStudentProgress(req: AuthRequest, res: Response) {
     );
   } catch (err: any) {
     console.error('submitStudentProgress error:', err);
-    return sendError(res, err.message || 'Failed to submit progress record.', 500);
+    return sendError(res, 'Failed to submit progress record.', 500);
   }
 }
 
@@ -877,6 +976,6 @@ export async function verifyMenteeProgress(req: AuthRequest, res: Response) {
     );
   } catch (err: any) {
     console.error('verifyMenteeProgress error:', err);
-    return sendError(res, err.message || 'Failed to update verification status.', 500);
+    return sendError(res, 'Failed to update verification status.', 500);
   }
 }

@@ -50,6 +50,8 @@ export interface IStudent extends LocalDocument {
   fullName: string;
   department: LocalId;
   batch: LocalId;
+  /** July–June academic session in canonical `YYYY-YYYY` format (e.g. `2026-2027`). */
+  academicYear?: string;
   dob?: string;
   bloodGroup?: string;
   residentialType: 'DAY_SCHOLAR' | 'HOSTELLER';
@@ -109,6 +111,10 @@ const StudentSchema = new Schema<IStudent>(
       ref: 'Batch',
       required: true,
       index: true,
+    },
+    academicYear: {
+      type: String,
+      trim: true,
     },
     dob: {
       type: String,

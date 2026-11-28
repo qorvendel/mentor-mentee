@@ -222,9 +222,9 @@ export const SnhRecordModal: React.FC<SnhRecordModalProps> = ({
           <div
             style={{
               padding: '0.75rem 1.5rem',
-              backgroundColor: '#FEF2F2',
-              borderBottom: '1px solid #FCA5A5',
-              color: '#B91C1C',
+              backgroundColor: 'var(--tone-danger-bg)',
+              borderBottom: '1px solid var(--tone-danger-border)',
+              color: 'var(--tone-danger-fg)',
               fontSize: '0.85rem',
               display: 'flex',
               alignItems: 'center',
@@ -240,7 +240,7 @@ export const SnhRecordModal: React.FC<SnhRecordModalProps> = ({
           {mode === 'create' ? (
             <div style={{ marginBottom: '1rem' }}>
               <label style={{ display: 'block', fontWeight: 600, fontSize: '0.85rem', marginBottom: '4px' }}>
-                First-Year Student: <span style={{ color: '#DC2626' }}>*</span>
+                First-Year Student: <span style={{ color: 'var(--tone-danger-fg)' }}>*</span>
               </label>
               <select
                 className="form-control"

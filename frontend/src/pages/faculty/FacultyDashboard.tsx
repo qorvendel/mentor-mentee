@@ -105,6 +105,7 @@ export const FacultyDashboard: React.FC<FacultyDashboardProps> = ({ currentTab, 
 
   // Department notification composer + the notices this faculty member sent.
   const [sentNotes, setSentNotes] = useState<SentFacultyNotification[]>([]);
+  const [sentTotal, setSentTotal] = useState(0);
   const [sentNotesLoading, setSentNotesLoading] = useState(false);
   const [noteDetail, setNoteDetail] = useState<SentFacultyNotification | null>(null);
   const [composeTitle, setComposeTitle] = useState('');
@@ -189,7 +190,19 @@ export const FacultyDashboard: React.FC<FacultyDashboardProps> = ({ currentTab, 
       if (meetingsRes.success) setMeetings(meetingsRes.data);
       if (scheduleRes.success) setSchedule(scheduleRes.data);
       if (satHistRes.success && Array.isArray(satHistRes.data)) setSaturdayHistory(satHistRes.data);
-      if (satPendRes.success && Array.isArray(satPendRes.data)) setSaturdayPendingStudents(satPendRes.data);
+      if (satPendRes.success) {
+        const pendingData: unknown = satPendRes.data;
+        // /meetings/saturday/pending returns { pendingStudents, count, totalAssigned };
+        // the bare-array fallback keeps older cached responses working.
+        setSaturdayPendingStudents(
+          Array.isArray(pendingData)
+            ? pendingData
+            : pendingData && typeof pendingData === 'object' && 'pendingStudents' in pendingData &&
+                Array.isArray(pendingData.pendingStudents)
+              ? pendingData.pendingStudents
+              : []
+        );
+      }
       if (gpStatusRes.success && gpStatusRes.data) setGrowthPlanEnabled(!!gpStatusRes.data.enabled);
     } catch (err: any) {
       console.error('Failed to load faculty data:', err);
@@ -219,14 +232,17 @@ export const FacultyDashboard: React.FC<FacultyDashboardProps> = ({ currentTab, 
   useEffect(() => {
     loadData();
     loadMentorDashboard();
+    // Only identity changes should reload the portal. Rebuilding preferences or
+    // other user fields must not trigger six fresh API calls.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [user]);
+  }, [user?.id, user?.facultyId]);
 
   const loadSentNotes = async () => {
     setSentNotesLoading(true);
     try {
       const res = await api.notifications.sent();
       setSentNotes(res.data?.notifications || []);
+      setSentTotal(res.data?.totalCount ?? res.data?.notifications?.length ?? 0);
     } catch (err: any) {
       toast.error(err?.message || 'Could not load your sent notifications.', 'Load Failed');
     } finally {
@@ -862,7 +878,7 @@ export const FacultyDashboard: React.FC<FacultyDashboardProps> = ({ currentTab, 
                             <button
                               className="btn btn-pdf btn-sm"
                               title="Download PDF Dossier"
-                              onClick={() => api.pdf.downloadStudentPdf(m.id, `KSRCE_Mentee_${m.register_number}_Dossier.pdf`)}
+                              onClick={() => api.pdf.downloadStudentPdf(m.id, `KSRCE_Mentee_${m.register_number}_Dossier.pdf`).catch((err) => toast.error(`Could not download the dossier: ${err?.message || 'Unknown error.'}`))}
                             >
                               <FileText size={14} /> PDF
                             </button>
@@ -925,7 +941,7 @@ export const FacultyDashboard: React.FC<FacultyDashboardProps> = ({ currentTab, 
                       </button>
                       <button
                         className="btn btn-pdf btn-sm"
-                        onClick={() => api.pdf.downloadStudentPdf(m.id, `KSRCE_Mentee_${m.register_number}_Dossier.pdf`)}
+                        onClick={() => api.pdf.downloadStudentPdf(m.id, `KSRCE_Mentee_${m.register_number}_Dossier.pdf`).catch((err) => toast.error(`Could not download the dossier: ${err?.message || 'Unknown error.'}`))}
                         style={{ minHeight: '44px', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.35rem', fontWeight: 600 }}
                       >
                         <FileText size={14} /> PDF
@@ -1374,7 +1390,7 @@ export const FacultyDashboard: React.FC<FacultyDashboardProps> = ({ currentTab, 
                       className="btn btn-pdf btn-sm"
                       style={{ fontSize: '0.78rem', padding: '0.45rem 0.5rem', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.3rem' }}
                       title="Download Student Dossier PDF"
-                      onClick={() => api.pdf.downloadStudentPdf(m.id || m._id, `KSRCE_Mentee_${m.register_number}_Dossier.pdf`)}
+                      onClick={() => api.pdf.downloadStudentPdf(m.id || m._id, `KSRCE_Mentee_${m.register_number}_Dossier.pdf`).catch((err) => toast.error(`Could not download the dossier: ${err?.message || 'Unknown error.'}`))}
                     >
                       <Download size={13} /> Download PDF
                     </button>
@@ -1478,7 +1494,7 @@ export const FacultyDashboard: React.FC<FacultyDashboardProps> = ({ currentTab, 
                               style={{ width: '42px', height: '42px', objectFit: 'cover', borderRadius: '6px', border: '1px solid var(--color-slate-200)' }}
                             />
                           ) : (
-                            <span style={{ fontSize: '0.78rem', color: 'var(--color-slate-400)' }}>No photo</span>
+                            <span style={{ fontSize: '0.78rem', color: 'var(--text-tertiary)' }}>No photo</span>
                           )}
                         </td>
                         <td>
@@ -1794,7 +1810,7 @@ export const FacultyDashboard: React.FC<FacultyDashboardProps> = ({ currentTab, 
                             </button>
                             <button
                               className="btn btn-pdf btn-sm"
-                              onClick={() => api.pdf.downloadStudentPdf(m.id || m._id, `KSRCE_Mentee_${m.register_number}_Dossier.pdf`)}
+                              onClick={() => api.pdf.downloadStudentPdf(m.id || m._id, `KSRCE_Mentee_${m.register_number}_Dossier.pdf`).catch((err) => toast.error(`Could not download the dossier: ${err?.message || 'Unknown error.'}`))}
                             >
                               <Download size={13} /> PDF
                             </button>
@@ -1985,7 +2001,7 @@ export const FacultyDashboard: React.FC<FacultyDashboardProps> = ({ currentTab, 
               <h3 className="card-title">
                 <FileText size={18} /> Notices You Have Sent
               </h3>
-              <span className="badge badge-secondary">{sentNotes.length} sent</span>
+              <span className="badge badge-secondary">{sentTotal} sent</span>
             </div>
             {sentNotesLoading && sentNotes.length === 0 ? (
               <p style={{ fontSize: '0.85rem', color: 'var(--color-slate-500)', padding: '1.5rem' }}>
@@ -2109,7 +2125,9 @@ export const FacultyDashboard: React.FC<FacultyDashboardProps> = ({ currentTab, 
               onClick={() => {
                 const target = mentees.find((m) => (m.id || m._id) === quickPdfStudentId);
                 const regNo = target?.register_number || 'Mentee';
-                api.pdf.downloadStudentPdf(quickPdfStudentId, `KSRCE_Mentee_${regNo}_Dossier.pdf`);
+                api.pdf
+                  .downloadStudentPdf(quickPdfStudentId, `KSRCE_Mentee_${regNo}_Dossier.pdf`)
+                  .catch((err) => toast.error(`Could not download the dossier: ${err?.message || 'Unknown error.'}`));
                 setShowQuickPdfModal(false);
               }}
             >
@@ -2306,21 +2324,21 @@ export const FacultyDashboard: React.FC<FacultyDashboardProps> = ({ currentTab, 
         >
           <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem', padding: '0.5rem 0' }}>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(180px, 100%), 1fr))', gap: '0.75rem' }}>
-              <div className="card" style={{ padding: '0.75rem', backgroundColor: '#f8fafc' }}>
-                <div style={{ fontSize: '0.75rem', color: '#64748b' }}>Meeting Date</div>
-                <div style={{ fontWeight: 700, color: '#0f172a' }}>
+              <div className="card" style={{ padding: '0.75rem', backgroundColor: 'var(--surface-subtle)' }}>
+                <div style={{ fontSize: '0.75rem', color: 'var(--text-tertiary)' }}>Meeting Date</div>
+                <div style={{ fontWeight: 700, color: 'var(--text-primary)' }}>
                   {selectedSaturdayMeeting.meetingDate ? new Date(selectedSaturdayMeeting.meetingDate).toLocaleDateString() : 'Saturday'}
                 </div>
               </div>
-              <div className="card" style={{ padding: '0.75rem', backgroundColor: '#f8fafc' }}>
-                <div style={{ fontSize: '0.75rem', color: '#64748b' }}>Upload Date & Time</div>
-                <div style={{ fontWeight: 700, color: '#0f172a' }}>
+              <div className="card" style={{ padding: '0.75rem', backgroundColor: 'var(--surface-subtle)' }}>
+                <div style={{ fontSize: '0.75rem', color: 'var(--text-tertiary)' }}>Upload Date & Time</div>
+                <div style={{ fontWeight: 700, color: 'var(--text-primary)' }}>
                   {selectedSaturdayMeeting.photo_upload_date || '—'} · {selectedSaturdayMeeting.photo_upload_time || '—'}
                 </div>
               </div>
-              <div className="card" style={{ padding: '0.75rem', backgroundColor: '#f8fafc' }}>
-                <div style={{ fontSize: '0.75rem', color: '#64748b' }}>Points Awarded</div>
-                <div style={{ fontWeight: 700, color: '#b45309' }}>
+              <div className="card" style={{ padding: '0.75rem', backgroundColor: 'var(--surface-subtle)' }}>
+                <div style={{ fontSize: '0.75rem', color: 'var(--text-tertiary)' }}>Points Awarded</div>
+                <div style={{ fontWeight: 700, color: 'var(--accent-text)' }}>
                   +{selectedSaturdayMeeting.totalPointsAwarded || 0} pts (+2 per present mentee)
                 </div>
               </div>
@@ -2328,10 +2346,10 @@ export const FacultyDashboard: React.FC<FacultyDashboardProps> = ({ currentTab, 
 
             {selectedSaturdayMeeting.discussionObservation && (
               <div>
-                <div style={{ fontSize: '0.78rem', fontWeight: 700, color: '#475569', textTransform: 'uppercase', marginBottom: '0.25rem' }}>
+                <div style={{ fontSize: '0.78rem', fontWeight: 700, color: 'var(--text-secondary)', textTransform: 'uppercase', marginBottom: '0.25rem' }}>
                   Discussion & Observation
                 </div>
-                <div style={{ padding: '0.65rem 0.85rem', backgroundColor: '#f8fafc', borderRadius: '6px', fontSize: '0.875rem' }}>
+                <div style={{ padding: '0.65rem 0.85rem', backgroundColor: 'var(--surface-subtle)', borderRadius: '6px', fontSize: '0.875rem', color: 'var(--text-primary)' }}>
                   {selectedSaturdayMeeting.discussionObservation}
                 </div>
               </div>
@@ -2339,10 +2357,10 @@ export const FacultyDashboard: React.FC<FacultyDashboardProps> = ({ currentTab, 
 
             {selectedSaturdayMeeting.actionPlan && (
               <div>
-                <div style={{ fontSize: '0.78rem', fontWeight: 700, color: '#475569', textTransform: 'uppercase', marginBottom: '0.25rem' }}>
+                <div style={{ fontSize: '0.78rem', fontWeight: 700, color: 'var(--text-secondary)', textTransform: 'uppercase', marginBottom: '0.25rem' }}>
                   Action Plan Agreed Upon
                 </div>
-                <div style={{ padding: '0.65rem 0.85rem', backgroundColor: '#f8fafc', borderRadius: '6px', fontSize: '0.875rem' }}>
+                <div style={{ padding: '0.65rem 0.85rem', backgroundColor: 'var(--surface-subtle)', borderRadius: '6px', fontSize: '0.875rem', color: 'var(--text-primary)' }}>
                   {selectedSaturdayMeeting.actionPlan}
                 </div>
               </div>
@@ -2351,18 +2369,18 @@ export const FacultyDashboard: React.FC<FacultyDashboardProps> = ({ currentTab, 
             {/* Evidence photos */}
             {selectedSaturdayMeeting.evidence && selectedSaturdayMeeting.evidence.length > 0 && (
               <div>
-                <div style={{ fontSize: '0.78rem', fontWeight: 700, color: '#475569', textTransform: 'uppercase', marginBottom: '0.4rem' }}>
+                <div style={{ fontSize: '0.78rem', fontWeight: 700, color: 'var(--text-secondary)', textTransform: 'uppercase', marginBottom: '0.4rem' }}>
                   Uploaded Geo-Tagged Photo Evidence (Compressed &le; 200 KB)
                 </div>
                 <div style={{ display: 'flex', gap: '0.75rem', flexWrap: 'wrap' }}>
                   {selectedSaturdayMeeting.evidence.map((ev: any, idx: number) => (
-                    <div key={idx} style={{ border: '1px solid #e2e8f0', borderRadius: '8px', padding: '0.5rem', backgroundColor: '#f8fafc' }}>
+                    <div key={idx} style={{ border: '1px solid var(--border-color)', borderRadius: '8px', padding: '0.5rem', backgroundColor: 'var(--surface-subtle)' }}>
                       <img
                         src={ev.file_path}
                         alt="Saturday session"
                         style={{ width: '160px', height: '120px', objectFit: 'cover', borderRadius: '6px' }}
                       />
-                      <div style={{ fontSize: '0.72rem', color: '#475569', marginTop: '0.35rem', textAlign: 'center' }}>
+                      <div style={{ fontSize: '0.72rem', color: 'var(--text-secondary)', marginTop: '0.35rem', textAlign: 'center' }}>
                         <div>Uploaded: {selectedSaturdayMeeting.photo_upload_date || '—'}</div>
                         <div>Time: {selectedSaturdayMeeting.photo_upload_time || '—'}</div>
                         {ev.file_size_kb && <div>Size: {ev.file_size_kb} KB</div>}
@@ -2375,7 +2393,7 @@ export const FacultyDashboard: React.FC<FacultyDashboardProps> = ({ currentTab, 
 
             {/* Attendance Roster Table */}
             <div>
-              <div style={{ fontSize: '0.78rem', fontWeight: 700, color: '#475569', textTransform: 'uppercase', marginBottom: '0.4rem' }}>
+              <div style={{ fontSize: '0.78rem', fontWeight: 700, color: 'var(--text-secondary)', textTransform: 'uppercase', marginBottom: '0.4rem' }}>
                 Attendance Roster ({selectedSaturdayMeeting.attendanceList?.length || 0} Assigned Mentees)
               </div>
               <div className="table-responsive" style={{ maxHeight: '240px', overflowY: 'auto' }}>
@@ -2400,7 +2418,7 @@ export const FacultyDashboard: React.FC<FacultyDashboardProps> = ({ currentTab, 
                               {att.attendanceStatus}
                             </span>
                           </td>
-                          <td style={{ fontWeight: 700, color: isPresent ? '#15803d' : '#64748b' }}>
+                          <td style={{ fontWeight: 700, color: isPresent ? 'var(--tone-success-fg)' : 'var(--text-tertiary)' }}>
                             {isPresent ? '+2 pts' : '0 pts'}
                           </td>
                         </tr>

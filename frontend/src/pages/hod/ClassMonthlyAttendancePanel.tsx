@@ -396,16 +396,16 @@ export const ClassMonthlyAttendancePanel: React.FC<ClassMonthlyAttendancePanelPr
         {/* Table of Records */}
         {loading ? (
           <div style={{ textAlign: 'center', padding: '3rem' }}>
-            <Loader2 size={32} className="spin" style={{ color: 'var(--color-navy-600)', margin: '0 auto 0.75rem' }} />
-            <div style={{ fontSize: '0.9rem', color: 'var(--color-slate-600)' }}>Loading class attendance records...</div>
+            <Loader2 size={32} className="spin" style={{ color: 'var(--primary)', margin: '0 auto 0.75rem' }} />
+            <div style={{ fontSize: '0.9rem', color: 'var(--text-secondary)' }}>Loading class attendance records...</div>
           </div>
         ) : filteredRecords.length === 0 ? (
-          <div style={{ textAlign: 'center', padding: '3rem 1.5rem', background: 'var(--surface-raised, #F8FAFC)', borderRadius: '8px', marginTop: '1rem' }}>
+          <div style={{ textAlign: 'center', padding: '3rem 1.5rem', background: 'var(--surface-subtle)', border: '1px solid var(--border-color)', borderRadius: '8px', marginTop: '1rem' }}>
             {availableMonths.length === 0 ? (
               <>
-                <Calendar size={40} style={{ color: 'var(--color-slate-400)', margin: '0 auto 0.75rem' }} />
+                <Calendar size={40} style={{ color: 'var(--text-tertiary)', margin: '0 auto 0.75rem' }} />
                 <h4 style={{ margin: '0 0 0.4rem', color: 'var(--text-primary)', fontWeight: 600 }}>No Attendance Records Yet</h4>
-                <p style={{ margin: '0 0 1.25rem', color: 'var(--color-slate-500)', fontSize: '0.85rem' }}>
+                <p style={{ margin: '0 0 1.25rem', color: 'var(--text-secondary)', fontSize: '0.85rem' }}>
                   No monthly attendance records have been uploaded for Year {selectedClass.year} Section {selectedClass.section}.
                 </p>
                 <button className="btn btn-gold" onClick={() => setUploadModalOpen(true)}>
@@ -414,17 +414,17 @@ export const ClassMonthlyAttendancePanel: React.FC<ClassMonthlyAttendancePanelPr
               </>
             ) : filterLowOnly ? (
               <>
-                <CheckCircle size={40} style={{ color: '#059669', margin: '0 auto 0.75rem' }} />
-                <h4 style={{ margin: '0 0 0.4rem', color: '#065F46', fontWeight: 600 }}>No Low Attendance Students</h4>
-                <p style={{ margin: 0, color: 'var(--color-slate-500)', fontSize: '0.85rem' }}>
+                <CheckCircle size={40} style={{ color: 'var(--tone-success-fg)', margin: '0 auto 0.75rem' }} />
+                <h4 style={{ margin: '0 0 0.4rem', color: 'var(--tone-success-fg)', fontWeight: 600 }}>No Low Attendance Students</h4>
+                <p style={{ margin: 0, color: 'var(--text-secondary)', fontSize: '0.85rem' }}>
                   All {totalRecorded} recorded students maintain 80% or above attendance in {selectedMonth}.
                 </p>
               </>
             ) : (
               <>
-                <Search size={36} style={{ color: 'var(--color-slate-400)', margin: '0 auto 0.75rem' }} />
+                <Search size={36} style={{ color: 'var(--text-tertiary)', margin: '0 auto 0.75rem' }} />
                 <h4 style={{ margin: '0 0 0.4rem', color: 'var(--text-primary)', fontWeight: 600 }}>No Matching Students</h4>
-                <p style={{ margin: 0, color: 'var(--color-slate-500)', fontSize: '0.85rem' }}>
+                <p style={{ margin: 0, color: 'var(--text-secondary)', fontSize: '0.85rem' }}>
                   No students matched your search query "{searchQuery}".
                 </p>
               </>
@@ -451,16 +451,16 @@ export const ClassMonthlyAttendancePanel: React.FC<ClassMonthlyAttendancePanelPr
                   <tr
                     key={r._id || idx}
                     style={{
-                      backgroundColor: r.isLowAttendance ? '#FEF2F2' : undefined,
+                      backgroundColor: r.isLowAttendance ? 'var(--tone-danger-bg)' : undefined,
                     }}
                   >
-                    <td style={{ color: 'var(--color-slate-500)', fontWeight: 500 }}>{idx + 1}</td>
-                    <td style={{ fontWeight: 700, color: 'var(--color-navy-900)' }}>{r.registerNumber}</td>
+                    <td style={{ color: 'var(--text-tertiary)', fontWeight: 500 }}>{idx + 1}</td>
+                    <td style={{ fontWeight: 700, color: 'var(--text-primary)' }}>{r.registerNumber}</td>
                     <td style={{ fontWeight: 500 }}>{r.studentName || '—'}</td>
-                    <td style={{ textAlign: 'center', color: 'var(--color-slate-600)', fontSize: '0.8rem' }}>{r.month}</td>
+                    <td style={{ textAlign: 'center', color: 'var(--text-secondary)', fontSize: '0.8rem' }}>{r.month}</td>
                     <td style={{ textAlign: 'right', fontWeight: 600 }}>{r.workingDays}</td>
-                    <td style={{ textAlign: 'right', fontWeight: 600, color: '#047857' }}>{r.presentDays}</td>
-                    <td style={{ textAlign: 'right', fontWeight: 600, color: r.absentDays && r.absentDays > 4 ? '#B91C1C' : 'var(--text-primary)' }}>
+                    <td style={{ textAlign: 'right', fontWeight: 600, color: 'var(--tone-success-fg)' }}>{r.presentDays}</td>
+                    <td style={{ textAlign: 'right', fontWeight: 600, color: r.absentDays && r.absentDays > 4 ? 'var(--tone-danger-fg)' : 'var(--text-primary)' }}>
                       {r.absentDays}
                     </td>
                     <td>
@@ -469,7 +469,7 @@ export const ClassMonthlyAttendancePanel: React.FC<ClassMonthlyAttendancePanelPr
                           style={{
                             flex: 1,
                             height: '7px',
-                            background: 'var(--color-slate-200)',
+                            background: 'var(--border-color)',
                             borderRadius: '4px',
                             overflow: 'hidden',
                           }}
@@ -478,7 +478,7 @@ export const ClassMonthlyAttendancePanel: React.FC<ClassMonthlyAttendancePanelPr
                             style={{
                               width: `${Math.min(100, r.attendancePercentage)}%`,
                               height: '100%',
-                              backgroundColor: r.isLowAttendance ? '#DC2626' : '#059669',
+                              backgroundColor: r.isLowAttendance ? 'var(--tone-danger-fg)' : 'var(--tone-success-fg)',
                               borderRadius: '4px',
                             }}
                           />
@@ -488,7 +488,7 @@ export const ClassMonthlyAttendancePanel: React.FC<ClassMonthlyAttendancePanelPr
                             fontWeight: 700,
                             minWidth: '46px',
                             textAlign: 'right',
-                            color: r.isLowAttendance ? '#DC2626' : '#047857',
+                            color: r.isLowAttendance ? 'var(--tone-danger-fg)' : 'var(--tone-success-fg)',
                           }}
                         >
                           {r.attendancePercentage.toFixed(1)}%
@@ -500,9 +500,6 @@ export const ClassMonthlyAttendancePanel: React.FC<ClassMonthlyAttendancePanelPr
                         <span
                           className="badge badge-danger"
                           style={{
-                            backgroundColor: '#FEE2E2',
-                            color: '#991B1B',
-                            border: '1px solid #FCA5A5',
                             fontWeight: 700,
                             display: 'inline-flex',
                             alignItems: 'center',
@@ -514,12 +511,7 @@ export const ClassMonthlyAttendancePanel: React.FC<ClassMonthlyAttendancePanelPr
                       ) : (
                         <span
                           className="badge badge-success"
-                          style={{
-                            backgroundColor: '#ECFDF5',
-                            color: '#065F46',
-                            border: '1px solid #A7F3D0',
-                            fontWeight: 600,
-                          }}
+                          style={{ fontWeight: 600 }}
                         >
                           Normal (≥ 80%)
                         </span>

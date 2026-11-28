@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useEffect } from 'react';
+import React, { createContext, useContext, useState, useEffect, useMemo } from 'react';
 import { api, getAuthToken, setAuthToken, removeAuthToken, AUTH_UNAUTHORIZED_EVENT, setApiUserKey, invalidateApiCache } from '../api/client';
 
 export interface User {
@@ -17,6 +17,10 @@ export interface User {
   faculty?: any;
   student?: any;
   profileCompleted?: boolean;
+  /** Same derived contract as GET /api/students/:id, now also on auth payloads. */
+  profile_completed?: number | boolean;
+  profile_completion_percentage?: number;
+  profile_completion_missing?: string[];
   preferences?: {
     theme?: 'light' | 'dark' | 'system' | 'midnight' | 'emerald' | 'purple' | 'neutral';
     density?: 'comfortable' | 'compact';
@@ -42,7 +46,7 @@ interface AuthContextType {
   isAuthenticated: boolean;
   isLoading: boolean;
   login: (credentials: { username: string; password: string }) => Promise<User>;
-  logout: () => void;
+  logout: () => void | Promise<void>;
   refreshUser: () => Promise<void>;
   updateProfile: (profileData: any) => Promise<User>;
   updatePreferences: (preferences: any) => Promise<any>;
@@ -130,12 +134,21 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     throw new Error(res.message || 'Login failed.');
   };
 
-  const logout = () => {
-    removeAuthToken();
-    setTokenState(null);
-    setUser(null);
-    setApiUserKey('');
-    invalidateApiCache();
+  const logout = async () => {
+    // Best-effort server-side revocation: increment tokenVersion so a copied
+    // bearer token cannot keep using the API after the user signs out. Local
+    // state is always cleared in `finally`, even if the network call fails.
+    try {
+      await api.auth.logout();
+    } catch {
+      /* revocation is best effort; local logout still proceeds */
+    } finally {
+      removeAuthToken();
+      setTokenState(null);
+      setUser(null);
+      setApiUserKey('');
+      invalidateApiCache();
+    }
   };
 
   /**
@@ -188,21 +201,27 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     throw new Error(res.message || 'Preferences update failed.');
   };
 
+  // The action closures only read state setters and the API module, so keeping
+  // one value per identity/loading change stops every consumer re-rendering on
+  // unrelated parent renders (e.g. a theme toggle).
+  const value = useMemo(
+    () => ({
+      user,
+      token,
+      isAuthenticated: !!user,
+      isLoading,
+      login,
+      logout,
+      refreshUser,
+      updateProfile,
+      updatePreferences,
+      changePassword,
+    }),
+    [user, token, isLoading]
+  );
+
   return (
-    <AuthContext.Provider
-      value={{
-        user,
-        token,
-        isAuthenticated: !!user,
-        isLoading,
-        login,
-        logout,
-        refreshUser,
-        updateProfile,
-        updatePreferences,
-        changePassword,
-      }}
-    >
+    <AuthContext.Provider value={value}>
       {children}
     </AuthContext.Provider>
   );

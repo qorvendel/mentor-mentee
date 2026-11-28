@@ -7,7 +7,7 @@ import {
   Notification,
 } from '../../models/index.js';
 import { sendSuccess, sendError } from '../../utils/response.js';
-import { toIdString } from '../../utils/access.util.js';
+import { loadAccessibleStudent, toIdString } from '../../utils/access.util.js';
 import { AuthRequest } from '../../middleware/auth.middleware.js';
 import { logAudit } from '../../middleware/audit.middleware.js';
 import { ROLES } from '../../config/constants.js';
@@ -301,15 +301,13 @@ export async function getMentorshipHistory(req: AuthRequest, res: Response) {
   const studentId = req.params.studentId as string;
 
   try {
-    let student = null;
-    if (isValidId(studentId)) {
-      student = await Student.findById(studentId);
-    }
+    // Both /api/mentorship/history/:studentId and its /api/mentor alias reach
+    // this handler. Resolve AND authorise the target student through the shared
+    // utility so only self / active mentor / department HOD / broad read roles
+    // can see another student's identifiable mentor history.
+    const { student, decision } = await loadAccessibleStudent(req.user, studentId);
     if (!student) {
-      student = await Student.findOne({ registerNumber: studentId });
-    }
-    if (!student) {
-      return sendError(res, 'Student not found.', 404);
+      return sendError(res, decision.message, decision.status);
     }
 
     const assignments = await MentorAssignment.find({ student: student._id })
@@ -479,7 +477,7 @@ export async function exportMentorMenteesExcel(req: AuthRequest, res: Response) 
     return res.status(200).send(result.buffer);
   } catch (err: any) {
     console.error('exportMentorMenteesExcel error:', err);
-    return sendError(res, err.message || 'Failed to generate mentor mentee Excel report.', 500);
+    return sendError(res, 'Failed to generate mentor mentee Excel report.', 500);
   }
 }
 

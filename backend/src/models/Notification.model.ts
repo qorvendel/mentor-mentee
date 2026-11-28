@@ -111,6 +111,10 @@ const NotificationSchema = new Schema<INotification>(
     dedupeKey: {
       type: String,
       index: true,
+      // Sparse by the local store's own rule: rows without a key are skipped,
+      // so one-off human notices remain unrestricted while two automatic
+      // reminders can never claim the same event+recipient identity.
+      unique: true,
     },
   },
   {

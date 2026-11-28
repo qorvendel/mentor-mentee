@@ -272,8 +272,8 @@ export const SnhAllocateModal: React.FC<SnhAllocateModalProps> = ({
                 width: '36px',
                 height: '36px',
                 borderRadius: '8px',
-                backgroundColor: availableSlots === 0 ? '#FEE2E2' : '#E0E7FF',
-                color: availableSlots === 0 ? '#DC2626' : '#3730A3',
+                backgroundColor: availableSlots === 0 ? 'var(--tone-danger-bg)' : 'var(--tone-info-bg)',
+                color: availableSlots === 0 ? 'var(--tone-danger-fg)' : 'var(--tone-info-fg)',
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
@@ -286,7 +286,7 @@ export const SnhAllocateModal: React.FC<SnhAllocateModalProps> = ({
             <div>
               <div style={{ fontWeight: 700, fontSize: '0.9rem', color: 'var(--heading)' }}>
                 Mentor Capacity:{' '}
-                <span style={{ color: availableSlots === 0 ? '#DC2626' : '#1D4ED8' }}>
+                <span style={{ color: availableSlots === 0 ? 'var(--tone-danger-fg)' : 'var(--tone-info-fg)' }}>
                   {currentCount} / {maxCapacity} Mentees
                 </span>
               </div>
@@ -316,7 +316,7 @@ export const SnhAllocateModal: React.FC<SnhAllocateModalProps> = ({
               style={{
                 fontWeight: 800,
                 fontSize: '0.95rem',
-                color: selected.size > availableSlots ? '#DC2626' : 'var(--color-gold-600, #D97706)',
+                color: selected.size > availableSlots ? 'var(--tone-danger-fg)' : 'var(--accent-text)',
               }}
             >
               {selected.size} / {availableSlots} available
@@ -329,9 +329,9 @@ export const SnhAllocateModal: React.FC<SnhAllocateModalProps> = ({
           <div
             style={{
               padding: '0.75rem 1.5rem',
-              backgroundColor: '#FEF2F2',
-              borderBottom: '1px solid #FCA5A5',
-              color: '#B91C1C',
+              backgroundColor: 'var(--tone-danger-bg)',
+              borderBottom: '1px solid var(--tone-danger-border)',
+              color: 'var(--tone-danger-fg)',
               fontSize: '0.85rem',
               display: 'flex',
               alignItems: 'center',
@@ -451,7 +451,8 @@ export const SnhAllocateModal: React.FC<SnhAllocateModalProps> = ({
               </div>
             </div>
           ) : (
-            <table className="table" style={{ fontSize: '0.88rem', margin: 0 }}>
+            <div className="table-responsive">
+              <table className="table" style={{ fontSize: '0.88rem', margin: 0 }}>
               <thead>
                 <tr>
                   <th style={{ width: '40px', textAlign: 'center' }}>Select</th>
@@ -472,7 +473,7 @@ export const SnhAllocateModal: React.FC<SnhAllocateModalProps> = ({
                       onClick={() => handleToggleSelect(s.student_id)}
                       style={{
                         cursor: availableSlots > 0 ? 'pointer' : 'not-allowed',
-                        backgroundColor: isChecked ? 'var(--color-navy-50, #EFF6FF)' : undefined,
+                        backgroundColor: isChecked ? 'var(--table-row-selected)' : undefined,
                       }}
                     >
                       <td style={{ textAlign: 'center' }}>
@@ -500,8 +501,8 @@ export const SnhAllocateModal: React.FC<SnhAllocateModalProps> = ({
                               alignItems: 'center',
                               gap: '4px',
                               fontSize: '0.75rem',
-                              color: '#B45309',
-                              backgroundColor: '#FEF3C7',
+                              color: 'var(--tone-warning-fg)',
+                              backgroundColor: 'var(--tone-warning-bg)',
                               padding: '2px 8px',
                               borderRadius: '4px',
                               fontWeight: 600,
@@ -513,8 +514,8 @@ export const SnhAllocateModal: React.FC<SnhAllocateModalProps> = ({
                           <span
                             style={{
                               fontSize: '0.75rem',
-                              color: '#047857',
-                              backgroundColor: '#D1FAE5',
+                              color: 'var(--tone-success-fg)',
+                              backgroundColor: 'var(--tone-success-bg)',
                               padding: '2px 8px',
                               borderRadius: '4px',
                             }}
@@ -527,7 +528,8 @@ export const SnhAllocateModal: React.FC<SnhAllocateModalProps> = ({
                   );
                 })}
               </tbody>
-            </table>
+              </table>
+            </div>
           )}
         </div>
 

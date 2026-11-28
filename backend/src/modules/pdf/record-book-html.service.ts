@@ -29,7 +29,6 @@
  * the historical jsPDF renderer, so the endpoint never breaks.
  */
 import fs from 'fs';
-import os from 'os';
 import path from 'path';
 import { spawn } from 'node:child_process';
 import { PDFDocument, StandardFonts, rgb } from 'pdf-lib';
@@ -43,8 +42,21 @@ import {
   sniffStoredFileType,
   UPLOADS_BASE,
 } from '../../config/storage.js';
-import { collectRecordBookData, formatDocDate, type RecordBookData } from './record-book-html.data.js';
+import {
+  collectRecordBookData,
+  evidenceAccuracy,
+  evidenceCaption,
+  evidenceCapturedBy,
+  evidenceContextLabel,
+  evidenceDate,
+  evidenceLocation,
+  evidenceSourceLabel,
+  formatDocDate,
+  formatEvidenceTimestamp,
+  type RecordBookData,
+} from './record-book-html.data.js';
 import type { StudentPdfMode } from './record-book-html.data.js';
+import { withPdfTempDir } from './pdf-temp.js';
 import {
   HEADER_COLORS,
   drawInstitutionalHeaderJsPdf,
@@ -105,9 +117,6 @@ const esc = (value: unknown): string =>
     .replace(/"/g, '&quot;')
     .replace(/'/g, '&#39;');
 
-const truncate = (value: string, max: number): string =>
-  value.length > max ? `${value.slice(0, max - 1)}…` : value;
-
 // ---------------------------------------------------------------------------
 // Print stylesheet
 // ---------------------------------------------------------------------------
@@ -130,7 +139,7 @@ function printCss(topMm: number): string {
      leftover gap remains. */
   @page { size: A4; margin: ${topMm}mm 12mm 16mm; }
   html, body { background: #fff; }
-  body { font-family: 'Segoe UI', Arial, Helvetica, sans-serif; font-size: 10pt; line-height: 1.42; color: #212529; margin: 0; }
+  body { font-family: 'Segoe UI', Arial, Helvetica, sans-serif; font-size: 9.5pt; line-height: 1.38; color: #212529; margin: 0; }
 
   /* ---- Watermark background layer (never touches content) ---- */
   .wm {
@@ -159,44 +168,71 @@ function printCss(topMm: number): string {
      stampPageFurniture) so it repeats on page 1 and every later page without
      ever overlapping the body. */
 
-  /* ---- Student banner ---- */
-  .banner { background: #F5F7FA; border: 0.4pt solid #0B2545; border-radius: 2mm; padding: 2.6mm 3.2mm; margin-bottom: 4mm; break-inside: avoid; }
-  .banner .brow { display: flex; justify-content: space-between; gap: 4mm; padding: 0.9mm 0; font-size: 9.5pt; }
-  .banner .bname { color: #0B2545; font-size: 11pt; font-weight: 700; }
+  /* ---- Student banner: fixed, equal-width columns keep every label/value pair
+     aligned and prevent a long mentor name or department from pushing the right
+     column out of the page. ---- */
+  .banner { background: #F5F7FA; border: 0.4pt solid #0B2545; border-radius: 2mm; padding: 2.2mm 3.2mm; margin-bottom: 3mm; break-inside: avoid; page-break-inside: avoid; }
+  .banner .brow { display: flex; gap: 3mm; padding: 0.55mm 0; font-size: 8.4pt; align-items: flex-start; }
+  .banner .brow > span { flex: 1 1 0; min-width: 0; overflow-wrap: anywhere; }
+  .banner .brow > span:first-child { flex: 1.3 1 0; }
+  .banner .brow > span:last-child { flex: 1 1 0; text-align: right; }
+  .banner .bname { color: #0B2545; font-size: 10.5pt; font-weight: 700; }
 
   /* ---- Section tables ---- */
-  table.grid { width: 100%; border-collapse: collapse; margin: 0 0 3.2mm; table-layout: fixed; }
-  table.grid th, table.grid td { border: 0.4pt solid #4b5563; padding: 1.5mm 1.8mm; vertical-align: top; font-size: 9pt; overflow-wrap: break-word; }
-  table.grid tr { break-inside: avoid; }
+  table.grid { width: 100%; border-collapse: collapse; margin: 0 0 2.8mm; table-layout: fixed; }
+  table.grid th, table.grid td {
+    border: 0.4pt solid #4b5563; padding: 1.2mm 1.4mm;
+    vertical-align: top; font-size: 8.5pt; line-height: 1.34;
+    /* Prefer natural spaces; only break a long word/email/filename when the
+       cell genuinely cannot fit it. No mid-word split on ordinary prose. */
+    overflow-wrap: anywhere; word-break: normal;
+  }
+  table.grid.compact th, table.grid.compact td { font-size: 8.1pt; padding: 1mm 1.3mm; }
+  table.grid.compact { break-inside: avoid; page-break-inside: avoid; }
+  /* Evidence metadata may span many pages: unlike compact, this table is
+     allowed to break so its repeated header keeps every continuation readable. */
+  table.grid.evidence-meta th, table.grid.evidence-meta td { font-size: 7.5pt; padding: 0.85mm 1mm; line-height: 1.26; }
+  table.grid.evidence-meta th { white-space: normal; }
+  /* A short row is never split; long tables still flow onto the next page. */
+  table.grid tr { break-inside: avoid; page-break-inside: avoid; }
   /* Repeat the section title + column headers at the top of every page a long
      table continues onto. */
-  table.grid thead { display: table-header-group; }
+  table.grid thead { display: table-header-group; break-inside: avoid; page-break-inside: avoid; break-after: avoid; }
   table.grid td.b { font-weight: 700; }
-  table.grid td.sub { color: #5c6b73; font-size: 8.2pt; }
+  table.grid td.sub, .meta-line { color: #5c6b73; font-size: 7.7pt; line-height: 1.28; }
+  .meta-line { margin-top: 0.5mm; }
+  .meta-label { font-weight: 700; color: #35465c; }
   table.grid td.c, table.grid th.c { text-align: center; }
-  table.grid th { background: #283C5A; color: #fff; font-weight: 700; font-size: 8.8pt; text-align: left; }
-  table.grid tr.shrow td { background: #0B2545; color: #fff; font-weight: 700; font-size: 9.5pt; }
-  table.grid tr.sheadrow td { background: #10233f; color: #fff; font-weight: 700; }
+  table.grid th {
+    background: #283C5A; color: #fff; font-weight: 700; font-size: 8.2pt;
+    padding: 1.35mm 1.2mm; text-align: left; white-space: nowrap;
+  }
+  table.grid tr.shrow td { background: #0B2545; color: #fff; font-weight: 700; font-size: 9pt; white-space: normal; }
+  table.grid tr.sheadrow td { background: #10233f; color: #fff; font-weight: 700; white-space: normal; }
   table.grid tr.subhead td { background: #e2e8f0; color: #0B2545; font-weight: 700; }
   table.grid tr.labrow td { background: #F8F9FA; font-weight: 700; }
-  table.grid tr.empty td { font-style: italic; color: #6c757d; text-align: left; }
+  table.grid tr.empty td { font-style: italic; color: #6c757d; text-align: left; white-space: normal; }
   h2.section { break-after: avoid; margin: 1.5mm 0 0.8mm; }
 
-  /* ---- Photo montage ---- */
+  /* ---- Photo montage: exactly two equal cards per row, and NO placeholder card
+     when there is only one photo. The omitted <td> leaves the second slot empty
+     without drawing a bordered "unavailable" card. ---- */
   table.photos { width: 100%; border-collapse: separate; border-spacing: 1.6mm; table-layout: fixed; }
-  table.photos td { border: 0.35pt solid #d7d7d7; border-radius: 1.2mm; padding: 1.4mm; vertical-align: top; break-inside: avoid; }
-  .photoframe { height: 44mm; display: flex; align-items: center; justify-content: center; border: 0.3pt solid #e2e2e2; border-radius: 1mm; background: #fff; overflow: hidden; }
-  .photoframe img { max-width: 100%; max-height: 100%; object-fit: contain; }
+  table.photos td { width: 50%; border: 0.35pt solid #d7d7d7; border-radius: 1.2mm; padding: 1.4mm; vertical-align: top; break-inside: avoid; page-break-inside: avoid; }
+  table.photos thead { display: table-header-group; break-inside: avoid; break-after: avoid; }
+  .photoframe { height: 42mm; display: flex; align-items: center; justify-content: center; border: 0.3pt solid #e2e2e2; border-radius: 1mm; background: #fff; overflow: hidden; }
+  .photoframe img { display: block; width: auto; height: auto; max-width: 100%; max-height: 100%; object-fit: contain; }
   .photoframe .unavail { color: #964f4f; font-style: italic; font-size: 8pt; }
-  .photocap { font-size: 7.8pt; color: #5a5a5a; margin-top: 1mm; }
+  .photocap { font-size: 7.7pt; color: #5a5a5a; margin-top: 0.9mm; line-height: 1.3; overflow-wrap: anywhere; }
   .photocap .n { font-weight: 700; }
 
   /* ---- Annexure pages ---- */
-  section.annexure { break-before: page; }
-  .annexhead { font-weight: 700; font-size: 10.5pt; color: #0B2545; margin: 1.5mm 0 2mm; }
-  .annexmeta { font-size: 8.3pt; color: #5a5a5a; margin-bottom: 3mm; border-bottom: 0.4pt solid #C59B27; padding-bottom: 1.6mm; }
-  .anneximg { display: flex; align-items: center; justify-content: center; min-height: 190mm; }
-  .anneximg img { max-width: 100%; max-height: 245mm; object-fit: contain; }
+  section.annexure { break-before: page; page-break-before: always; break-inside: avoid; page-break-inside: avoid; }
+  .annexhead { font-weight: 700; font-size: 10pt; color: #0B2545; margin: 1mm 0 2mm; overflow-wrap: anywhere; }
+  table.grid.annexure-meta { margin-bottom: 3mm; }
+  table.grid.annexure-meta td { padding: 1.1mm 1.4mm; }
+  .anneximg { display: flex; align-items: center; justify-content: center; min-height: 150mm; max-height: 210mm; overflow: hidden; }
+  .anneximg img { display: block; width: auto; height: auto; max-width: 100%; max-height: 210mm; object-fit: contain; }
 
   /* ---- Signature block ---- */
   /* The "INSTITUTIONAL VERIFICATION & DIGITAL ENDORSEMENT" heading was removed
@@ -296,26 +332,24 @@ function runChromePrint(exe: string, htmlFile: string, pdfFile: string, headless
 async function renderHtmlToPdfBuffer(html: string): Promise<Buffer | null> {
   const exe = findChromeExecutable();
   if (!exe) return null;
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ksrce-pdf-'));
-  const htmlFile = path.join(dir, 'record-book.html');
-  const pdfFile = path.join(dir, 'record-book.pdf');
-  let headlessFlag: string;
   try {
-    fs.writeFileSync(htmlFile, html, 'utf8');
-    headlessFlag = '--headless=new';
-    try {
-      await runChromePrint(exe, htmlFile, pdfFile, headlessFlag);
-    } catch {
-      // Older headless implementations only accept `--headless`.
-      headlessFlag = '--headless';
-      await runChromePrint(exe, htmlFile, pdfFile, headlessFlag);
-    }
-    return fs.readFileSync(pdfFile);
+    // One isolated scratch directory per render; withPdfTempDir removes it on
+    // every path, including a failed Chrome launch or a read-only temp root.
+    return await withPdfTempDir(async (dir) => {
+      const htmlFile = path.join(dir, 'record-book.html');
+      const pdfFile = path.join(dir, 'record-book.pdf');
+      fs.writeFileSync(htmlFile, html, 'utf8');
+      try {
+        await runChromePrint(exe, htmlFile, pdfFile, '--headless=new');
+      } catch {
+        // Older headless implementations only accept `--headless`.
+        await runChromePrint(exe, htmlFile, pdfFile, '--headless');
+      }
+      return fs.readFileSync(pdfFile);
+    });
   } catch (err) {
     console.error('[record-book-html] headless browser render failed, falling back to jsPDF:', (err as Error)?.message);
     return null;
-  } finally {
-    fs.rmSync(dir, { recursive: true, force: true });
   }
 }
 
@@ -457,23 +491,27 @@ async function resolveDocumentFiles(data: RecordBookData): Promise<{
   return { images, pdfs, notEmbedded, missingFileReasons };
 }
 
-/** Evidence photo views → embeddable base64 (deduped by evidence id). */
+/**
+ * Evidence photo views -> embeddable base64 (deduped by evidence id).
+ *
+ * The source is the complete set of mentoring evidence records linked to the
+ * student. A photo keeps its neutral caption regardless of which workflow
+ * originally uploaded it; the removed counselling presentation is not restored.
+ * A record whose file cannot be read is still returned with `dataUrl: null`, so
+ * its metadata prints and the card states the failure instead of becoming an
+ * empty placeholder.
+ */
 async function resolveEvidencePhotos(data: RecordBookData): Promise<Array<{ caption: string; view: any; dataUrl: string | null }>> {
   const items: Array<{ caption: string; view: any }> = [];
   const seen = new Set<string>();
-  const push = (views: any[], caption: string) => {
-    for (const v of views || []) {
-      const key = String(v?.evidenceId || '');
-      if (!key || seen.has(key)) continue;
-      seen.add(key);
-      items.push({ caption, view: v });
-    }
-  };
-  for (const m of data.meetings as any[]) {
-    push(m.evidence, `Saturday Meeting • ${formatDocDate(m.meeting_date)}`);
-  }
-  for (const c of data.counsellingRecords as any[]) {
-    push(c.evidence, `Counselling • ${formatDocDate(c.session_date)} • ${c.category}`);
+  for (const view of data.mentoringEvidence as any[]) {
+    const key = String(view?.evidenceId || '');
+    if (!key || seen.has(key)) continue;
+    seen.add(key);
+    items.push({
+      caption: evidenceCaption(view, data.currentMentor?.mentor_name || ''),
+      view,
+    });
   }
   const shown = items.slice(0, EMBED_LIMITS.photos);
   const out: Array<{ caption: string; view: any; dataUrl: string | null }> = [];
@@ -500,19 +538,35 @@ async function resolveEvidencePhotos(data: RecordBookData): Promise<Array<{ capt
 // ---------------------------------------------------------------------------
 // HTML building helpers
 // ---------------------------------------------------------------------------
-type Cell = string | { t: string; span?: number; center?: boolean; bold?: boolean; sub?: boolean; empty?: boolean };
+type Cell =
+  | string
+  | {
+      t: string;
+      /** Set ONLY for fragments that were already escaped by this module. */
+      html?: boolean;
+      span?: number;
+      center?: boolean;
+      bold?: boolean;
+      sub?: boolean;
+      empty?: boolean;
+    };
 
 function tdHTML(cell: Cell): string {
-  if (typeof cell === 'string') return `<td>${cell}</td>`;
-  const cls = [
-    cell.center ? 'c' : '',
-    cell.bold ? 'b' : '',
-    cell.sub ? 'sub' : '',
-    cell.empty ? 'empty' : '',
-  ]
-    .filter(Boolean)
-    .join(' ');
-  return `<td${cell.span ? ` colspan="${cell.span}"` : ''}${cls ? ` class="${cls}"` : ''}>${cell.t}</td>`;
+  // Escape by default: record fields are untrusted. `html: true` is reserved
+  // for fragments whose dynamic parts were already escaped by this module.
+  const raw = typeof cell === 'string' ? cell : cell.t;
+  const content = typeof cell !== 'string' && cell.html === true ? raw : esc(raw);
+  const cls = typeof cell === 'string'
+    ? ''
+    : [
+        cell.center ? 'c' : '',
+        cell.bold ? 'b' : '',
+        cell.sub ? 'sub' : '',
+        cell.empty ? 'empty' : '',
+      ]
+        .filter(Boolean)
+        .join(' ');
+  return `<td${typeof cell !== 'string' && cell.span ? ` colspan="${cell.span}"` : ''}${cls ? ` class="${cls}"` : ''}>${content}</td>`;
 }
 
 function trHTML(cells: Cell[], cls = ''): string {
@@ -526,6 +580,7 @@ function gridTable(opts: {
   rows: Cell[][] | Cell[];
   tailRows?: Cell[][];
   titleClass?: string;
+  tableClass?: string;
 }): string {
   // The section title and the column headers live in a real <thead> so the
   // browser's print engine REPEATS them at the top of every page a long table
@@ -533,19 +588,21 @@ function gridTable(opts: {
   // pages). <colgroup> must sit at table level, before the <thead>.
   const head: string[] = [];
   if (opts.title) {
-    head.push(`<tr class="${opts.titleClass || 'shrow'}"><td colspan="${opts.cols?.length || 99}" class="c">${opts.title}</td></tr>`);
+    head.push(`<tr class="${esc(opts.titleClass || 'shrow')}"><td colspan="${opts.cols?.length || 99}" class="c">${esc(opts.title)}</td></tr>`);
   }
   if (opts.cols) {
-    head.push(`<tr>${opts.cols.map((c) => `<th>${c}</th>`).join('')}</tr>`);
+    head.push(`<tr>${opts.cols.map((c) => `<th>${esc(c)}</th>`).join('')}</tr>`);
   }
-  const widths = opts.cols && opts.colWidths?.length === opts.cols.length ? opts.colWidths : [];
+  // Widths are also valid on a header-less 2-column metadata table (annexures).
+  const widths = opts.colWidths || [];
   const colgroup = widths.length
     ? `<colgroup>${widths.map((w) => `<col style="width:${w}%">`).join('')}</colgroup>`
     : '';
   const body: Cell[][] = Array.isArray(opts.rows[0]) ? (opts.rows as Cell[][]) : [opts.rows as Cell[]];
   const bodyRows = body.map((row) => trHTML(row)).join('') + (opts.tailRows || []).map((row) => trHTML(row)).join('');
   const thead = head.length ? `<thead>${head.join('')}</thead>` : '';
-  return `<table class="grid">${colgroup}${thead}<tbody>${bodyRows}</tbody></table>`;
+  const cls = ['grid', opts.tableClass || ''].filter(Boolean).join(' ');
+  return `<table class="${cls}">${colgroup}${thead}<tbody>${bodyRows}</tbody></table>`;
 }
 
 function wrapHtml(body: string, watermark: boolean, topMm: number): string {
@@ -579,7 +636,7 @@ function bannerHtml(data: RecordBookData): string {
   return `<div class="banner">
   <div class="brow"><span class="bname">STUDENT: ${esc(String(student.full_name || '').toUpperCase())}</span><span class="bname">REGISTER NO: ${esc(student.register_number || '')}</span></div>
   <div class="brow"><span>Department: B.E. ${esc(student.department_name)} (${esc(student.department_code)})</span><span>Academic Batch: ${esc(acadExtra)}</span></div>
-  <div class="brow"><span>Residential: ${esc((student.residential_type || 'DAY SCHOLAR').replace('_', ' '))}  |  Blood Group: ${esc(student.blood_group || 'N/A')}  |  Mobile: ${esc(student.mobile_number || 'N/A')}</span><span>Active Mentor: ${esc(currentMentor ? currentMentor.mentor_name : 'Pending Allocation')}</span></div>
+  <div class="brow"><span>Residential: ${esc((student.residential_type || 'DAY SCHOLAR').replace('_', ' '))} &nbsp;|&nbsp; Blood Group: ${esc(student.blood_group || 'N/A')} &nbsp;|&nbsp; Mobile: ${esc(student.mobile_number || 'N/A')}</span><span>Active Mentor: ${esc(currentMentor ? currentMentor.mentor_name : 'Pending Allocation')}</span></div>
 </div>`;
 }
 
@@ -588,9 +645,15 @@ function bannerHtml(data: RecordBookData): string {
 // ---------------------------------------------------------------------------
 function section1And2Html(data: RecordBookData): string {
   const { student, parent, school } = data;
+  // Equal label/value tracks (19/31/19/31) on every row: labels never borrow
+  // width from values, long emails wrap at punctuation only when needed, and
+  // long school names wrap at spaces instead of being clipped.
+  const infoWidths = ['19', '31', '19', '31'];
   const s1 = gridTable({
     title: '1. PERSONAL & FAMILY INFORMATION',
     cols: ['', '', '', ''],
+    colWidths: infoWidths,
+    tableClass: 'compact',
     rows: [
       [
         { t: 'Date of Birth:', bold: true },
@@ -621,38 +684,54 @@ function section1And2Html(data: RecordBookData): string {
   if (school?.admission_type === 'LATERAL_ENTRY' && school?.lateral_entry) {
     lateralRows.push([
       { t: 'Lateral Entry College:', bold: true },
-      `${school.lateral_entry.previousCollegeName || school.lateral_entry.previousInstitution || 'N/A'}`,
+      school.lateral_entry.previousCollegeName || school.lateral_entry.previousInstitution || 'N/A',
       { t: 'Previous Course / Diploma:', bold: true },
-      `${school.lateral_entry.previousCourseDiploma || school.lateral_entry.previousCourse || 'N/A'}`,
+      school.lateral_entry.previousCourseDiploma || school.lateral_entry.previousCourse || 'N/A',
     ]);
     lateralRows.push([
       { t: 'Previous Institution:', bold: true },
-      `${school.lateral_entry.previousInstitution || 'N/A'}`,
+      school.lateral_entry.previousInstitution || 'N/A',
       { t: 'Qualification & Adm Year:', bold: true },
       `${school.lateral_entry.previousQualificationDetails || 'N/A'} (Adm: ${school.lateral_entry.admissionYear || 'N/A'})`,
     ]);
   }
 
+  // Counselling-derived admissions are deliberately omitted from the printed
+  // record. The stored admissionType JSON is untouched; only this PDF presentation
+  // leaves the field out, so no counselling reference leaks through section 2.
+  const admissionMode =
+    school?.admission_type === 'LATERAL_ENTRY'
+      ? 'LATERAL ENTRY'
+      : school?.admission_type === 'MANAGEMENT'
+        ? 'MANAGEMENT'
+        : '';
+  const cutoffRow: Cell[] = [
+    { t: 'TNEA Cut-off Mark:', bold: true },
+    admissionMode
+      ? school?.cutoff_mark ? `${school.cutoff_mark} / 200` : 'N/A'
+      : { t: school?.cutoff_mark ? `${school.cutoff_mark} / 200` : 'N/A', span: 3 },
+  ];
+  if (admissionMode) cutoffRow.push({ t: 'Admission Mode:', bold: true }, admissionMode);
+
   const s2 = gridTable({
     title: '2. SCHOOLING & ADMISSION PARTICULARS',
     cols: ['', '', '', ''],
+    colWidths: infoWidths,
+    tableClass: 'compact',
     rows: [
       [
-        { t: '10th Mark & School:', bold: true },
-        `${school?.tenth_mark ? `${school.tenth_mark}/500` : 'N/A'} — ${school?.tenth_school || 'N/A'}`,
-        { t: '12th Mark & School:', bold: true },
-        `${school?.twelfth_mark ? `${school.twelfth_mark}/600` : 'N/A'} — ${school?.twelfth_school || 'N/A'}`,
+        { t: '10th Mark:', bold: true },
+        school?.tenth_mark ? `${school.tenth_mark}/500` : 'N/A',
+        { t: '12th Mark:', bold: true },
+        school?.twelfth_mark ? `${school.twelfth_mark}/600` : 'N/A',
       ],
       [
-        { t: 'TNEA Cut-off Mark:', bold: true },
-        school?.cutoff_mark ? `${school.cutoff_mark} / 200` : 'N/A',
-        { t: 'Admission Mode:', bold: true },
-        school?.admission_type === 'LATERAL_ENTRY'
-          ? 'LATERAL ENTRY'
-          : school?.admission_type === 'MANAGEMENT'
-            ? 'MANAGEMENT'
-            : 'COUNSELLING',
+        { t: '10th School:', bold: true },
+        school?.tenth_school || 'N/A',
+        { t: '12th School:', bold: true },
+        school?.twelfth_school || 'N/A',
       ],
+      cutoffRow,
       ...lateralRows,
       [
         { t: 'Scholarship Details:', bold: true },
@@ -683,14 +762,14 @@ function semesterRowsHtml(data: RecordBookData): string {
   });
   return gridTable({
     title: `3. SEMESTER ACADEMIC PERFORMANCE (SEMESTERS 1 TO 8) — Active: ${arrearStats.activeArrearsCount} | Total History: ${arrearStats.historicalArrearsCount} | Cleared: ${arrearStats.clearedCount}`,
-    cols: ['Semester', 'CGPA', 'SGPA', 'Semester Arrears', 'Arrear Subjects', 'Clearance Remarks & Status'],
-    colWidths: ['16', '10', '10', '15', '22', '27'],
+    cols: ['Semester', 'CGPA', 'SGPA', 'Arrears', 'Arrear Subjects', 'Status / Remarks'],
+    colWidths: ['16', '10', '10', '12', '24', '28'],
     rows,
     titleClass: 'shrow',
   });
 }
 
-function arrearHistoryHtml(data: RecordBookData): string {
+function arrearHistoryHtml(data: RecordBookData, sectionNo: number): string {
   const { arrearStats } = data;
   const rows: Cell[][] = arrearStats.arrearHistory.map((h: any) => [
     { t: h.subjectCode, bold: true },
@@ -702,9 +781,9 @@ function arrearHistoryHtml(data: RecordBookData): string {
     h.remarks || '—',
   ]);
   return gridTable({
-    title: `ARREAR HISTORY (Preserved Records) — Current Active: ${arrearStats.activeArrearsCount} | Total History: ${arrearStats.historicalArrearsCount} | Cleared: ${arrearStats.clearedCount}`,
-    cols: ['Subject Code', 'Original Semester', 'Attempt', 'Cleared In', 'Cleared Date', 'Status', 'Remarks'],
-    colWidths: ['15', '14', '11', '13', '13', '15', '19'],
+    title: `${sectionNo}. ARREAR HISTORY (Preserved Records) — Current Active: ${arrearStats.activeArrearsCount} | Total History: ${arrearStats.historicalArrearsCount} | Cleared: ${arrearStats.clearedCount}`,
+    cols: ['Subject Code', 'Semester', 'Attempt', 'Cleared In', 'Cleared Date', 'Status', 'Remarks'],
+    colWidths: ['18', '13', '10', '13', '15', '16', '15'],
     rows,
     titleClass: 'sheadrow',
   });
@@ -742,36 +821,41 @@ function internalAssessmentHtml(data: RecordBookData, label: string): string {
       : '';
   const table = gridTable({
     title: label,
-    cols: ['Subject Code', 'Subject Name', 'IA1 (out of 50)', 'IA2 (out of 50)', 'End Semester (out of 100)', 'Total (of recorded marks)'],
-    colWidths: ['14', '28', '13', '13', '17', '15'],
+    cols: ['Subject Code', 'Subject Name', 'IA1 / 50', 'IA2 / 50', 'End Sem / 100', 'Total'],
+    colWidths: ['17', '33', '12', '12', '14', '12'],
     rows,
     titleClass: 'shrow',
   });
   return `${table}${note}`;
 }
 
-function mentorLineageHtml(data: RecordBookData): string {
+function mentorLineageHtml(data: RecordBookData, sectionNo: number): string {
   const { mentorHistory, currentMentor } = data;
+  // Designation sits under the mentor name as a sub-line: four columns instead
+  // of five give long reassignment reasons the width they need without tall rows.
+  const mentorCell = (name: string, designation: string): Cell => ({
+    t: `${esc(name)}<div class="meta-line">${esc(designation || 'Faculty Mentor')}</div>`,
+    html: true,
+    bold: true,
+  });
   const rows: Cell[][] =
     mentorHistory.length > 0
       ? mentorHistory.map((h: any, idx: number) => [
           { t: `#${idx + 1}`, center: true },
-          { t: h.mentor_name, bold: true },
-          h.designation || 'Faculty Mentor',
-          h.status,
+          mentorCell(h.mentor_name || 'Faculty Mentor', h.designation || 'Faculty Mentor'),
+          { t: h.status || 'ACTIVE', center: true },
           h.change_reason || 'Initial Assignment',
         ])
       : [[
           { t: '1', center: true },
-          { t: currentMentor?.mentor_name || 'Assigned Mentor', bold: true },
-          currentMentor?.designation || '',
-          'ACTIVE',
+          mentorCell(currentMentor?.mentor_name || 'Assigned Mentor', currentMentor?.designation || 'Faculty Mentor'),
+          { t: 'ACTIVE', center: true },
           'Initial Allocation',
         ]];
   return gridTable({
-    title: '5. MENTOR ASSIGNMENT & HISTORICAL REASSIGNMENT LINEAGE',
-    cols: ['#', 'Mentor Name', 'Designation', 'Status', 'Reason for Change / Allocation'],
-    colWidths: ['6', '24', '20', '15', '35'],
+    title: `${sectionNo}. MENTOR ASSIGNMENT HISTORY`,
+    cols: ['#', 'Mentor / Designation', 'Status', 'Reason / Allocation'],
+    colWidths: ['6', '30', '14', '50'],
     rows,
     titleClass: 'shrow',
   });
@@ -785,6 +869,8 @@ function studentMentorInfoHtml(data: RecordBookData): string {
   return gridTable({
     title: '1. STUDENT & MENTOR INFORMATION',
     cols: ['', '', '', ''],
+    colWidths: ['19', '31', '19', '31'],
+    tableClass: 'compact',
     rows: [
       [
         { t: 'Student Name:', bold: true },
@@ -816,141 +902,143 @@ function studentMentorInfoHtml(data: RecordBookData): string {
   });
 }
 
-function meetingsCounsellingHtml(data: RecordBookData, fullNo: number, docsNo: number): string {
-  const { meetings, counsellingRecords } = data;
-  const numbered = (full: number, docs: number, title: string): string =>
-    `${data.mode === 'full' ? full : docs}. ${title}`;
-
+/**
+ * Saturday mentoring log only. Formal counselling records and their empty state
+ * are deliberately NOT part of any generated PDF; the records stay untouched in
+ * JSON storage and remain fully usable through their own APIs and forms.
+ * Mentoring evidence is independent and is printed in its own neutral section.
+ */
+function saturdayMentoringHtml(data: RecordBookData, sectionNo: number): string {
   const meetingRows: Cell[][] =
-    meetings.length > 0
-      ? meetings.map((m: any) => [
+    data.meetings.length > 0
+      ? data.meetings.map((m: any) => [
           { t: formatDocDate(m.meeting_date), bold: true },
-          `${m.meeting_time || ''}<div class="small">(${m.location || ''})</div>`,
-          m.attendance_status,
+          { t: `${esc(m.meeting_time || '')}<div class="meta-line">${esc(m.location || '')}</div>`, html: true },
+          { t: m.attendance_status || '', center: true },
           m.challenges_discussed || 'None reported',
           m.corrective_action || 'Regular mentoring guidance',
           m.mentor_remarks || 'Satisfactory',
         ])
       : [[{ t: 'No meetings logged yet.', span: 6, empty: true }]];
 
-  const mTable = gridTable({
-    title: numbered(fullNo, docsNo, 'WEEKLY SATURDAY MENTOR\u2013MENTEE MEETINGS LOG'),
-    cols: ['Date', 'Time & Location', 'Attendance', 'Challenges Discussed', 'Corrective Action Taken', 'Mentor Remarks'],
-    colWidths: ['12', '15', '11', '21', '21', '20'],
+  return gridTable({
+    title: `${sectionNo}. SATURDAY MENTORING LOG`,
+    cols: ['Date', 'Time & Location', 'Attendance', 'Challenges Discussed', 'Corrective Action', 'Mentor Remarks'],
+    // Attendance gets 14% (≈64pt of usable width) so its header no longer splits
+    // into "Attendanc/e"; the two narrative columns keep enough room for prose.
+    colWidths: ['12', '17', '14', '20', '20', '17'],
     rows: meetingRows,
     titleClass: 'shrow',
   });
-
-  const counsellingRows: Cell[][] =
-    counsellingRecords.length > 0
-      ? counsellingRecords.map((c: any) => [
-          { t: formatDocDate(c.session_date), bold: true },
-          { t: c.category, bold: true },
-          { t: c.discussion_with, bold: true },
-          c.challenge_observed,
-          c.corrective_action,
-          c.student_feedback || 'Acknowledged',
-          c.mentor_remarks || 'Action initiated',
-        ])
-      : [[{ t: 'No formal counselling sessions logged.', span: 7, empty: true }]];
-
-  const cTable = gridTable({
-    title: numbered(fullNo + 1, docsNo + 1, '5-DOMAIN COUNSELLING & CORRECTIVE ACTION RECORDS'),
-    cols: ['Date', 'Category Domain', 'Discussion With', 'Challenge Observed', 'Corrective Action Prescribed', 'Student Feedback', 'Mentor Remarks'],
-    // 14% for "Discussion With" left only ~63pt after the 1.8mm cell padding,
-    // but the 8.8pt bold header needs ~65pt — so it wrapped to two lines and
-    // extracted text never contained the contiguous header. Take 1% from each
-    // already-two-line header column so "Discussion With" prints on one line.
-    colWidths: ['11', '15', '16', '18', '18', '12', '10'],
-    rows: counsellingRows,
-    titleClass: 'shrow',
-  });
-
-  return `${mTable}${cTable}`;
 }
 
-function geoTaggedEvidenceHtml(data: RecordBookData): string {
-  const allEvidence: any[] = [];
-  for (const record of data.counsellingRecords as any[]) {
-    for (const item of record.evidence || []) allEvidence.push({ ...item, session_date: record.session_date });
-  }
-  if (data.mode !== 'full' || allEvidence.length === 0) return '';
-  const rows: Cell[][] = allEvidence.map((e: any) => [
-    { t: e.session_date ? formatDocDate(e.session_date) : '-', bold: true },
-    e.fileName || '-',
-    `${(e.fileSize / 1024).toFixed(1)} KB`,
-    e.capturedAt ? new Date(e.capturedAt).toISOString().slice(0, 19).replace('T', ' ') : '-',
-    typeof e.placeName === 'string' ? e.placeName.trim() : '',
-    e.accuracy != null ? `+/- ${Number(e.accuracy).toFixed(0)} m` : '-',
-    e.capturedBy || '-',
-  ]);
-  return gridTable({
-    title: '7.1&nbsp;&nbsp;GEO-TAGGED EVIDENCE PHOTOS (each file <= 200 KB)',
-    cols: ['Date', 'File Name', 'Size', 'Captured At (UTC)', 'Location', 'Accuracy', 'Captured By'],
-    colWidths: ['11', '21', '9', '18', '20', '9', '12'],
-    rows,
-    titleClass: 'shrow',
-  });
-}
-
-async function photoEvidenceHtml(data: RecordBookData, fullNo: number, docsNo: number): Promise<string> {
+/**
+ * The complete, neutral Mentoring Evidence section: an audit table of every
+ * record followed by the actual photographs. No counselling heading, column,
+ * empty-state message or caption is emitted here.
+ */
+async function mentoringEvidenceHtml(data: RecordBookData, sectionNo: number): Promise<string> {
   const photos = await resolveEvidencePhotos(data);
   if (photos.length === 0) return '';
-  const label = `${data.mode === 'full' ? fullNo : docsNo}. MENTORING PHOTO EVIDENCE`;
-  const heads = [`${label} — ${photos.length} PHOTO(S) ON RECORD`];
+
+  const label = `${sectionNo}. MENTORING EVIDENCE`;
+  const mentorName = data.currentMentor?.mentor_name || '';
+  const metaRows: Cell[][] = photos.map(({ view }, index) => {
+    const size = view.fileSize != null
+      ? `${(Number(view.fileSize) / 1024).toFixed(1)} KB`
+      : 'Size not recorded';
+    return [
+      { t: String(index + 1), center: true },
+      { t: evidenceDate(view), bold: true },
+      {
+        t: `${esc(view.fileName || '-')}<div class="meta-line">${esc(size)}</div>`,
+        html: true,
+      },
+      {
+        t: formatEvidenceTimestamp(view.captureTime || view.locationCapturedAt),
+      },
+      {
+        t: `${esc(evidenceLocation(view))}<div class="meta-line">GPS ${esc(evidenceAccuracy(view))}</div>`,
+        html: true,
+      },
+      { t: evidenceCapturedBy(view, mentorName) },
+      { t: evidenceSourceLabel(view) },
+    ];
+  });
+
+  const metaTable = gridTable({
+    title: `${label} — ${photos.length} RECORD(S) ON FILE`,
+    cols: ['#', 'Evidence Date', 'File Name / Size', 'Capture Time', 'Location / GPS Accuracy', 'Captured By / Mentor', 'Source'],
+    colWidths: ['4', '12', '25', '17', '22', '12', '8'],
+    rows: metaRows,
+    titleClass: 'shrow',
+    tableClass: 'evidence-meta',
+  });
+
   const cells: string[] = [];
   for (let i = 0; i < photos.length; i++) {
     const { caption, view, dataUrl } = photos[i];
     const frame = dataUrl
-      ? `<img src="${dataUrl}" alt="${esc(view.fileName || 'photo')}">`
+      ? `<img src="${dataUrl}" alt="${esc(view.fileName || 'mentoring evidence photo')}">`
       : `<span class="unavail">Photo file unavailable</span>`;
     const sizeLabel = view.fileSize != null ? ` — ${(Number(view.fileSize) / 1024).toFixed(1)} KB` : '';
-    cells.push(
-      `<td><div class="photoframe">${frame}</div>` +
-        `<div class="photocap"><span class="n">${i + 1}.</span> ${esc(truncate(caption, 60))}</div>` +
-        `<div class="photocap">${esc(truncate(`${view.fileName || 'photo'}${sizeLabel}`, 60))}</div></td>`
-    );
+    const details = [
+      `<div class="photocap"><span class="n">${i + 1}.</span> ${esc(caption)}</div>`,
+      `<div class="photocap">${esc(`${view.fileName || 'photo'}${sizeLabel}`)}</div>`,
+    ];
+    const capturedBy = evidenceCapturedBy(view, mentorName);
+    if (capturedBy !== '-') {
+      details.push(`<div class="photocap">Captured by: ${esc(capturedBy)}</div>`);
+    }
+    const location = evidenceLocation(view);
+    if (location !== '-') {
+      details.push(`<div class="photocap">Location: ${esc(location)}</div>`);
+    }
+    const accuracy = evidenceAccuracy(view);
+    if (accuracy !== '-') {
+      details.push(`<div class="photocap">GPS accuracy: ${esc(accuracy)}</div>`);
+    }
+    const uploadTime = formatEvidenceTimestamp(view.uploadedAt || view.serverUploadedAt);
+    if (uploadTime !== '-') {
+      details.push(`<div class="photocap">Uploaded: ${esc(uploadTime)}</div>`);
+    }
+    cells.push(`<td><div class="photoframe">${frame}</div>${details.join('')}</td>`);
   }
-  // rows of two
+
+  // Rows of two. When the count is odd the final row deliberately emits only
+  // one cell: no empty bordered card is drawn for a photo that does not exist.
   const bodyRows: string[] = [];
   for (let i = 0; i < cells.length; i += 2) {
-    bodyRows.push(`<tr>${cells[i]}${cells[i + 1] || '<td></td>'}</tr>`);
+    bodyRows.push(`<tr>${cells[i]}${cells[i + 1] || ''}</tr>`);
   }
-  let note = '';
-  if (photos.length < resolveEvidencePhotoCount(data)) {
-    note = `<p class="note">Only up to ${EMBED_LIMITS.photos} photos can be carried in one record book; the first ${EMBED_LIMITS.photos} are shown.</p>`;
-  }
-  // <thead> so the montage caption is repeated if the photos span pages.
-  return `<table class="photos"><thead><tr class="shrow"><td colspan="2" class="c">${esc(heads[0])}</td></tr></thead><tbody>${bodyRows.join('')}</tbody></table>${note}`;
+
+  const recordedCount = new Set(
+    (data.mentoringEvidence as any[]).map((v: any) => String(v?.evidenceId || '')).filter(Boolean)
+  ).size;
+  const note = photos.length < recordedCount
+    ? `<p class="note">Only up to ${EMBED_LIMITS.photos} evidence photos can be carried in one record book; the first ${EMBED_LIMITS.photos} are shown. All ${recordedCount} record(s) remain stored and available in the mentoring portal.</p>`
+    : '';
+
+  // <thead> repeats the montage label if the photos span pages.
+  const photoTable =
+    `<table class="photos"><colgroup><col style="width:50%;"><col style="width:50%;"></colgroup>` +
+    `<thead><tr class="shrow"><td colspan="2">MENTORING EVIDENCE PHOTOS — ${photos.length} PHOTO(S) ON RECORD</td></tr></thead>` +
+    `<tbody>${bodyRows.join('')}</tbody></table>`;
+  return `${metaTable}${photoTable}${note}`;
 }
 
-function resolveEvidencePhotoCount(data: RecordBookData): number {
-  const seen = new Set<string>();
-  let n = 0;
-  for (const m of data.meetings as any[]) for (const v of m.evidence || []) {
-    const k = String(v?.evidenceId || '');
-    if (k && !seen.has(k)) { seen.add(k); n++; }
-  }
-  for (const m of data.meetings as any[]) for (const v of (m as any).evidence || []) seen.add(String(v?.evidenceId || ''));
-  for (const c of data.counsellingRecords as any[]) for (const v of c.evidence || []) {
-    const k = String(v?.evidenceId || '');
-    if (k && !seen.has(k)) { seen.add(k); n++; }
-  }
-  return n;
-}
-
-function monthlyProgressHtml(data: RecordBookData): string {
+function monthlyProgressHtml(data: RecordBookData, sectionNo: number): string {
   if (data.mode !== 'full' || data.monthlyProgress.length === 0) return '';
   const rows: Cell[][] = data.monthlyProgress.map((p: any) => [
     { t: p.month_name || p.academic_year || '-', bold: true },
-    `Acad: ${p.academic_rating}/5<div class="small">${esc(p.academic_notes || '')}</div>`,
-    `Placement: ${p.placement_rating}/5<div class="small">${esc(p.placement_notes || '')}</div>`,
-    `E&amp;C: ${p.ec_rating}/5<div class="small">${esc(p.ec_notes || '')}</div>`,
-    `Innov: ${p.innovation_rating}/5<div class="small">${esc(p.innovation_notes || '')}</div>`,
-    `Skill: ${p.skill_rating}/5<div class="small">${esc(p.skill_notes || '')}</div>`,
+    { t: `Acad: ${esc(p.academic_rating)}/5<div class="small">${esc(p.academic_notes || '')}</div>`, html: true },
+    { t: `Placement: ${esc(p.placement_rating)}/5<div class="small">${esc(p.placement_notes || '')}</div>`, html: true },
+    { t: `E&amp;C: ${esc(p.ec_rating)}/5<div class="small">${esc(p.ec_notes || '')}</div>`, html: true },
+    { t: `Innov: ${esc(p.innovation_rating)}/5<div class="small">${esc(p.innovation_notes || '')}</div>`, html: true },
+    { t: `Skill: ${esc(p.skill_rating)}/5<div class="small">${esc(p.skill_notes || '')}</div>`, html: true },
   ]);
   return gridTable({
-    title: '9. MONTHLY PROGRESS EVALUATION LEDGER',
+    title: `${sectionNo}. MONTHLY PROGRESS EVALUATION LEDGER`,
     cols: ['Period', 'Academic', 'Placement', 'Extra-Curricular', 'Innovation', 'Skill Development'],
     colWidths: ['14', '18', '18', '18', '16', '16'],
     rows,
@@ -959,26 +1047,43 @@ function monthlyProgressHtml(data: RecordBookData): string {
 }
 
 function documentsSectionHtml(data: RecordBookData, sectionNo: number): string {
+  const title = `${sectionNo}. STUDENT DOCUMENTS & CERTIFICATES – OFFICIAL ARCHIVE`;
   const uploadedCount = data.studentDocuments.filter((d: any) => !d.is_system_form).length;
-  const rows: Cell[][] =
-    data.studentDocuments.length > 0
-      ? data.studentDocuments.map((d: any, i: number) => [
-          { t: String(i + 1), center: true },
-          { t: truncate(d.title, 38), bold: true },
-          `${d.document_type}<div class="small">${esc(d.category)}</div>`,
-          truncate(d.event_details, 46),
-          { t: d.uploaded_on, center: true },
-          { t: d.verification_status, center: true },
-        ])
-      : [[{ t: '—', center: true }, { t: 'No documents on record.', span: 5, empty: true }]];
+
+  // Honest compact state: with no documents at all there is no annexure to
+  // promise and nothing to verify, so print one short status row and stop.
+  if (data.studentDocuments.length === 0) {
+    return gridTable({
+      title,
+      cols: ['Archive Status'],
+      colWidths: ['100'],
+      tableClass: 'compact',
+      rows: [[{ t: 'No documents on record.', empty: true }]],
+      titleClass: 'shrow',
+    });
+  }
+
   const table = gridTable({
-    title: `${sectionNo}. STUDENT DOCUMENTS & CERTIFICATES – OFFICIAL ARCHIVE`,
+    title,
     cols: ['#', 'Document Name', 'Type / Category', 'Event / Details', 'Upload Date', 'Status'],
-    colWidths: ['5', '21', '16', '23', '12', '12'],
-    rows,
+    // Wide name/event tracks wrap at spaces (or inside a long filename only when
+    // necessary) instead of truncating the official archive entry.
+    colWidths: ['5', '28', '16', '29', '12', '10'],
+    rows: data.studentDocuments.map((d: any, i: number) => [
+      { t: String(i + 1), center: true },
+      { t: d.title, bold: true },
+      { t: `${esc(d.document_type)}<div class="meta-line">${esc(d.category)}</div>`, html: true },
+      d.event_details,
+      { t: d.uploaded_on, center: true },
+      { t: d.verification_status, center: true },
+    ]),
     titleClass: 'shrow',
   });
-  const note = `<p class="note">${uploadedCount} student-uploaded document(s) on record. Certificate scans are reproduced in full as annexures following the signed record. Verification is carried out by the assigned mentor / administrator.</p>`;
+  // Only mention annexures when at least one student-uploaded file exists.
+  // A system form alone still has no annexure to reproduce.
+  const note = uploadedCount > 0
+    ? `<p class="note">${uploadedCount} student-uploaded document(s) on record. Certificate scans are reproduced in full as annexures following the signed record. Verification is carried out by the assigned mentor / administrator.</p>`
+    : '';
   return `${table}${note}`;
 }
 
@@ -987,20 +1092,43 @@ async function documentAnnexurePagesHtml(data: RecordBookData): Promise<string> 
   const pages: string[] = [];
   for (const img of resolved.images) {
     const d = img.d;
+    // A label/value table (26/74) replaces the old single run-on metadata line:
+    // long document names and event details wrap inside their own value cell.
+    const meta = gridTable({
+      colWidths: ['26', '74'],
+      tableClass: 'annexure-meta',
+      rows: [
+        [{ t: 'Student', bold: true }, data.student.full_name],
+        [{ t: 'Register Number', bold: true }, data.student.register_number],
+        [{ t: 'Document Name', bold: true }, d.title],
+        [{ t: 'Stored File', bold: true }, d.file_name],
+        [{ t: 'Type / Category', bold: true }, `${d.document_type} / ${d.category}`],
+        [{ t: 'Event / Details', bold: true }, d.event_details],
+        [{ t: 'Uploaded', bold: true }, d.uploaded_on],
+        [{ t: 'Verification Status', bold: true }, d.verification_status],
+        [{ t: 'File Type / Size', bold: true }, `${d.file_type} / ${Number(d.file_size || 0)} bytes`],
+      ],
+    });
     pages.push(`<section class="annexure">
   <div class="annexhead">ANNEXURE IMAGE – ${esc(d.title)}</div>
-  <div class="annexmeta">${esc(d.document_type)} | ${esc(d.category)} | Uploaded: ${esc(d.uploaded_on)} | Status: ${esc(d.verification_status)} | File: ${esc(d.file_name)}</div>
+  ${meta}
   <div class="anneximg"><img src="${img.dataUrl}" alt="${esc(d.file_name)}"></div>
 </section>`);
   }
   if (resolved.notEmbedded.length > 0) {
-    const rowsHtml = resolved.notEmbedded
-      .map((n) => `<tr><td class="b">${esc(n.name)}</td><td>${esc(n.reason)}</td></tr>`)
-      .join('');
+    const notice = gridTable({
+      cols: ['Document', 'Reason the annexure could not be produced'],
+      colWidths: ['24', '76'],
+      rows: resolved.notEmbedded.map((n) => [
+        { t: n.name, bold: true },
+        n.reason,
+      ]),
+      titleClass: 'shrow',
+    });
     pages.push(`<section class="annexure">
   <div class="annexhead">ANNEXURE EMBEDDING NOTICE</div>
   <p class="note">Every certificate above is reproduced in full as an annexure. The entries below are the only exceptions: they are registered in the documents section but their file could not be read at generation time. The file name and the exact reason are stated for each one.</p>
-  <table class="grid"><colgroup><col style="width:24%;"><col style="width:76%;"></colgroup><tr><th>Document</th><th>Reason the annexure could not be produced</th></tr>${rowsHtml}</table>
+  ${notice}
 </section>`);
   }
   return pages.join('');
@@ -1074,16 +1202,23 @@ export async function buildRecordBookHtml(data: RecordBookData, opts: RecordBook
   const { mode } = data;
   const parts: string[] = [];
 
+  // Optional sections are numbered only when they are actually printed. With
+  // counselling removed, the printed sequence is always contiguous: no empty
+  // placeholder section is emitted merely to preserve an old number.
+  const hasArrearHistory = mode === 'full' && (data.arrearStats.arrearHistory?.length || 0) > 0;
+  const hasMonthlyProgress = mode === 'full' && data.monthlyProgress.length > 0;
+
   parts.push(bannerHtml(data));
 
+  // Sections 1–3 are fixed. From section 4 onward the counter advances only for
+  // sections that are emitted, so the printed sequence is always contiguous.
+  let nextNo = 4;
   if (mode === 'full') {
     parts.push(section1And2Html(data));
     parts.push(semesterRowsHtml(data));
-    if (data.arrearStats.arrearHistory && data.arrearStats.arrearHistory.length > 0) {
-      parts.push(arrearHistoryHtml(data));
-    }
-    parts.push(internalAssessmentHtml(data, '4. INTERNAL ASSESSMENT MARKS'));
-    parts.push(mentorLineageHtml(data));
+    if (hasArrearHistory) parts.push(arrearHistoryHtml(data, nextNo++));
+    parts.push(internalAssessmentHtml(data, `${nextNo++}. INTERNAL ASSESSMENT MARKS`));
+    parts.push(mentorLineageHtml(data, nextNo++));
   } else if (mode === 'mentor-documents') {
     parts.push(studentMentorInfoHtml(data));
   } else {
@@ -1092,12 +1227,23 @@ export async function buildRecordBookHtml(data: RecordBookData, opts: RecordBook
   }
 
   if (mode !== 'internal') {
-    parts.push(meetingsCounsellingHtml(data, 6, 2));
-    if (mode === 'full') parts.push(geoTaggedEvidenceHtml(data));
-    parts.push(await photoEvidenceHtml(data, 8, 4));
-    if (mode === 'full') parts.push(monthlyProgressHtml(data));
-    const documentsSectionNo = mode === 'full' ? 10 : 5;
-    parts.push(documentsSectionHtml(data, documentsSectionNo));
+    // In full mode `nextNo` is the number after the mentor table (normally 7);
+    // the focused mentor-documents sequence starts its Saturday log at 2.
+    const meetingNo = mode === 'full' ? nextNo : 2;
+    parts.push(saturdayMentoringHtml(data, meetingNo));
+    nextNo = meetingNo + 1;
+
+    // Mentoring evidence is neutral and independent: every record linked to the
+    // student is pictured here, whatever workflow uploaded it. No counselling
+    // section or caption is restored, and no number is emitted when no evidence
+    // exists.
+    const evidence = await mentoringEvidenceHtml(data, nextNo);
+    if (evidence) {
+      parts.push(evidence);
+      nextNo++;
+    }
+    if (hasMonthlyProgress) parts.push(monthlyProgressHtml(data, nextNo++));
+    parts.push(documentsSectionHtml(data, nextNo));
     parts.push(await documentAnnexurePagesHtml(data));
   }
 
@@ -1120,6 +1266,13 @@ async function appendPdfAnnexures(
   if (annexurePdfs.length === 0) {
     return { bytes: baseBytes, basePageCount };
   }
+
+  // Every generated cover sheet is one page; the uploaded certificate pages that
+  // follow are copied verbatim. Knowing the final total up front lets each cover
+  // sheet print the same "Page X of Y" footer as the Chrome-rendered pages.
+  let totalPages = basePageCount;
+  for (const item of annexurePdfs) totalPages += 1 + item.pages;
+  let nextCoverPage = basePageCount + 1;
 
   for (const [idx, item] of annexurePdfs.entries()) {
     const sheet = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
@@ -1189,6 +1342,9 @@ async function appendPdfAnnexures(
       sm,
       sh - 8
     );
+    const pageLabel = `Page ${nextCoverPage} of ${totalPages}`;
+    sheet.setFont('helvetica', 'normal');
+    sheet.text(pageLabel, sw - sm, sh - 8, { align: 'right' });
 
     const sheetDoc = await PDFDocument.load(sheet.output('arraybuffer'));
     const sheetPages = await merged.copyPages(sheetDoc, sheetDoc.getPageIndices());
@@ -1197,6 +1353,7 @@ async function appendPdfAnnexures(
     const srcDoc = item.doc;
     const srcPages = await merged.copyPages(srcDoc, srcDoc.getPageIndices());
     srcPages.forEach((p) => merged.addPage(p));
+    nextCoverPage += 1 + item.pages;
   }
 
   return { bytes: new Uint8Array(await merged.save()), basePageCount };

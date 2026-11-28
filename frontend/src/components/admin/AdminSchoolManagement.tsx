@@ -466,36 +466,35 @@ export const AdminSchoolManagement: React.FC = () => {
       {/* Add / Edit Modal */}
       {showModal && (
         <div
+          className="modal-overlay"
+          role="dialog"
+          aria-modal="true"
           style={{
-            position: 'fixed',
-            inset: 0,
-            backgroundColor: 'rgba(0, 0, 0, 0.5)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            zIndex: 1100,
-            padding: '1rem',
+            backgroundColor: 'var(--overlay-scrim, rgba(0, 0, 0, 0.5))',
+            zIndex: 'var(--z-modal)' as any,
           }}
         >
           <div
-            className="card"
+            className="card modal-content"
             style={{
               width: '100%',
               maxWidth: '540px',
               backgroundColor: 'var(--surface)',
               borderRadius: '0.75rem',
-              boxShadow: '0 20px 25px -5px rgba(0, 0, 0, 0.2)',
-              overflow: 'hidden',
+              boxShadow: 'var(--shadow-lg)',
+              maxHeight: '90vh',
+              overflowY: 'auto',
             }}
           >
-            <div style={{ padding: '1rem 1.25rem', borderBottom: '1px solid var(--color-slate-200)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <h3 style={{ margin: 0, fontSize: '1.1rem', fontWeight: 700, color: 'var(--color-slate-900)' }}>
+            <div style={{ padding: '1rem 1.25rem', borderBottom: '1px solid var(--border-color)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <h3 style={{ margin: 0, fontSize: '1.1rem', fontWeight: 700, color: 'var(--text-primary)' }}>
                 {editingSchool ? 'Edit School Details' : 'Add New Institution'}
               </h3>
               <button
                 type="button"
                 onClick={() => setShowModal(false)}
-                style={{ background: 'none', border: 'none', fontSize: '1.25rem', cursor: 'pointer', color: 'var(--color-slate-500)' }}
+                aria-label="Close modal"
+                style={{ background: 'none', border: 'none', fontSize: '1.25rem', cursor: 'pointer', color: 'var(--text-tertiary)' }}
               >
                 ✕
               </button>
@@ -514,7 +513,7 @@ export const AdminSchoolManagement: React.FC = () => {
                 />
               </div>
 
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem', marginBottom: '1rem' }}>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(180px, 100%), 1fr))', gap: '1rem', marginBottom: '1rem' }}>
                 <div className="form-group">
                   <label className="form-label">City / Block *</label>
                   <input

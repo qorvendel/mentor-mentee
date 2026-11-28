@@ -567,6 +567,137 @@ export interface HodBatchOption {
   inUse: boolean;
 }
 
+/** One study year offered by the institution (derived from the batch master). */
+export interface HodStudyYearOption {
+  year: number;
+  label: string;
+}
+
+/** `GET /api/hod/class-management/meta` — every list is server-derived. */
+export interface HodClassManagementMeta {
+  department: { id: string; name: string; code: string };
+  /** Course duration in years, derived from the Batch master. */
+  courseDuration: number;
+  years: HodStudyYearOption[];
+  /** Academic sessions such as `2026-2027`, derived from the batches. */
+  academicYears: string[];
+  currentAcademicYear: string;
+  sections: string[];
+  batches: Array<{ id: string; name: string; startYear: number | null; endYear: number | null; isActive: boolean }>;
+  faculty: Array<{ id: string; fullName: string; designation: string; isActive: boolean }>;
+  managedClassCount: number;
+  promotion: { academicYear: string; fromAcademicYear: string; confirmedAt: string; confirmedByName: string } | null;
+}
+
+/** Payload for creating / editing one class. */
+export interface HodClassPayload {
+  academicYear: string;
+  yearOfStudy: number;
+  section: string;
+  /** 1–3 faculty ids from the HOD's department (new multi-select contract). */
+  classAdvisorIds?: string[] | null;
+  /** Legacy single advisor, still accepted by the backend for old callers. */
+  classAdvisorId?: string | null;
+  batchId?: string | null;
+  status?: 'ACTIVE' | 'ARCHIVED';
+}
+
+/** A class row returned by the class list / create / update endpoints. */
+export interface HodManagedClassRow {
+  id: string;
+  department: string;
+  academicYear: string;
+  yearOfStudy: number;
+  section: string;
+  classAdvisorIds: string[];
+  classAdvisorNames: string[];
+  classAdvisorId: string | null;
+  classAdvisorName: string;
+  batchId: string | null;
+  batchName: string;
+  status: 'ACTIVE' | 'COMPLETED' | 'ARCHIVED';
+  createdByName: string;
+  studentCount?: number;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+/** One row of `GET /api/hod/class-management/promotion/preview`. */
+export interface HodPromotionRow {
+  year: number;
+  yearLabel: string;
+  section: string;
+  studentCount: number;
+  classId: string | null;
+  classAdvisorIds?: string[];
+  classAdvisorNames?: string[];
+  classAdvisorName: string;
+  sourceAcademicYear: string;
+  graduates: boolean;
+  target: {
+    academicYear: string;
+    year: number | null;
+    yearLabel: string | null;
+    section: string;
+    exists: boolean;
+    classId: string | null;
+    classAdvisorIds?: string[];
+    classAdvisorNames?: string[];
+    classAdvisorName: string;
+    studentCount: number;
+    requiresSetup: boolean;
+  };
+}
+
+export interface HodPromotionPreview {
+  sourceAcademicYear: string;
+  targetAcademicYear: string;
+  currentAcademicYear: string;
+  courseDuration: number;
+  promotionConfirmed: boolean;
+  promotionConfirmedAt: string | null;
+  promotionConfirmedByName: string;
+  summary: { total: number; graduates: number; ready: number; requiresSetup: number };
+  rows: HodPromotionRow[];
+}
+
+/** `GET /api/academic-year/promotions` — Admin/HOD promotion status. */
+export interface AcademicYearPromotionStatus {
+  currentAcademicYear: string;
+  sourceAcademicYear: string;
+  targetAcademicYear: string;
+  courseDuration: number;
+  academicYearOptions: string[];
+  promotionConfirmed: boolean;
+  promotion: {
+    id: string;
+    academicYear: string;
+    fromAcademicYear: string;
+    confirmedAt: string;
+    confirmedByName: string;
+    completedClassCount: number;
+    pendingSetupCount: number;
+  } | null;
+  summary: { total: number; graduates: number; ready: number; requiresSetup: number; unresolvedStudents: number };
+  requiresSetup: Array<{
+    department: string;
+    departmentName: string;
+    year: number;
+    nextYear: number;
+    section: string;
+    studentCount: number;
+  }>;
+  history: Array<{
+    id: string;
+    academicYear: string;
+    fromAcademicYear: string;
+    confirmedAt: string;
+    confirmedByName: string;
+    completedClassCount: number;
+    pendingSetupCount: number;
+  }>;
+}
+
 export interface HodDepartmentOverview {
   department: { id: string; name: string; code: string; hodName: string };
   facultyCount: number;
@@ -688,7 +819,9 @@ export interface NotificationCentreItem {
   is_read: number;
   related_entity: string | null;
   related_entity_id: string | null;
-  created_at: string;
+  /** Server-approved in-app destination; never guessed by the client. */
+  action_url?: string | null;
+  created_at: string | null;
   faculty_name?: string | null;
   department?: string | null;
   department_name?: string | null;
@@ -770,6 +903,32 @@ export function setAuthToken(token: string) {
 
 export function removeAuthToken() {
   localStorage.removeItem('ksrce_token');
+}
+
+/**
+ * Revoke the current bearer token on the server before local state is cleared.
+ *
+ * This deliberately uses a raw `fetch` instead of `request()`: a 401 from an
+ * already-expired token must not dispatch AUTH_UNAUTHORIZED_EVENT and re-enter
+ * AuthContext.logout in a loop. Failure is non-fatal locally — the client still
+ * forgets the token — but the server keeps the token valid until it expires if
+ * the revocation call cannot be delivered.
+ */
+export async function revokeAuthTokenOnServer(): Promise<void> {
+  const token = getAuthToken();
+  if (!token) return;
+  try {
+    await fetch(`${API_BASE}/auth/logout`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+      keepalive: true,
+    });
+  } catch {
+    /* Local logout must still complete when the network is unavailable. */
+  }
 }
 
 /**
@@ -1040,11 +1199,16 @@ function appendEvidenceToForm(form: FormData, photos: EvidencePhotoInput[]): voi
 
 // Simple in-memory cache for safe GET requests (per user/session scope)
 const getCache = new Map<string, { data: any; expires: number }>();
+// Identical GETs started in the same tick (StrictMode double effects, a bell and
+// an inbox mounting together, sidebar + dashboard status checks) share one
+// in-flight promise instead of issuing duplicate network requests.
+const inflight = new Map<string, Promise<unknown>>();
 let currentUserKey = '';
 
 export function setApiUserKey(key: string) {
   if (key !== currentUserKey) {
     getCache.clear();
+    inflight.clear();
     currentUserKey = key || '';
   }
 }
@@ -1059,7 +1223,34 @@ export function invalidateApiCache(pattern?: string) {
   }
 }
 
+/** Coalesce concurrent identical GETs; all other requests keep existing behaviour. */
 async function request<T = any>(
+  endpoint: string,
+  options: RequestInit = {},
+  timeoutMs = 30000
+): Promise<ApiResponse<T>> {
+  const method = (options.method || 'GET').toUpperCase();
+  const userKey = currentUserKey ? `|${currentUserKey}` : '';
+  const cacheKey = `${method}:${endpoint}${userKey}`;
+
+  // Callers with their own AbortSignal keep a private request: sharing an
+  // abortable promise would let one caller cancel another's fetch.
+  if (method !== 'GET' || options.signal) {
+    return performRequest<T>(endpoint, options, timeoutMs);
+  }
+  const pending = inflight.get(cacheKey);
+  if (pending) return pending as Promise<ApiResponse<T>>;
+
+  const task = performRequest<T>(endpoint, options, timeoutMs);
+  inflight.set(cacheKey, task);
+  try {
+    return await task;
+  } finally {
+    if (inflight.get(cacheKey) === task) inflight.delete(cacheKey);
+  }
+}
+
+async function performRequest<T = any>(
   endpoint: string,
   options: RequestInit = {},
   timeoutMs = 30000
@@ -3098,6 +3289,8 @@ export interface BulkPreviewRow {
   identifier: string;
   name: string;
   department: string;
+  /** Case/whitespace resolution note or an unknown-department warning. */
+  departmentNote?: string;
   status: BulkRowStatus;
   reason: string;
   rawData?: Record<string, any>;
@@ -3113,9 +3306,50 @@ export interface BulkSummary {
   readyForImport: number;
 }
 
+/** Mirrors the backend faculty department-resolution preview. */
+export interface FacultyDepartmentOption {
+  id: string;
+  code: string;
+  name: string;
+}
+
+export interface DetectedDepartment {
+  rawName: string;
+  key: string;
+  rowCount: number;
+  rowNumbers: number[];
+  status: 'MATCHED' | 'MAPPED' | 'UNMATCHED';
+  canonicalName?: string;
+  canonicalCode?: string;
+  departmentId?: string;
+  note?: string;
+  suggestions?: FacultyDepartmentOption[];
+}
+
+export interface DepartmentDuplicateGroup {
+  key: string;
+  variants: string[];
+  rowNumbers: number[];
+}
+
+export interface FacultyDepartmentResolution {
+  detected: DetectedDepartment[];
+  matched: number;
+  mapped: number;
+  unmatched: number;
+  duplicateGroups: DepartmentDuplicateGroup[];
+  availableDepartments: FacultyDepartmentOption[];
+}
+
+export type FacultyDepartmentMapping =
+  | { source: string; action: 'map'; departmentId: string }
+  | { source: string; action: 'create'; code: string; name: string; confirm: true };
+
 export interface BulkValidationResponse {
   summary: BulkSummary;
   rows: BulkPreviewRow[];
+  /** Faculty only: distinct uploaded departments and their resolution state. */
+  departments?: FacultyDepartmentResolution;
 }
 
 /** Mirrors `BulkImportResultRow` in the backend (note the capitalised statuses). */
@@ -3126,6 +3360,8 @@ export interface BulkImportResultRow {
   department?: string;
   status: 'Imported' | 'Skipped' | 'Failed';
   reason: string;
+  /** One-time generated password for a successfully imported account. */
+  temporaryPassword?: string;
   rawData?: Record<string, any>;
 }
 
@@ -3297,6 +3533,7 @@ export const api = {
         body: JSON.stringify(credentials),
       }),
     me: () => request('/auth/me'),
+    logout: () => revokeAuthTokenOnServer(),
     changePassword: (passwords: {
       currentPassword: string;
       newPassword: string;
@@ -3329,6 +3566,20 @@ export const api = {
     getDepartments: () => request('/reference/departments'),
     getBatches: () => request('/reference/batches'),
     getCounts: () => request('/reference/counts'),
+  },
+
+  /**
+   * Academic-year promotion: status (Admin + HOD) and the Admin confirmation.
+   * Class assignments never roll forward without the explicit `confirmPromotion`
+   * call, which the backend validates and records once.
+   */
+  academicYear: {
+    promotions: () => request<AcademicYearPromotionStatus>('/academic-year/promotions'),
+    confirmPromotion: (academicYear: string) =>
+      request<{ pendingSetupCount: number; completedClassCount: number }>('/academic-year/promotions', {
+        method: 'POST',
+        body: JSON.stringify({ academicYear }),
+      }),
   },
 
   // Admin
@@ -3855,6 +4106,7 @@ export const api = {
       document.body.appendChild(a);
       a.click();
       window.URL.revokeObjectURL(url);
+      document.body.removeChild(a);
     },
 
     askAiBot: (question: string) =>
@@ -3999,7 +4251,8 @@ return { success: true, filename: fileName };
 
   // Notifications
   notifications: {
-    list: () => request<{ notifications: any[]; unreadCount: number }>('/notifications'),
+    /** The bell uses the first two fields; the full centre envelope is returned. */
+    list: () => request<NotificationCentreResponse>('/notifications'),
     markRead: (id: string) => request(`/notifications/${id}/read`, { method: 'PATCH' }),
     /** FACULTY only: notify the caller's own department HOD (server decides the department). */
     sendFaculty: (data: { title: string; message: string }) =>
@@ -4009,7 +4262,12 @@ return { success: true, filename: fileName };
       }),
     /** FACULTY only: the notices this caller authored. */
     sent: () =>
-      request<{ notifications: SentFacultyNotification[]; unreadCount: number }>('/notifications/sent'),
+      request<{
+        notifications: SentFacultyNotification[];
+        unreadCount: number;
+        /** Server total; the list itself is capped, so the badge must use this. */
+        totalCount: number;
+      }>('/notifications/sent'),
     triggerReminders: (triggerType: string) =>
       request('/notifications/trigger-saturday-reminders', {
         method: 'POST',
@@ -4887,6 +5145,27 @@ return { success: true, filename: fileName };
         return downloadExportFile(`${API_BASE}/hod/subjects/export?${q.toString()}`, `Subjects_Export.${fmt}`);
       },
     },
+    // Year-wise Class Management: derived options, create/edit and the
+    // next-academic-year promotion readiness preview (HOD department only).
+    classManagement: {
+      meta: () => request<HodClassManagementMeta>('/hod/class-management/meta'),
+      create: (data: HodClassPayload) =>
+        request<HodManagedClassRow>('/hod/class-management/classes', {
+          method: 'POST',
+          body: JSON.stringify(data),
+        }),
+      update: (classId: string, data: Partial<HodClassPayload>) =>
+        request<HodManagedClassRow>(`/hod/class-management/classes/${classId}`, {
+          method: 'PUT',
+          body: JSON.stringify(data),
+        }),
+      promotionPreview: (params: { academicYear?: string } = {}) => {
+        const q = new URLSearchParams();
+        if (params.academicYear) q.set('academicYear', params.academicYear);
+        const qs = q.toString();
+        return request<HodPromotionPreview>(`/hod/class-management/promotion/preview${qs ? `?${qs}` : ''}`);
+      },
+    },
     // Marks Management
     marks: {
       getSubjects: (params: { academicYear: string; year: number; section: string }) => {
@@ -4898,7 +5177,7 @@ return { success: true, filename: fileName };
         if (params.academicYear) q.set('academicYear', params.academicYear);
         if (params.year !== undefined && params.year !== null) q.set('year', String(params.year));
         const qs = q.toString();
-        return request<Array<{ year: number; section: string; studentCount: number; academicYear: string; subjects: Array<{ subjectCode: string; subjectName: string; semesterNumber: number }> }>>(`/hod/class-management/classes${qs ? `?${qs}` : ''}`);
+        return request<Array<{ year: number; section: string; studentCount: number; academicYear: string; sessionAcademicYear?: string; isManaged?: boolean; classId?: string | null; classAdvisorIds?: string[]; classAdvisorNames?: string[]; classAdvisorId?: string | null; classAdvisorName?: string; batchId?: string | null; batchName?: string; status?: 'ACTIVE' | 'COMPLETED' | 'ARCHIVED'; subjects: Array<{ subjectCode: string; subjectName: string; semesterNumber: number }> }>>(`/hod/class-management/classes${qs ? `?${qs}` : ''}`);
       },
       getClassStudents: (params: { academicYear?: string; year: number; section: string }) => {
         const q = new URLSearchParams({ year: String(params.year), section: params.section });
@@ -5143,11 +5422,11 @@ return { success: true, filename: fileName };
       request<StudentLeaderboardDetail>(`/leaderboard/student/${studentId}`),
   },
 
-  // Bulk Upload (Admin only - Students & Faculty .xlsx)
+  // Bulk Upload (Admin only - Students & Faculty .xlsx / .csv)
   bulkUpload: {
-    downloadStudentTemplate: async () => {
+    downloadStudentTemplate: async (format: 'xlsx' | 'csv' = 'xlsx') => {
       const token = getAuthToken();
-      const res = await fetch(`${API_BASE}/admin/bulk-upload/students/template`, {
+      const res = await fetch(`${API_BASE}/admin/bulk-upload/students/template?format=${format}`, {
         headers: token ? { Authorization: `Bearer ${token}` } : {},
       });
       if (!res.ok) throw new Error('Failed to download student template.');
@@ -5155,15 +5434,15 @@ return { success: true, filename: fileName };
       const url = window.URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = 'Student_Bulk_Upload_Template.xlsx';
+      a.download = `Student_Bulk_Upload_Template.${format}`;
       document.body.appendChild(a);
       a.click();
       window.URL.revokeObjectURL(url);
       document.body.removeChild(a);
     },
-    downloadFacultyTemplate: async () => {
+    downloadFacultyTemplate: async (format: 'xlsx' | 'csv' = 'xlsx') => {
       const token = getAuthToken();
-      const res = await fetch(`${API_BASE}/admin/bulk-upload/faculty/template`, {
+      const res = await fetch(`${API_BASE}/admin/bulk-upload/faculty/template?format=${format}`, {
         headers: token ? { Authorization: `Bearer ${token}` } : {},
       });
       if (!res.ok) throw new Error('Failed to download faculty template.');
@@ -5171,7 +5450,7 @@ return { success: true, filename: fileName };
       const url = window.URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = 'Faculty_Bulk_Upload_Template.xlsx';
+      a.download = `Faculty_Bulk_Upload_Template.${format}`;
       document.body.appendChild(a);
       a.click();
       window.URL.revokeObjectURL(url);
@@ -5185,9 +5464,15 @@ return { success: true, filename: fileName };
         body: form,
       });
     },
-    validateFaculty: async (file: File): Promise<ApiResponse<BulkValidationResponse>> => {
+    validateFaculty: async (
+      file: File,
+      mappings: FacultyDepartmentMapping[] = []
+    ): Promise<ApiResponse<BulkValidationResponse>> => {
       const form = new FormData();
       form.append('file', file);
+      if (mappings.length > 0) {
+        form.append('mappings', JSON.stringify(mappings));
+      }
       return request<BulkValidationResponse>('/admin/bulk-upload/faculty/validate', {
         method: 'POST',
         body: form,

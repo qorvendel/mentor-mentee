@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { api } from '../../api/client';
+import type { HodClassManagementMeta, HodPromotionPreview } from '../../api/client';
 import { useToast } from '../../context/ToastContext';
 import { PageHeader } from '../../components/common/PageHeader';
 import { EmptyState } from '../../components/common/EmptyState';
@@ -7,6 +8,7 @@ import {
   ClassManagementYearSection,
 } from './ClassManagementYearSection';
 import type { ClassInfo, SubjectOption } from './ClassManagementClassCard';
+import { ClassFormModal, classToFormInitial, type ClassFormInitial } from './ClassFormModal';
 import { ClassAnalyticsPanel, type ClassAnalyticsData } from './ClassAnalyticsPanel';
 import { ClassRosterPanel, type ClassRosterStudent } from './ClassRosterPanel';
 import {
@@ -19,7 +21,21 @@ import {
 import { BulkMarksUploadModal, type BulkUploadContext } from './BulkMarksUploadModal';
 import { ClassMonthlyAttendancePanel } from './ClassMonthlyAttendancePanel';
 import { ExportDropdown } from '../../components/common/ExportDropdown';
-import { Download, Upload, FileText, Loader2, ChevronRight, Eye, Save, CalendarCheck } from 'lucide-react';
+import {
+  Download,
+  Upload,
+  FileText,
+  Loader2,
+  ChevronRight,
+  Eye,
+  Save,
+  CalendarCheck,
+  Plus,
+  Search,
+  RefreshCw,
+  AlertTriangle,
+  GraduationCap,
+} from 'lucide-react';
 
 type DetailMode = 'view' | 'marks' | 'attendance';
 
@@ -29,6 +45,21 @@ export const HodClassManagement: React.FC = () => {
   // Class list
   const [classes, setClasses] = useState<ClassInfo[]>([]);
   const [loadingClasses, setLoadingClasses] = useState(true);
+
+  // Academic structure (server-derived: study years, sessions, faculty, batches)
+  const [meta, setMeta] = useState<HodClassManagementMeta | null>(null);
+  const [academicYearFilter, setAcademicYearFilter] = useState('');
+  const [yearFilter, setYearFilter] = useState<number | null>(null);
+  const [searchTerm, setSearchTerm] = useState('');
+
+  // Create / edit class dialog
+  const [formState, setFormState] = useState<{ open: boolean; initial: ClassFormInitial | null }>({
+    open: false,
+    initial: null,
+  });
+
+  // Next-academic-year readiness (read-only until Admin confirms the promotion)
+  const [promotion, setPromotion] = useState<HodPromotionPreview | null>(null);
 
   // Selected class / detail view
   const [selectedClass, setSelectedClass] = useState<ClassInfo | null>(null);
@@ -63,8 +94,9 @@ export const HodClassManagement: React.FC = () => {
   const loadClasses = useCallback(async () => {
     setLoadingClasses(true);
     try {
-      // No filters: every year (I–IV) and every section for the department.
-      const res = await api.hod.marks.getClasses();
+      // Academic-year optional: without it every year (I–IV) and every section
+      // for the department is returned; with it only that session/cohort.
+      const res = await api.hod.marks.getClasses({ academicYear: academicYearFilter || undefined });
       setClasses(res.data || []);
     } catch (err: any) {
       console.error('Failed to load classes:', err);
@@ -73,11 +105,38 @@ export const HodClassManagement: React.FC = () => {
     } finally {
       setLoadingClasses(false);
     }
+  }, [toast, academicYearFilter]);
+
+  /** Derived option lists: study years, academic sessions, faculty, batches. */
+  const loadMeta = useCallback(async () => {
+    try {
+      const res = await api.hod.classManagement.meta();
+      setMeta(res.data || null);
+    } catch (err: any) {
+      console.error('Failed to load class options:', err);
+      toast.error('Failed to load class options: ' + (err.message || 'Unknown error'));
+    }
   }, [toast]);
+
+  /** Read-only preview of the next academic session (never mutates anything). */
+  const loadPromotion = useCallback(async () => {
+    try {
+      const res = await api.hod.classManagement.promotionPreview();
+      setPromotion(res.data || null);
+    } catch (err: any) {
+      // The promotion banner is supplementary: a failure must not break the page.
+      console.error('Failed to load promotion preview:', err);
+    }
+  }, []);
 
   useEffect(() => {
     loadClasses();
   }, [loadClasses]);
+
+  useEffect(() => {
+    loadMeta();
+    loadPromotion();
+  }, [loadMeta, loadPromotion]);
 
   const loadClassRoster = useCallback(async () => {
     if (!selectedClass) return;
@@ -443,10 +502,14 @@ export const HodClassManagement: React.FC = () => {
       : null;
 
   // -------------------------------------------------------------------------
-  // Year groupings
+  // Year groupings, filters and class-form actions
   // -------------------------------------------------------------------------
 
-  const YEAR_ORDER = [1, 2, 3, 4];
+  /**
+   * Study years are NEVER hardcoded: they come from `meta.years`, which the
+   * server derives from the batch master's course duration (1..courseDuration).
+   */
+  const yearOptions = meta?.years?.map((y) => y.year) ?? [];
 
   const classesForYear = useCallback(
     (year: number) => classes.filter((c) => c.year === year),
@@ -455,6 +518,67 @@ export const HodClassManagement: React.FC = () => {
 
   /** Classes the server could not map to a study year (year 0 bucket). */
   const unresolvedClasses = classes.filter((c) => c.year === 0 || c.yearUnknown === true);
+
+  /** Client-side search over section, session, cohort, advisor and batch. */
+  const matchesSearch = useCallback((cls: ClassInfo, term: string): boolean => {
+    const needle = term.trim().toLowerCase();
+    if (!needle) return true;
+    const haystack = [
+      `section ${cls.section}`,
+      cls.section,
+      cls.academicYear,
+      cls.sessionAcademicYear,
+      cls.classAdvisorName,
+      ...(cls.classAdvisorNames || []),
+      cls.batchName,
+      cls.status,
+    ]
+      .filter(Boolean)
+      .join(' ')
+      .toLowerCase();
+    return haystack.includes(needle);
+  }, []);
+
+  const matchesYear = useCallback(
+    (cls: ClassInfo) => (yearFilter === null ? true : cls.year === yearFilter),
+    [yearFilter]
+  );
+
+  const filteredClasses = classes.filter(
+    (cls) => matchesYear(cls) && matchesSearch(cls, searchTerm)
+  );
+  const filteredUnresolved = unresolvedClasses.filter((cls) => matchesSearch(cls, searchTerm));
+  const isSearching = searchTerm.trim().length > 0;
+
+  const handleCreateClass = useCallback(() => {
+    setFormState({
+      open: true,
+      initial: {
+        mode: 'create',
+        academicYear: academicYearFilter || meta?.currentAcademicYear || '',
+        yearOfStudy:
+          yearFilter && yearFilter > 0 ? yearFilter : meta?.years?.[0]?.year || 1,
+        section: meta?.sections?.[0] || 'A',
+        classAdvisorIds: [],
+        batchId: null,
+      },
+    });
+  }, [academicYearFilter, meta, yearFilter]);
+
+  /** Set Up (derived class without a record) or Edit (managed class). */
+  const handleEditClass = useCallback((cls: ClassInfo) => {
+    setFormState({ open: true, initial: classToFormInitial(cls, cls.isManaged ? 'edit' : 'create') });
+  }, []);
+
+  const handleClassSaved = useCallback(async () => {
+    await Promise.all([loadClasses(), loadMeta(), loadPromotion()]);
+  }, [loadClasses, loadMeta, loadPromotion]);
+
+  const handleClearFilters = () => {
+    setSearchTerm('');
+    setYearFilter(null);
+    setAcademicYearFilter('');
+  };
 
   const hasPendingEdits = Object.keys(editedMarks).length > 0;
 
@@ -482,6 +606,44 @@ export const HodClassManagement: React.FC = () => {
         />
 
         {classAnalytics ? <ClassAnalyticsPanel analytics={classAnalytics} /> : null}
+
+        {/* Assigned advisors + batch — read-only class details */}
+        <div
+          className="card"
+          data-testid="class-advisor-details"
+          style={{ marginBottom: '1.5rem' }}
+        >
+          <div className="card-header">
+            <h3 className="card-title">Class Advisors</h3>
+          </div>
+          <div className="card-body" style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem' }}>
+            {(() => {
+              const names = selectedClass.classAdvisorNames?.length
+                ? selectedClass.classAdvisorNames
+                : selectedClass.classAdvisorName
+                  ? [selectedClass.classAdvisorName]
+                  : [];
+              if (names.length === 0) {
+                return <span style={{ color: 'var(--color-slate-400)', fontSize: '0.85rem' }}>No class advisor assigned</span>;
+              }
+              return names.map((name, index) => (
+                <span
+                  key={`${name}-${index}`}
+                  className="badge badge-info"
+                  data-testid="class-advisor-chip"
+                  style={{ fontSize: '0.78rem', padding: '0.3rem 0.6rem' }}
+                >
+                  {name}
+                </span>
+              ));
+            })()}
+            {selectedClass.batchName ? (
+              <span className="badge badge-secondary" style={{ fontSize: '0.78rem', padding: '0.3rem 0.6rem' }}>
+                Batch: {selectedClass.batchName}
+              </span>
+            ) : null}
+          </div>
+        </div>
 
         {/* Mode switcher */}
         <div style={{ display: 'flex', gap: '0.5rem', marginBottom: '1.5rem', flexWrap: 'wrap' }}>
@@ -637,16 +799,217 @@ export const HodClassManagement: React.FC = () => {
   };
 
   // -------------------------------------------------------------------------
-  // Render — class list (year-wise sections)
+  // Render — promotion readiness banner (read-only until Admin confirms)
   // -------------------------------------------------------------------------
+
+  const renderPromotionBanner = () => {
+    if (!promotion) return null;
+    const { summary, targetAcademicYear, sourceAcademicYear, promotionConfirmed } = promotion;
+
+    if (promotionConfirmed) {
+      return (
+        <div
+          className="alert alert-success"
+          role="status"
+          style={{ display: 'flex', gap: '0.6rem', alignItems: 'flex-start' }}
+        >
+          <GraduationCap size={18} style={{ flexShrink: 0, marginTop: '2px' }} />
+          <div>
+            <strong>Academic year {targetAcademicYear} is active.</strong>
+            <p style={{ margin: '0.25rem 0 0', fontSize: '0.85rem' }}>
+              Classes from {sourceAcademicYear} were closed as history when the promotion was
+              confirmed. Create this session's classes below if any are missing.
+            </p>
+          </div>
+        </div>
+      );
+    }
+
+    return (
+      <div
+        className="card"
+        style={{ borderLeft: '4px solid var(--color-warning, #f59e0b)', marginBottom: '1.25rem' }}
+      >
+        <div className="card-body" style={{ display: 'flex', gap: '1rem', flexWrap: 'wrap', alignItems: 'flex-start' }}>
+          <div style={{ flex: '1 1 320px' }}>
+            <h4 className="card-title" style={{ margin: 0, fontSize: '1rem' }}>
+              <AlertTriangle
+                size={16}
+                style={{ verticalAlign: 'middle', marginRight: '0.4rem', color: '#f59e0b' }}
+              />
+              Academic year {targetAcademicYear} is not confirmed yet
+            </h4>
+            <p style={{ margin: '0.4rem 0 0', fontSize: '0.85rem', color: 'var(--color-slate-600)' }}>
+              Class assignments stay exactly as they are until an Administrator confirms the
+              promotion from {sourceAcademicYear}. Nothing changes automatically.
+            </p>
+            <ul style={{ margin: '0.6rem 0 0', paddingLeft: '1.1rem', fontSize: '0.83rem', color: 'var(--color-slate-600)' }}>
+              <li>
+                <strong>{summary.ready}</strong> class{summary.ready !== 1 ? 'es' : ''} ready in{' '}
+                {targetAcademicYear}
+              </li>
+              <li>
+                <strong>{summary.requiresSetup}</strong> class
+                {summary.requiresSetup !== 1 ? 'es' : ''} need{summary.requiresSetup === 1 ? 's' : ''}{' '}
+                HOD setup before {targetAcademicYear}
+              </li>
+              <li>
+                <strong>{summary.graduates}</strong> cohort{summary.graduates !== 1 ? 's' : ''} graduate
+                after {sourceAcademicYear}
+              </li>
+            </ul>
+            {summary.requiresSetup > 0 ? (
+              <div style={{ marginTop: '0.6rem', fontSize: '0.8rem', color: 'var(--color-slate-500)' }}>
+                Missing next-year classes:{' '}
+                {promotion.rows
+                  .filter((row) => row.target.requiresSetup)
+                  .slice(0, 8)
+                  .map((row) => `${row.yearLabel} ${row.section}`)
+                  .join(', ')}
+                {summary.requiresSetup > 8 ? ' …' : ''}
+              </div>
+            ) : null}
+          </div>
+          <div style={{ flex: '0 0 auto', display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
+            <span className="badge badge-warning" style={{ fontSize: '0.75rem' }}>
+              Awaiting Admin confirmation
+            </span>
+            <span style={{ fontSize: '0.75rem', color: 'var(--color-slate-500)' }}>
+              HODs can pre-create next-year classes at any time.
+            </span>
+          </div>
+        </div>
+      </div>
+    );
+  };
+
+  // -------------------------------------------------------------------------
+  // Render — class list (academic-year selector, year tabs, section cards)
+  // -------------------------------------------------------------------------
+
+  /** Tabs are derived from the batch master — never a hardcoded 1..4 list. */
+  const visibleYears = yearFilter === null ? yearOptions : yearOptions.filter((y) => y === yearFilter);
+
+  const renderToolbar = () => (
+    <div
+      className="card"
+      style={{ marginBottom: '1.25rem', padding: '0.9rem 1rem', display: 'flex', gap: '0.75rem', flexWrap: 'wrap', alignItems: 'flex-end' }}
+    >
+      <div className="form-group" style={{ marginBottom: 0, minWidth: '170px' }}>
+        <label className="form-label" htmlFor="cm-academic-year">
+          Academic Year
+        </label>
+        <select
+          id="cm-academic-year"
+          className="form-control"
+          value={academicYearFilter}
+          onChange={(e) => setAcademicYearFilter(e.target.value)}
+        >
+          <option value="">All academic years</option>
+          {(meta?.academicYears || []).map((year) => (
+            <option key={year} value={year}>
+              {year}
+              {year === meta?.currentAcademicYear ? ' (current)' : ''}
+            </option>
+          ))}
+        </select>
+      </div>
+
+      <div className="form-group" style={{ marginBottom: 0, flex: '1 1 220px', minWidth: '200px' }}>
+        <label className="form-label" htmlFor="cm-search">
+          Search
+        </label>
+        <div style={{ position: 'relative' }}>
+          <Search
+            size={15}
+            style={{
+              position: 'absolute',
+              left: '0.6rem',
+              top: '50%',
+              transform: 'translateY(-50%)',
+              color: 'var(--color-slate-400)',
+              pointerEvents: 'none',
+            }}
+          />
+          <input
+            id="cm-search"
+            className="form-control"
+            style={{ paddingLeft: '2rem' }}
+            placeholder="Search section, advisor, batch…"
+            value={searchTerm}
+            onChange={(e) => setSearchTerm(e.target.value)}
+          />
+        </div>
+      </div>
+
+      <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
+        <button type="button" className="btn btn-secondary" onClick={handleClearFilters}>
+          <RefreshCw size={15} /> Clear
+        </button>
+        <button type="button" className="btn btn-primary" onClick={handleCreateClass}>
+          <Plus size={16} /> Create Class
+        </button>
+      </div>
+    </div>
+  );
+
+  const renderYearTabs = () => (
+    <div
+      role="tablist"
+      aria-label="Year of study"
+      style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap', marginBottom: '1.25rem' }}
+    >
+      <button
+        type="button"
+        role="tab"
+        aria-selected={yearFilter === null}
+        className={`btn btn-sm ${yearFilter === null ? 'btn-primary' : 'btn-secondary'}`}
+        onClick={() => setYearFilter(null)}
+      >
+        All Years
+      </button>
+      {yearOptions.map((year) => {
+        const option = meta?.years?.find((y) => y.year === year);
+        const count = classesForYear(year).length;
+        const active = yearFilter === year;
+        return (
+          <button
+            key={year}
+            type="button"
+            role="tab"
+            aria-selected={active}
+            className={`btn btn-sm ${active ? 'btn-primary' : 'btn-secondary'}`}
+            onClick={() => setYearFilter(active ? null : year)}
+          >
+            {option?.label || `Year ${year}`}
+            <span
+              className="badge badge-secondary"
+              style={{ marginLeft: '0.4rem', fontSize: '0.68rem' }}
+            >
+              {count}
+            </span>
+          </button>
+        );
+      })}
+    </div>
+  );
 
   const renderClassList = () => (
     <div>
       <PageHeader
         eyebrow="Academic"
         title="Class Management"
-        subtitle="View every class in your department by year, open a roster and manage IA1 / IA2 / End-Sem marks."
+        subtitle={`Create and manage ${meta?.department?.name || 'your department'}'s classes by academic year, year of study and section — then open a roster or manage IA1 / IA2 / End-Sem marks.`}
+        actions={
+          <button type="button" className="btn btn-primary" onClick={handleCreateClass}>
+            <Plus size={16} /> Create Class
+          </button>
+        }
       />
+
+      {renderPromotionBanner()}
+      {renderToolbar()}
+      {renderYearTabs()}
 
       {loadingClasses ? (
         <div style={{ padding: '2rem', textAlign: 'center', color: 'var(--color-slate-500)' }}>
@@ -656,25 +1019,62 @@ export const HodClassManagement: React.FC = () => {
       ) : classes.length === 0 ? (
         <EmptyState
           icon={<FileText size={24} />}
-          title="No classes found"
-          description="No students with an assigned year and section were found in your department."
+          title="No classes yet"
+          description={
+            academicYearFilter
+              ? `No classes found for ${academicYearFilter}. Create one to get started.`
+              : 'No students with an assigned year and section were found in your department. Use Create Class to set one up.'
+          }
+          action={
+            <button type="button" className="btn btn-primary" onClick={handleCreateClass}>
+              <Plus size={16} /> Create Class
+            </button>
+          }
+        />
+      ) : filteredClasses.length === 0 && filteredUnresolved.length === 0 ? (
+        <EmptyState
+          icon={<Search size={24} />}
+          title="No matching classes"
+          description={
+            isSearching
+              ? `Nothing matches “${searchTerm}”. Try a different section, advisor or batch.`
+              : 'No classes match the selected year.'
+          }
+          compact
+          action={
+            <button type="button" className="btn btn-secondary btn-sm" onClick={handleClearFilters}>
+              Clear filters
+            </button>
+          }
         />
       ) : (
         <>
-          {YEAR_ORDER.map((year) => (
-            <ClassManagementYearSection
-              key={year}
-              year={year}
-              classes={classesForYear(year)}
-              onViewClass={handleViewClass}
-              onManageMarks={handleManageMarks}
-            />
-          ))}
-          {unresolvedClasses.length > 0 ? (
+          {visibleYears.map((year) => {
+            const yearClasses = filteredClasses.filter((cls) => cls.year === year);
+            if (yearClasses.length === 0) return null;
+            const option = meta?.years?.find((y) => y.year === year);
+            return (
+              <ClassManagementYearSection
+                key={year}
+                year={year}
+                label={option?.label}
+                classes={yearClasses}
+                onViewClass={handleViewClass}
+                onManageMarks={handleManageMarks}
+                onEditClass={handleEditClass}
+                emptyMessage={
+                  isSearching
+                    ? `No sections in ${option?.label || `Year ${year}`} match “${searchTerm}”.`
+                    : `No sections set up for ${option?.label || `Year ${year}`} yet.`
+                }
+              />
+            );
+          })}
+          {filteredUnresolved.length > 0 ? (
             <ClassManagementYearSection
               key="unknown"
               year={0}
-              classes={unresolvedClasses}
+              classes={filteredUnresolved}
               onViewClass={handleViewClass}
               onManageMarks={handleManageMarks}
             />
@@ -687,6 +1087,14 @@ export const HodClassManagement: React.FC = () => {
   return (
     <div>
       {selectedClass ? renderDetailView() : renderClassList()}
+
+      <ClassFormModal
+        isOpen={formState.open}
+        initial={formState.initial}
+        meta={meta}
+        onClose={() => setFormState({ open: false, initial: null })}
+        onSaved={handleClassSaved}
+      />
 
       <BulkMarksUploadModal
         isOpen={uploadModalOpen}

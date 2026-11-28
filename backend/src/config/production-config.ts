@@ -54,6 +54,47 @@ const EPHEMERAL_PREFIXES = ['/tmp', '/var/tmp', '/dev/shm'];
 /** The Render persistent disk mount documented for this project. */
 export const RENDER_PERSISTENT_MOUNT = '/mnt/data';
 
+/**
+ * JSON storage keeps one in-memory snapshot per process. A second writer would
+ * rewrite whole collections from stale data, so production must declare exactly
+ * one backend instance. Render cannot scale a service with an attached disk;
+ * this explicit declaration is checked again at boot.
+ */
+export const EXPECTED_BACKEND_INSTANCE_COUNT = '1';
+
+/** Required off-host backup variables when scheduled backups are enabled. */
+const BACKUP_REQUIRED_ENV_VARS = [
+  'BACKUP_S3_ENDPOINT',
+  'BACKUP_S3_BUCKET',
+  'BACKUP_S3_REGION',
+  'BACKUP_S3_ACCESS_KEY_ID',
+  'BACKUP_S3_SECRET_ACCESS_KEY',
+] as const;
+
+/**
+ * Secrets documented as examples in this repository. They are public values, so
+ * accepting one in production would let anyone forge a session token. The set is
+ * intentionally small and exact: a generated secret must never match a shipped
+ * placeholder.
+ */
+const INSECURE_JWT_SECRET_PLACEHOLDERS = new Set([
+  'your_secure_random_jwt_secret_key_change_in_production',
+  'your_jwt_secret',
+  'your-secret-key',
+  'change_me',
+  'changeme',
+]);
+
+function isLocalOrigin(value: string): boolean {
+  const candidate = /^https?:\/\//i.test(value) ? value : `http://${value}`;
+  try {
+    const url = new URL(candidate);
+    return ['localhost', '127.0.0.1', '[::1]', '::1'].includes(url.hostname.toLowerCase());
+  } catch {
+    return false;
+  }
+}
+
 function isUnder(candidate: string, roots: string[]): boolean {
   const abs = path.resolve(candidate);
   return roots.some((root) => {
@@ -112,6 +153,14 @@ export function evaluateProductionConfig(input: ProductionConfigInput): Producti
         message:
           'JWT_SECRET is not set. Production start-up requires an explicit strong secret so sessions cannot be forged.',
       });
+    } else if (INSECURE_JWT_SECRET_PLACEHOLDERS.has(jwtSecret.toLowerCase())) {
+      issues.push({
+        code: 'JWT_SECRET_PLACEHOLDER',
+        severity: 'fatal',
+        envVar: 'JWT_SECRET',
+        message:
+          'JWT_SECRET is set to a repository-shipped placeholder. Generate a unique random value before deploying; do not copy the example file verbatim.',
+      });
     } else if (jwtSecret.length < 32) {
       issues.push({
         code: 'JWT_SECRET_WEAK',
@@ -134,14 +183,35 @@ export function evaluateProductionConfig(input: ProductionConfigInput): Producti
         message:
           'CLIENT_URL is not set. Production CORS is fail-closed, so no browser origin would be able to call the API. Set it to the exact public frontend origin(s), comma-separated.',
       });
-    } else if (clientUrl.split(',').map((s) => s.trim()).includes('*')) {
-      issues.push({
-        code: 'CLIENT_URL_WILDCARD',
-        severity: 'fatal',
-        envVar: 'CLIENT_URL',
-        message:
-          'CLIENT_URL contains a wildcard "*" in production. Wildcard CORS is not allowed in production. List explicit origins instead.',
-      });
+    } else {
+      const origins = clientUrl.split(',').map((s) => s.trim()).filter(Boolean);
+      if (origins.includes('*')) {
+        issues.push({
+          code: 'CLIENT_URL_WILDCARD',
+          severity: 'fatal',
+          envVar: 'CLIENT_URL',
+          message:
+            'CLIENT_URL contains a wildcard "*" in production. Wildcard CORS is not allowed in production. List explicit origins instead.',
+        });
+      }
+      if (origins.some(isLocalOrigin)) {
+        issues.push({
+          code: 'CLIENT_URL_LOCALHOST',
+          severity: 'fatal',
+          envVar: 'CLIENT_URL',
+          message:
+            'CLIENT_URL contains a localhost origin in production. The deployed browser will never send that Origin; set it to the exact public frontend origin (or full URL) instead.',
+        });
+      }
+      if (origins.some((origin) => !/^https?:\/\//i.test(origin) && origin !== '*')) {
+        issues.push({
+          code: 'CLIENT_URL_SCHEMELESS',
+          severity: 'warning',
+          envVar: 'CLIENT_URL',
+          message:
+            'CLIENT_URL contains a host without a scheme. It is normalised to https:// for CORS; prefer setting the full public origin explicitly.',
+        });
+      }
     }
   }
 
@@ -166,6 +236,49 @@ export function evaluateProductionConfig(input: ProductionConfigInput): Producti
           `The uploads directory "${uploadsDir}" is not on a persistent volume. Uploaded documents would be lost on the ` +
           `next redeploy or host change. Attach a persistent disk and point UPLOADS_DIR at it (on Render: ${RENDER_PERSISTENT_MOUNT}/uploads).`,
       });
+    }
+  }
+
+  // --- Single-writer topology ---------------------------------------------
+  if (production) {
+    const declaredInstances = String(env.EXPECTED_BACKEND_INSTANCES || '').trim();
+    if (declaredInstances !== EXPECTED_BACKEND_INSTANCE_COUNT) {
+      issues.push({
+        code: 'SINGLE_WRITER_INSTANCE_COUNT_INVALID',
+        severity: 'fatal',
+        envVar: 'EXPECTED_BACKEND_INSTANCES',
+        message:
+          `Production JSON storage requires EXPECTED_BACKEND_INSTANCES=${EXPECTED_BACKEND_INSTANCE_COUNT}. ` +
+          'The JSON store is single-writer; horizontal scaling is unsupported. Render also forbids scaling a service with a persistent disk.',
+      });
+    }
+  }
+
+  // --- Scheduled off-host backups -----------------------------------------
+  if (production) {
+    const intervalRaw = String(env.BACKUP_INTERVAL_MINUTES || '').trim();
+    if (intervalRaw !== '') {
+      const minutes = Number(intervalRaw);
+      if (!Number.isSafeInteger(minutes) || minutes <= 0) {
+        issues.push({
+          code: 'BACKUP_INTERVAL_INVALID',
+          severity: 'fatal',
+          envVar: 'BACKUP_INTERVAL_MINUTES',
+          message:
+            'BACKUP_INTERVAL_MINUTES must be a positive integer number of minutes when scheduled backups are enabled.',
+        });
+      }
+      const missing = BACKUP_REQUIRED_ENV_VARS.filter((name) => !String(env[name] || '').trim());
+      if (missing.length > 0) {
+        issues.push({
+          code: 'BACKUP_CONFIG_INCOMPLETE',
+          severity: 'fatal',
+          envVar: missing.join(','),
+          message:
+            `Scheduled backups are enabled but ${missing.join(', ')} are not set. ` +
+            'Configure the off-host S3-compatible destination before enabling the schedule (variable names only; never log values).',
+        });
+      }
     }
   }
 
@@ -217,7 +330,18 @@ export function enforceProductionConfig(opts: {
   }
 
   if (result.blocked) {
-    const overridable = result.fatal.every((i) => i.code !== 'JWT_SECRET_MISSING');
+    // A missing or publicly documented secret can never be accepted by the
+    // escape hatch; doing so would make token forgery possible in production.
+    // These protections can never be waived: forging tokens, running two JSON
+    // writers or silently skipping configured backups would corrupt/lose data.
+    const nonOverridable = new Set([
+      'JWT_SECRET_MISSING',
+      'JWT_SECRET_PLACEHOLDER',
+      'SINGLE_WRITER_INSTANCE_COUNT_INVALID',
+      'BACKUP_INTERVAL_INVALID',
+      'BACKUP_CONFIG_INCOMPLETE',
+    ]);
+    const overridable = result.fatal.every((i) => !nonOverridable.has(i.code));
     const bypass = opts.allowInsecure === true && overridable;
     for (const f of result.fatal) {
       const line = `[config] ${f.code}: ${f.message}`;

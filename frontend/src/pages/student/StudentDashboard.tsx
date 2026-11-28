@@ -16,6 +16,7 @@ import { EarlyWarningSummary } from '../../components/earlyWarning/EarlyWarningS
 import { GrowthTimelinePanel } from '../../components/growth/GrowthTimelinePanel';
 import { LeaderboardView } from '../../components/leaderboard/LeaderboardView';
 import { ExportCentre } from '../../components/reports/ExportCentre';
+import { NotificationCentre } from '../../components/notifications/NotificationCentre';
 import { EmptyState } from '../../components/common/EmptyState';
 import { Skeleton } from '../../components/common/Skeleton';
 import { getProfileCompletion } from '../../utils/profileCompletion';
@@ -690,7 +691,8 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({ currentTab, 
             className="card student-hero"
             style={{
               marginBottom: '1.5rem',
-              background: 'linear-gradient(135deg, #0B2545 0%, #13315C 100%)',
+              backgroundColor: '#0B2545',
+              backgroundImage: 'linear-gradient(135deg, #0B2545 0%, #13315C 100%)',
               color: '#ffffff',
               border: 'none',
               padding: '1.75rem',
@@ -758,12 +760,12 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({ currentTab, 
             </div>
 
             <div className="stat-card">
-              <div className="stat-icon" style={{ backgroundColor: activeArrears > 0 ? '#FEF2F2' : '#ECFDF5', color: activeArrears > 0 ? '#DC2626' : '#059669' }}>
+              <div className="stat-icon" style={{ backgroundColor: activeArrears > 0 ? 'var(--tone-danger-bg)' : 'var(--tone-success-bg)', color: activeArrears > 0 ? 'var(--tone-danger-fg)' : 'var(--tone-success-fg)' }}>
                 <Clock size={24} />
               </div>
               <div className="stat-info">
                 <h3>Current Active Arrears</h3>
-                <div className="stat-value" style={{ color: activeArrears > 0 ? '#DC2626' : '#059669' }}>
+                <div className="stat-value" style={{ color: activeArrears > 0 ? 'var(--tone-danger-fg)' : 'var(--tone-success-fg)' }}>
                   {activeArrears}
                 </div>
                 <div style={{ fontSize: '0.72rem', color: 'var(--text-tertiary)', marginTop: '2px' }}>
@@ -806,8 +808,8 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({ currentTab, 
               <div
                 className="stat-icon"
                 style={{
-                  backgroundColor: profileCompletion.complete ? '#ECFDF5' : '#FFFBEB',
-                  color: profileCompletion.complete ? '#059669' : '#D97706',
+                  backgroundColor: profileCompletion.complete ? 'var(--tone-success-bg)' : 'var(--tone-warning-bg)',
+                  color: profileCompletion.complete ? 'var(--tone-success-fg)' : 'var(--tone-warning-fg)',
                 }}
               >
                 <CheckCircle2 size={24} />
@@ -816,7 +818,7 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({ currentTab, 
                 <h3>Profile Completion</h3>
                 <div
                   className="stat-value"
-                  style={{ color: profileCompletion.complete ? '#059669' : '#D97706' }}
+                  style={{ color: profileCompletion.complete ? 'var(--tone-success-fg)' : 'var(--tone-warning-fg)' }}
                 >
                   {profileCompletion.complete ? 'Complete' : 'Incomplete'}
                 </div>
@@ -877,7 +879,7 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({ currentTab, 
               const notice = getMeetingNotice(schedule);
               if (notice.isPast) {
                 return (
-                  <div className="card" style={{ borderLeft: '4px solid #64748B' }}>
+                  <div className="card" style={{ borderLeft: '4px solid var(--text-tertiary)' }}>
                     <div className="card-header">
                       <h3 className="card-title"><CalendarCheck2 size={18} /> Meeting Schedule</h3>
                       <span className="badge badge-secondary">All Caught Up</span>
@@ -1504,7 +1506,7 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({ currentTab, 
                 fontSize: '0.78rem',
                 color: 'var(--tone-info-fg)',
                 background: 'var(--surface-tint)',
-                borderBottom: '1px solid #DBEAFE',
+                borderBottom: '1px solid var(--tone-info-border)',
               }}
             >
               CGPA, SGPA and arrear records are maintained by your faculty. To correct a value,
@@ -1637,7 +1639,7 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({ currentTab, 
                       return (
                         <tr key={idx}>
                           <td>
-                            <strong style={{ color: isCleared ? '#1E293B' : '#DC2626' }}>
+                            <strong style={{ color: isCleared ? 'var(--text-primary)' : 'var(--tone-danger-fg)' }}>
                               {h.subjectCode}
                             </strong>
                           </td>
@@ -1884,6 +1886,13 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({ currentTab, 
             subtitle="Export your official academic records, achievements and placement readiness reports in Excel, CSV, or PDF."
           />
         </div>
+      )}
+
+      {/* Notices addressed to this student — mentor changes, meeting updates,
+          counselling entries and academic-request outcomes. The server scopes
+          every row to the signed-in student. */}
+      {currentTab === 'notifications' && (
+        <NotificationCentre eyebrow="My activity" title="My Notifications" />
       )}
 
       {/* MODAL: Record Arrear Clearance with Validation */}

@@ -163,15 +163,22 @@ export async function ensureSystemBootstrap(): Promise<void> {
   // 5b. Default Principal account (college-wide, READ-ONLY role).
   //
   // Provisioned once, from environment overrides that fall back to the shipped
-  // defaults, and marked `mustChangePassword` so the first login is forced
-  // through a password change. On every later start the existing account and
-  // its stored credential are PRESERVED: the password is never re-hashed from
-  // the environment, the flag is never re-set, and no duplicate is created.
-  // Unlike the Admin block this never throws when the environment is unset —
-  // the defaults make a fresh install immediately usable.
+  // defaults outside production, and marked `mustChangePassword` so the first
+  // login is forced through a password change. On every later start the existing
+  // account and its stored credential are PRESERVED: the password is never
+  // re-hashed from the environment, the flag is never re-set, and no duplicate
+  // is created. In production PRINCIPAL_PASSWORD is mandatory, just like
+  // ADMIN_PASSWORD; the value is never logged.
   const principalUsername = (process.env.PRINCIPAL_USERNAME || 'Principal').trim();
   const principalEmail = (process.env.PRINCIPAL_EMAIL || 'Principal@ksrce.ac.in').trim();
-  const rawPrincipalPassword = (process.env.PRINCIPAL_PASSWORD || 'Ksrce@1234').trim();
+  const principalPasswordRequired = process.env.NODE_ENV === 'production';
+  const rawPrincipalPassword = (
+    process.env.PRINCIPAL_PASSWORD || (principalPasswordRequired ? '' : 'Ksrce@1234')
+  ).trim();
+
+  if (principalPasswordRequired && !rawPrincipalPassword) {
+    throw new Error('PRINCIPAL_PASSWORD environment variable must be set in production');
+  }
 
   let principalUser = await User.findOne({
     $or: [

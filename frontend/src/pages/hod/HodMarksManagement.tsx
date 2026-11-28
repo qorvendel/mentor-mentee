@@ -820,10 +820,10 @@ export const HodMarksManagement: React.FC = () => {
                 <tbody>
                   {validationPreview.rows.map((row) => (
                     <tr key={row.rowNumber} style={{ 
-                      backgroundColor: row.status === 'VALID' ? '#ECFDF5' : 
-                                     row.status === 'INVALID' ? '#FEF2F2' :
-                                     row.status === 'DUPLICATE' ? '#FFF7ED' :
-                                     row.status === 'ALREADY_EXISTS' ? '#EFF6FF' : undefined
+                      backgroundColor: row.status === 'VALID' ? 'var(--tone-success-bg)' : 
+                                     row.status === 'INVALID' ? 'var(--tone-danger-bg)' :
+                                     row.status === 'DUPLICATE' ? 'var(--tone-warning-bg)' :
+                                     row.status === 'ALREADY_EXISTS' ? 'var(--tone-info-bg)' : undefined
                     }}>
                       <td style={{ fontSize: '0.7rem', color: 'var(--color-slate-500)' }}>{row.rowNumber}</td>
                       <td style={{ fontWeight: 700 }}>{row.registerNumber}</td>

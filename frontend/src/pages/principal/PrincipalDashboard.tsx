@@ -41,11 +41,13 @@ import { LeaderboardView } from '../../components/leaderboard/LeaderboardView';
 import { ExportCentre } from '../../components/reports/ExportCentre';
 import { SnhDashboard } from '../../components/snh/SnhDashboard';
 import { PrincipalInternalMarksView } from '../../components/marks/PrincipalInternalMarksView';
+import { NotificationCentre } from '../../components/notifications/NotificationCentre';
 import {
   Activity,
   AlertTriangle,
   Award,
   BarChart3,
+  Bell,
   Briefcase,
   Building2,
   CalendarCheck2,
@@ -106,6 +108,7 @@ const TABS = [
   { key: 'mentoring-early-warning', label: 'Slow Learners', icon: ShieldAlert },
   { key: 'mentoring-reports', label: 'Institutional Reports', icon: FileText },
   { key: 'snh-overview', label: 'SNH Cross-Dept Overview', icon: Shuffle },
+  { key: 'notifications', label: 'System Notifications', icon: Bell },
 ] as const;
 
 interface DrillState {
@@ -139,7 +142,10 @@ export const PrincipalDashboard: React.FC<PrincipalDashboardProps> = ({
   const toast = useToast();
 
   const activeTab =
-    currentTab.startsWith('mentoring-') || currentTab === 'snh-overview' || currentTab === 'internal-marks'
+    currentTab.startsWith('mentoring-') ||
+    currentTab === 'snh-overview' ||
+    currentTab === 'internal-marks' ||
+    currentTab === 'notifications'
       ? currentTab
       : DEFAULT_TAB;
 
@@ -320,6 +326,17 @@ export const PrincipalDashboard: React.FC<PrincipalDashboardProps> = ({
       <div className="pd-root">
         {tabBar}
         <SnhDashboard role="PRINCIPAL" />
+      </div>
+    );
+  }
+
+  // The Principal receives institution-level notices (summary reports, system
+  // messages) and now has the same auditable inbox as the other roles.
+  if (activeTab === 'notifications') {
+    return (
+      <div className="pd-root">
+        {tabBar}
+        <NotificationCentre eyebrow="Institution" title="System Notifications" />
       </div>
     );
   }

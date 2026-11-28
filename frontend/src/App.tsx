@@ -83,7 +83,8 @@ export const App: React.FC = () => {
     if (
       user?.role === 'PRINCIPAL' &&
       !currentTab.startsWith('mentoring-') &&
-      currentTab !== 'snh-overview'
+      currentTab !== 'snh-overview' &&
+      currentTab !== 'notifications'
     ) {
       setCurrentTab('mentoring-dashboard');
     }
@@ -195,15 +196,18 @@ export const App: React.FC = () => {
 
   // Student First Login Check. Completion is resolved through the one shared
   // helper so this gate, the dashboard card and the directory can never disagree.
-  // `/auth/me` carries the camelCase `profileCompleted` boolean, and its raw
-  // `student` document uses the same camelCase boolean field — neither endpoint
-  // returns the snake_case `profile_completed` key the old check looked for.
+  // Auth payloads now carry the same derived contract as the student detail
+  // endpoint (snake_case flag + percentage + missing buckets). Reading only the
+  // wizard flag wrongly trapped students whose four required buckets were full.
   const isStudent = user?.role === 'STUDENT';
   const isProfileIncomplete =
     isStudent &&
     !getProfileCompletion({
       profileCompleted: user?.profileCompleted,
-      profile_completed: user?.student?.profileCompleted === true ? 1 : 0,
+      profile_completed:
+        user?.profile_completed ?? (user?.student?.profileCompleted === true ? 1 : 0),
+      profile_completion_percentage: user?.profile_completion_percentage,
+      profile_completion_missing: user?.profile_completion_missing,
     }).complete;
 
   if (isProfileIncomplete && !justCompletedProfile) {
@@ -252,6 +256,7 @@ export const App: React.FC = () => {
         onToggleSidebar={() => setIsSidebarOpen(!isSidebarOpen)}
         isSidebarOpen={isSidebarOpen}
         pageLabel={getNavLabel(user?.role, currentTab)}
+        onOpenNotifications={() => setCurrentTab('notifications')}
       />
       <div style={{ display: 'flex', flex: 1, position: 'relative' }}>
         <Sidebar

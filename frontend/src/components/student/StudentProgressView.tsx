@@ -233,19 +233,19 @@ export const StudentProgressView: React.FC = () => {
   const getCategoryColor = (cat: string) => {
     switch (cat) {
       case 'Hackathon Certificate':
-        return { bg: '#EFF6FF', text: '#1D4ED8', border: 'var(--tone-info-border)' };
+        return { bg: 'var(--tone-info-bg)', text: 'var(--tone-info-fg)', border: 'var(--tone-info-border)' };
       case 'NPTEL Certificate':
-        return { bg: '#FDF2F8', text: '#BE185D', border: '#FBCFE8' };
+        return { bg: 'var(--tone-danger-bg)', text: 'var(--tone-danger-fg)', border: 'var(--tone-danger-border)' };
       case 'Global Certification':
-        return { bg: '#ECFDF5', text: '#047857', border: 'var(--tone-success-border)' };
+        return { bg: 'var(--tone-success-bg)', text: 'var(--tone-success-fg)', border: 'var(--tone-success-border)' };
       case 'Symposium Certificate':
-        return { bg: '#F5F3FF', text: '#6D28D9', border: '#DDD6FE' };
+        return { bg: 'var(--tone-violet-bg)', text: 'var(--tone-violet-fg)', border: 'var(--tone-info-border)' };
       case 'Award Certificate':
-        return { bg: '#FFFBEB', text: '#B45309', border: 'var(--tone-warning-border)' };
+        return { bg: 'var(--tone-warning-bg)', text: 'var(--tone-warning-fg)', border: 'var(--tone-warning-border)' };
       case 'Event Certificate':
-        return { bg: '#F0F9FF', text: '#0284C7', border: 'var(--tone-info-border)' };
+        return { bg: 'var(--tone-info-bg)', text: 'var(--tone-info-fg)', border: 'var(--tone-info-border)' };
       default:
-        return { bg: '#F8FAFC', text: '#475569', border: 'var(--border-color)' };
+        return { bg: 'var(--surface-subtle)', text: 'var(--text-secondary)', border: 'var(--border-color)' };
     }
   };
 
@@ -389,9 +389,9 @@ export const StudentProgressView: React.FC = () => {
                 fontSize: '0.8rem',
                 fontWeight: 700,
                 borderRadius: '6px',
-                border: active ? '1px solid #2563EB' : '1px solid #E2E8F0',
-                backgroundColor: active ? '#EFF6FF' : '#ffffff',
-                color: active ? '#1D4ED8' : '#64748B',
+                border: active ? '1px solid var(--tone-info-border)' : '1px solid var(--border-color)',
+                backgroundColor: active ? 'var(--tone-info-bg)' : 'var(--surface)',
+                color: active ? 'var(--tone-info-fg)' : 'var(--text-tertiary)',
                 cursor: 'pointer',
                 transition: 'all 0.15s ease',
               }}
@@ -419,7 +419,7 @@ export const StudentProgressView: React.FC = () => {
             border: '2px dashed var(--border-color-hover)',
           }}
         >
-          <Award size={40} color="#94A3B8" style={{ margin: '0 auto 0.75rem' }} />
+          <Award size={40} style={{ color: 'var(--text-tertiary)', margin: '0 auto 0.75rem' }} />
           <h4 style={{ margin: '0 0 0.4rem 0', color: 'var(--text-primary)', fontWeight: 700 }}>
             No Achievements Recorded Yet
           </h4>
@@ -456,7 +456,7 @@ export const StudentProgressView: React.FC = () => {
                 }}
               >
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: '0.75rem' }}>
-                  <div style={{ flex: 1, minWidth: '260px' }}>
+                  <div style={{ flex: 1, minWidth: 'min(260px, 100%)' }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap', marginBottom: '0.35rem' }}>
                       <span
                         style={{
@@ -487,13 +487,13 @@ export const StudentProgressView: React.FC = () => {
                     <div style={{ display: 'flex', alignItems: 'center', gap: '1.25rem', flexWrap: 'wrap', fontSize: '0.82rem', color: 'var(--text-secondary)' }}>
                       {(r.eventName || r.organization) && (
                         <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}>
-                          <Building size={14} color="#64748B" />
+                          <Building size={14} style={{ color: 'var(--text-tertiary)' }} />
                           <span>{[r.eventName, r.organization].filter(Boolean).join(' — ')}</span>
                         </div>
                       )}
                       {r.date && (
                         <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}>
-                          <Calendar size={14} color="#64748B" />
+                          <Calendar size={14} style={{ color: 'var(--text-tertiary)' }} />
                           <span>{r.date}</span>
                         </div>
                       )}
@@ -803,7 +803,7 @@ export const StudentProgressView: React.FC = () => {
                   backgroundColor: 'var(--surface-subtle)',
                 }}
               >
-                <Upload size={24} color="#64748B" style={{ margin: '0 auto 0.5rem' }} />
+                <Upload size={24} style={{ color: 'var(--text-tertiary)', margin: '0 auto 0.5rem' }} />
                 <div style={{ fontSize: '0.85rem', color: 'var(--text-primary)', fontWeight: 600 }}>
                   {selectedFile ? selectedFile.name : editingRecord?.fileName || 'Select certificate file from your device'}
                 </div>

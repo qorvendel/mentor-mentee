@@ -19,10 +19,10 @@ const clampPct = (n: number): number => Math.min(100, Math.max(0, n));
 /** Coverage colour ramp, matching the shared dashboard thresholds. */
 export const coverageColor = (percent: number): string =>
   percent >= 80
-    ? 'var(--color-success-600)'
+    ? 'var(--tone-success-fg)'
     : percent >= 50
-      ? 'var(--color-warning-600)'
-      : 'var(--color-danger-600)';
+      ? 'var(--tone-warning-fg)'
+      : 'var(--tone-danger-fg)';
 
 const MONTHS_SHORT = [
   'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',

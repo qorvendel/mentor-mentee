@@ -7,11 +7,10 @@
 # backend reads JSON files from DATA_DIR and uploaded documents from
 # UPLOADS_DIR.
 #
-# The Render free plan has NO persistent disk and mounts the project directory
-# read-only, so on that plan the store falls back to an ephemeral temp directory:
-# every record and every uploaded certificate is LOST on each redeploy and on
-# each cold start. Attach a persistent disk and point DATA_DIR / UPLOADS_DIR at
-# it before this is used for anything real.
+# The backend service below declares a persistent disk mounted at /mnt/data and
+# points DATA_DIR / UPLOADS_DIR at it. Do not downgrade this service to the free
+# plan: Render's free plan has no disk, and the startup guard will fail closed
+# rather than silently writing records to an ephemeral directory.
 # ============================================================
 services:
   # ------------------------------------------------------------
@@ -20,11 +19,23 @@ services:
   - type: web
     name: digital-mentor-mentee-backend
     runtime: node
-    plan: free
+    # Persistent disks require a paid instance. Records and uploads are JSON/files,
+    # so a disk is mandatory for a real deployment. `starter` is a legacy plan ID;
+    # Render's current Blueprint reference uses explicit compute plan IDs.
+    plan: 1c-2g
+    # JSON file storage has one in-memory snapshot per process. Keep exactly one
+    # instance; Render also forbids scaling a service with an attached disk.
+    numInstances: 1
+    # Give in-flight JSON writes and a running PDF export time to drain.
+    maxShutdownDelaySeconds: 60
     rootDir: backend
-    buildCommand: npm install && npm run build
+    buildCommand: npm ci && npm run build
     startCommand: npm run start
     healthCheckPath: /api/health
+    disk:
+      name: ksrce-mentor-data
+      mountPath: /mnt/data
+      sizeGB: 1
     envVars:
       - key: NODE_ENV
         value: production
@@ -38,36 +49,86 @@ services:
         sync: false
       - key: ADMIN_DEPT
         value: IT
+      # Required in production: the bootstrap no longer ships a default Principal
+      # credential. Set this in the Render dashboard; never commit the value.
+      - key: PRINCIPAL_PASSWORD
+        sync: false
+      # Short-lived bearer tokens limit the window if a localStorage token is
+      # copied before the client can call POST /auth/logout.
+      - key: JWT_EXPIRES_IN
+        value: 7d
       # Render terminates TLS at its proxy; trust exactly one hop so req.ip is
       # the real client IP for login throttling and audit logs.
       - key: TRUST_PROXY
         value: "1"
-      # Set this to the deployed frontend origin to enforce the CORS allowlist.
-      # - key: CLIENT_URL
-      #   value: https://your-frontend.onrender.com
-      # Uncomment ONLY after attaching a persistent disk, and point them at it.
-      # Without a disk both default to an ephemeral temp directory.
-      # - key: DATA_DIR
-      #   value: /mnt/data/data
-      # - key: UPLOADS_DIR
-      #   value: /mnt/data/uploads
+      # Per-process request/PDF budgets. These are safe only because the service
+      # is locked to one instance; see the runbook for the shared-store rationale.
+      - key: API_RATE_LIMIT_PER_MIN
+        value: "600"
+      - key: PDF_MAX_CONCURRENT
+        value: "2"
+      # Derive the CORS allowlist from the static service in this blueprint.
+      # Production fails closed without CLIENT_URL, so it must not be commented.
+      - key: CLIENT_URL
+        fromService:
+          type: web
+          name: digital-mentor-mentee-frontend
+          envVarKey: RENDER_EXTERNAL_URL
+      # Both directories live on the persistent disk declared above. The
+      # production startup guard verifies they are not on an ephemeral volume.
+      - key: DATA_DIR
+        value: /mnt/data/data
+      - key: UPLOADS_DIR
+        value: /mnt/data/uploads
+      # Boot-time topology assertion. The app refuses to start in production
+      # unless this is exactly 1; it cannot be bypassed by the escape hatch.
+      - key: EXPECTED_BACKEND_INSTANCES
+        value: "1"
+      # Scheduled off-host backups. Values are supplied in the platform secret
+      # store; no secret value is stored in this blueprint. The startup guard
+      # fails closed if the schedule is enabled but any destination name is unset.
+      - key: BACKUP_INTERVAL_MINUTES
+        value: "360"
+      - key: BACKUP_S3_ENDPOINT
+        sync: false
+      - key: BACKUP_S3_BUCKET
+        sync: false
+      - key: BACKUP_S3_REGION
+        sync: false
+      - key: BACKUP_S3_ACCESS_KEY_ID
+        sync: false
+      - key: BACKUP_S3_SECRET_ACCESS_KEY
+        sync: false
+      - key: BACKUP_S3_PREFIX
+        value: ksrce/prod
+      - key: BACKUP_LOCAL_DIR
+        value: /mnt/data/backups
+      - key: BACKUP_LOCAL_RETENTION_COUNT
+        value: "7"
+      - key: BACKUP_MAX_OBJECT_BYTES
+        value: "536870912"
 
   # ------------------------------------------------------------
   # KSRCE Digital Mentor-Mentee Frontend Static Web Application
   # ------------------------------------------------------------
-  - type: static
+  # Render static sites are declared as `type: web` with `runtime: static`;
+  # `type: static` is only valid in fromService references. Static sites do not
+  # accept a `plan` field.
+  - type: web
     name: digital-mentor-mentee-frontend
-    plan: free
+    runtime: static
     rootDir: frontend
-    buildCommand: npm install --include=optional && npm run build
+    buildCommand: npm ci --include=optional && npm run build:production
     staticPublishPath: ./dist
     routes:
       - type: rewrite
         source: /*
         destination: /index.html
     envVars:
+      # The browser needs the backend's PUBLIC URL. `property: host` resolves to
+      # Render's private-network hostname, which a visitor's browser cannot reach.
       - key: VITE_API_URL
         fromService:
           type: web
           name: digital-mentor-mentee-backend
-          property: host
+          envVarKey: RENDER_EXTERNAL_URL

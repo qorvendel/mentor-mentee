@@ -184,7 +184,7 @@ export const AdminHodManagement: React.FC = () => {
     setFormError('');
     try {
       if (modalMode === 'add') {
-        await api.admin.createHod({
+        const res = await api.admin.createHod({
           fullName: form.fullName.trim(),
           email: form.email.trim(),
           departmentId: form.departmentId,
@@ -192,7 +192,12 @@ export const AdminHodManagement: React.FC = () => {
           password: form.password || undefined,
           isActive: form.isActive,
         });
-        toast.success('HOD account created successfully.');
+        const temp = (res.data as { temporaryPassword?: string } | undefined)?.temporaryPassword;
+        toast.success(
+          temp
+            ? `HOD account created. One-time password: ${temp}`
+            : 'HOD account created successfully.'
+        );
       } else if (editingHod) {
         await api.admin.updateHod(editingHod.id, {
           fullName: form.fullName.trim(),
@@ -499,7 +504,7 @@ export const AdminHodManagement: React.FC = () => {
                         onClick={() => setRemoveTarget(h)}
                         style={{
                           background: 'var(--tone-danger-bg)',
-                          color: 'var(--color-danger-600)',
+                          color: 'var(--tone-danger-fg)',
                           border: '1px solid var(--tone-danger-border)',
                           display: 'inline-flex',
                           alignItems: 'center',
@@ -648,10 +653,10 @@ export const AdminHodManagement: React.FC = () => {
                   className="form-control"
                   value={form.password}
                   onChange={(e) => setForm({ ...form, password: e.target.value })}
-                  placeholder="Default: Password@123"
+                  placeholder="Leave blank to auto-generate"
                 />
                 <div style={{ fontSize: '0.72rem', color: 'var(--color-slate-500)', marginTop: '0.3rem' }}>
-                  Minimum 6 characters. Leave blank to use the default.
+                  Minimum 6 characters. Leave blank to generate a unique one-time password, shown once after creation.
                 </div>
               </div>
             )}

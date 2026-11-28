@@ -40,6 +40,12 @@ import {
   getClassAttendanceMonthsEndpoint,
   downloadClassAttendanceExport,
 } from './hod.controller.js';
+import {
+  getClassManagementMeta,
+  createClassRecord,
+  updateClassRecord,
+  getPromotionPreview,
+} from './class-management.controller.js';
 
 const router = Router();
 
@@ -103,6 +109,12 @@ router.get('/marks/report', getMarksReport);
 
 // --- Class Management (own department only) --------------------------------
 router.get('/class-management/classes', getClassesForYear);
+// Year-wise class setup: derived option lists, create, edit and the
+// next-academic-year readiness preview. All department-scoped server-side.
+router.get('/class-management/meta', getClassManagementMeta);
+router.post('/class-management/classes', createClassRecord);
+router.put('/class-management/classes/:classId', updateClassRecord);
+router.get('/class-management/promotion/preview', getPromotionPreview);
 router.get('/class-management/students', getClassStudents);
 router.get('/class-management/attendance/template', downloadAttendanceTemplate);
 router.post('/class-management/attendance/validate', marksUploadMiddleware, validateAttendanceUploadEndpoint);

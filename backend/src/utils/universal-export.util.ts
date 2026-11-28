@@ -3,6 +3,7 @@ import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import { Response } from 'express';
 import { INSTITUTION_INFO } from '../config/constants.js';
+import { csvCell } from './csv-safety.util.js';
 
 export type UniversalExportFormat = 'xlsx' | 'csv' | 'pdf';
 export const UNIVERSAL_EXPORT_FORMATS: readonly UniversalExportFormat[] = Object.freeze([
@@ -40,12 +41,13 @@ export function sanitizeFileName(name: string): string {
     .replace(/^_+|_+$/g, '');
 }
 
-/** RFC-4180 CSV escaping for cells. */
+/**
+ * RFC-4180 CSV escaping plus formula-injection neutralisation. Quoting alone
+ * does not stop a spreadsheet from evaluating a cell beginning with `=`, `+`,
+ * `-` or `@`; caller-controlled report text must be rendered as text.
+ */
 function csvEscape(val: unknown): string {
-  if (val === null || val === undefined) return '""';
-  if (typeof val === 'boolean') return val ? '"Yes"' : '"No"';
-  const text = String(val);
-  return `"${text.replace(/"/g, '""')}"`;
+  return csvCell(val);
 }
 
 /**

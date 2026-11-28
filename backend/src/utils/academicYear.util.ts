@@ -30,6 +30,55 @@ export interface StudentStudyYearInput {
 export const ACADEMIC_YEAR_START_MONTH = 7;
 
 /**
+ * The application's established academic-year format, with capturing groups
+ * so callers can additionally check that the pair is consecutive. The shape
+ * matches the Subject Management rule so every surface agrees.
+ */
+export const ACADEMIC_YEAR_PATTERN = /^(\d{4})-(\d{4})$/;
+
+/** Normalise an uploaded academic year without inventing a value. */
+export function normalizeAcademicYear(value: unknown): string {
+  return typeof value === 'string' ? value.trim().replace(/\s+/g, '') : '';
+}
+
+/**
+ * True only for the application's academic *session* format: a consecutive
+ * July–June pair such as `2026-2027`. This mirrors the analytics filter rule;
+ * a four-year admission cohort like `2024-2028` is a Batch, not an academic year.
+ */
+export function isValidAcademicYear(value: unknown): boolean {
+  const normalized = normalizeAcademicYear(value);
+  const match = ACADEMIC_YEAR_PATTERN.exec(normalized);
+  if (!match) return false;
+  return Number(match[2]) === Number(match[1]) + 1;
+}
+
+/**
+ * Live academic-year options derived from the existing Batch master, plus the
+ * current calendar year so the list never becomes stale. Each cohort label
+ * (`2024-2028`) contributes the consecutive sessions it spans; no static list
+ * of years is maintained.
+ */
+export function academicYearOptionsFromBatches(
+  batches: Array<{ name?: string | null }>
+): string[] {
+  const options = new Set<string>();
+  for (const batch of batches) {
+    const name = normalizeAcademicYear(batch?.name);
+    const match = /^(\d{4})-(\d{4})$/.exec(name);
+    if (!match) continue;
+    const start = Number(match[1]);
+    const end = Number(match[2]);
+    if (end <= start || end - start > 10) continue;
+    for (let year = start; year < end; year++) {
+      options.add(`${year}-${year + 1}`);
+    }
+  }
+  options.add(currentAcademicYear());
+  return [...options].sort();
+}
+
+/**
  * The institution's current academic year, derived from the system clock under
  * the July–June convention (e.g. October 2026 -> '2026-2027').
  *

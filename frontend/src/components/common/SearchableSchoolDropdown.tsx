@@ -312,8 +312,8 @@ export const SearchableSchoolDropdown: React.FC<Props> = ({
   const typeBadge = (type?: string) => {
     if (!type) return null;
     const lc = type.toLowerCase();
-    const bg = lc.includes('govt') ? '#dbeafe' : lc.includes('aided') ? '#fef3c7' : lc.includes('custom') ? '#f3e8ff' : '#f1f5f9';
-    const color = lc.includes('govt') ? '#1e40af' : lc.includes('aided') ? '#92400e' : lc.includes('custom') ? '#7e22ce' : '#475569';
+    const bg = lc.includes('govt') ? 'var(--tone-info-bg)' : lc.includes('aided') ? 'var(--tone-warning-bg)' : lc.includes('custom') ? 'var(--tone-violet-bg)' : 'var(--tone-neutral-bg)';
+    const color = lc.includes('govt') ? 'var(--tone-info-fg)' : lc.includes('aided') ? 'var(--tone-warning-fg)' : lc.includes('custom') ? 'var(--tone-violet-fg)' : 'var(--tone-neutral-fg)';
     return (
       <span
         style={{
@@ -418,15 +418,15 @@ export const SearchableSchoolDropdown: React.FC<Props> = ({
             style={{
               padding: '0.65rem 1rem',
               backgroundColor: 'var(--surface-tint)',
-              borderBottom: '1px solid #bfdbfe',
+              borderBottom: '1px solid var(--tone-info-border)',
               cursor: 'pointer',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'space-between',
               transition: 'background 0.15s',
             }}
-            onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = '#dbeafe')}
-            onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = '#eff6ff')}
+            onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = 'var(--tone-info-bg)')}
+            onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = 'var(--surface-tint)')}
           >
             <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', minWidth: 0 }}>
               <span style={{ fontSize: '1rem' }}>✏️</span>
@@ -495,8 +495,8 @@ export const SearchableSchoolDropdown: React.FC<Props> = ({
                   style={{
                     padding: '0.75rem 1rem',
                     cursor: 'pointer',
-                    borderBottom: '1px solid var(--color-slate-100)',
-                    backgroundColor: isSelected ? '#eff6ff' : isHighlighted ? '#f8fafc' : 'transparent',
+                    borderBottom: '1px solid var(--border-color)',
+                    backgroundColor: isSelected ? 'var(--surface-tint)' : isHighlighted ? 'var(--surface-hover)' : 'transparent',
                     transition: 'background 0.1s',
                     display: 'flex',
                     flexDirection: 'column',
@@ -524,7 +524,7 @@ export const SearchableSchoolDropdown: React.FC<Props> = ({
         <div
           style={{
             padding: '0.4rem 0.75rem',
-            borderTop: '1px solid #e2e8f0',
+            borderTop: '1px solid var(--border-color)',
             backgroundColor: 'var(--surface-subtle)',
             fontSize: '0.72rem',
             color: 'var(--text-tertiary)',
@@ -560,8 +560,8 @@ export const SearchableSchoolDropdown: React.FC<Props> = ({
         alignItems: 'center',
         gap: '0.6rem',
         padding: '0.55rem 0.85rem',
-        background: disabled ? '#f8fafc' : '#ffffff',
-        border: error ? '1.5px solid #ef4444' : isOpen ? '1.5px solid #3b82f6' : '1px solid #cbd5e1',
+        background: disabled ? 'var(--surface-subtle)' : 'var(--input-bg)',
+        border: error ? '1.5px solid var(--tone-danger-fg)' : isOpen ? '1.5px solid var(--border-color-focus, var(--primary))' : '1px solid var(--input-border)',
         borderRadius: '0.5rem',
         cursor: disabled ? 'not-allowed' : 'pointer',
         boxShadow: isOpen ? '0 0 0 3px rgba(59,130,246,0.15)' : 'none',

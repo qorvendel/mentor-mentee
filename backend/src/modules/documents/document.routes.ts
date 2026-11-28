@@ -47,13 +47,23 @@ router.get('/:documentId/file', viewDocumentFile);
 // 5. Forced download
 router.get('/:documentId/download', downloadDocument);
 
-// 6. Delete document (owner or admin/assigned mentor/HOD per controller rules)
-router.delete('/:documentId', deleteDocument);
+// 6. Delete document (owner or admin/assigned mentor/HOD per controller rules).
+//    The Principal is institutionally read-only and is excluded here as it is
+//    from upload, verification and PDF download.
+router.delete(
+  '/:documentId',
+  authorize(ROLES.STUDENT, ROLES.FACULTY, ROLES.HOD, ROLES.ADMIN),
+  deleteDocument
+);
 
 // 7. Edit / save a certificate.
 //    Only legal from a student-editable state (APPROVED, EDITING, REJECTED).
 //    PENDING, SUBMITTED and CONFIRMED are refused server-side with a reason.
-router.put('/:documentId', updateDocument);
+router.put(
+  '/:documentId',
+  authorize(ROLES.STUDENT, ROLES.FACULTY, ROLES.HOD, ROLES.ADMIN),
+  updateDocument
+);
 
 // 8. Submit an editable record for mentor review.
 //    APPROVED / EDITING / REJECTED -> SUBMITTED. A save is a draft and does

@@ -3,7 +3,7 @@ import { login, getMe, changePassword, updateProfile, updatePreferences } from '
 import { authenticate } from '../../middleware/auth.middleware.js';
 import { loginRateLimit } from '../../middleware/login-rate-limit.middleware.js';
 import { User } from '../../models/index.js';
-import { sendSuccess } from '../../utils/response.js';
+import { sendSuccess, sendError } from '../../utils/response.js';
 import { logAudit } from '../../middleware/audit.middleware.js';
 import type { AuthRequest } from '../../middleware/auth.middleware.js';
 
@@ -19,7 +19,7 @@ router.put('/preferences', authenticate, updatePreferences);
 router.post('/logout', authenticate, async (req: AuthRequest, res: any) => {
   try {
     if (!req.user) {
-      return res.status(401).json({ success: false, message: 'Unauthenticated' });
+      return sendError(res, 'Unauthenticated.', 401);
     }
     const user = await User.findById(req.user.id);
     if (user) {
@@ -35,7 +35,10 @@ router.post('/logout', authenticate, async (req: AuthRequest, res: any) => {
     }
     return sendSuccess(res, { loggedOut: true }, 'Logged out successfully.');
   } catch (err: any) {
-    return sendSuccess(res, { loggedOut: true }, 'Logged out successfully.');
+    // Never claim a logout succeeded when tokenVersion was not persisted — the
+    // token would still be accepted until expiry. Let the caller retry.
+    console.error('logout error:', err);
+    return sendError(res, 'Could not complete logout. Please try again.', 500);
   }
 });
 

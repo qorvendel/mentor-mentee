@@ -18,7 +18,12 @@ import {
   formatMeetingDate,
   parseMeetingDate,
 } from '../../utils/meetingDate.util.js';
-import { checkStudentAccess, isActiveMentorOf, resolveFacultyIdForUser } from '../../utils/access.util.js';
+import {
+  checkStudentAccess,
+  isActiveMentorOf,
+  resolveFacultyIdForUser,
+  toIdString,
+} from '../../utils/access.util.js';
 import { isValidId, toLocalId, type LocalId } from '../../services/localId.js';
 import { buildEvidenceViews } from '../counselling/evidence.service.js';
 
@@ -512,6 +517,17 @@ export async function createSaturdayCommonMeeting(req: AuthRequest, res: Respons
 
     const studentMap = new Map((students as any[]).map((s: any) => [s._id.toString(), s]));
 
+    // Authorise every resolved student BEFORE creating/updating any meeting or
+    // achievement. One out-of-scope student rejects the whole submission, so a
+    // caller cannot smuggle a foreign student into a common session and award
+    // (or remove) their verified attendance points.
+    for (const student of students as any[]) {
+      const access = await checkStudentAccess(req.user, student);
+      if (!access.allowed) {
+        return sendError(res, access.message, access.status);
+      }
+    }
+
     const formattedAttendanceList: any[] = [];
     const presentStudentIds: LocalId[] = [];
     const absentStudentIds: LocalId[] = [];
@@ -614,9 +630,9 @@ export async function createSaturdayCommonMeeting(req: AuthRequest, res: Respons
         });
       }
 
-      // Achievement points logic
+      // Achievement points logic (unchanged business rule: one award per
+      // meeting record, never stacked by re-submitting the same meeting).
       if (isPresent) {
-        // Check if achievement already awarded for this meeting & student
         const existingAch = await Achievement.findOne({
           student: student._id,
           meetingId: saturdayMeeting._id,
@@ -697,7 +713,23 @@ export async function getSaturdayHistory(req: AuthRequest, res: Response) {
         return sendSuccess(res, []);
       }
     } else if (req.query.mentorId) {
-      filter.mentor = toLocalId(String(req.query.mentorId));
+      const requestedMentorId = String(req.query.mentorId);
+      if (req.user?.role === ROLES.HOD) {
+        // A HOD may only read Saturday history for mentors in their own
+        // department. Faculty callers above always stay token-scoped and ignore
+        // this parameter; Admin/Principal remain broad.
+        const targetFaculty = isValidId(requestedMentorId)
+          ? await Faculty.findById(requestedMentorId)
+          : await Faculty.findOne({ employeeId: requestedMentorId });
+        if (
+          targetFaculty &&
+          (!req.user.departmentId ||
+            toIdString(targetFaculty.department) !== req.user.departmentId)
+        ) {
+          return sendError(res, 'Access denied: this mentor belongs to another department.', 403);
+        }
+      }
+      filter.mentor = toLocalId(requestedMentorId);
     }
 
     const meetings = await SaturdayMeeting.find(filter)

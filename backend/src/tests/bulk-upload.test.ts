@@ -14,7 +14,8 @@
  *
  * What is PROVABLE rather than assumed:
  *   - backend routes and frontend client.ts use byte-identical paths
- *   - student template = 3 sheets, the exact 25 headers in the exact order,
+ *   - student template = 3 sheets, the exact 26 headers in the exact order
+ *     (including the mandatory Academic Year session column),
  *     one clearly marked SAMPLE row, live department/batch reference values
  *     and Excel drop-downs on every controlled column
  *   - faculty template only carries columns the Faculty/User models can store,
@@ -225,6 +226,7 @@ function validStudentRow(overrides: Record<string, any> = {}): Record<string, an
     registerNo: '713823BU001',
     department: 'CSE',
     academicBatch: '2023-2027',
+    academicYear: '2026-2027',
     year: '2',
     section: 'A',
     residentialStatus: 'Hosteller',
@@ -414,7 +416,7 @@ async function main() {
   });
 
   /* ── 2. Student template ────────────────────────────────────────────── */
-  await check('Student template: 3 sheets, exact 25 headers in spec order', async () => {
+  await check('Student template: 3 sheets, exact 26 headers in spec order', async () => {
     const dl = await download('/api/admin/bulk-upload/students/template', { token: adminToken });
     assert(dl.status === 200, `template download -> ${dl.status}`);
     const wb = await loadWorkbook(dl.buffer);
@@ -429,6 +431,7 @@ async function main() {
       'Register No.',
       'Department',
       'Academic Batch',
+      'Academic Year',
       'Year',
       'Section',
       'Residential Status',
@@ -452,11 +455,11 @@ async function main() {
       'Scholarship Details',
     ];
     const actual = headerRowOf(wb.getWorksheet('Students')!);
-    assert(actual.length === 25, `expected 25 headers, got ${actual.length}`);
+    assert(actual.length === 26, `expected 26 headers, got ${actual.length}`);
     for (let i = 0; i < expected.length; i++) {
       assert(actual[i] === expected[i], `header ${i + 1} must be "${expected[i]}", got "${actual[i]}"`);
     }
-    return `25/25 headers exact and in order across 3 sheets: ${names.join(' / ')}`;
+    return `26/26 headers exact and in order across 3 sheets: ${names.join(' / ')}`;
   });
 
   await check('Student template: one marked SAMPLE row that can never import', async () => {
@@ -664,7 +667,7 @@ async function main() {
     return 'VALID / INVALID / DUPLICATE / ALREADY_EXISTS all observed; summary 6/1/3/1/1';
   });
 
-  await check('Validation parsedData carries the full 25-column payload', async () => {
+  await check('Validation parsedData carries the full 26-column payload', async () => {
     const r = await upload('/api/admin/bulk-upload/students/validate', studentFile, 'students.xlsx', adminToken);
     const row = r.body?.data?.rows?.find((x: any) => x.identifier === '713823BU001');
     assert(row?.status === 'VALID', 'expected the valid row');
@@ -683,8 +686,9 @@ async function main() {
     assert(p.school?.admissionType === 'COUNSELLING', `admissionType=${p.school?.admissionType}`);
     assert(p.school?.scholarshipDetails === 'First Graduate', 'scholarship not mapped');
     assert(p.year === 2 && p.section === 'A', 'year/section not mapped');
-    assert(row.rawData?.registerNo === '713823BU001', 'rawData must round-trip the sheet values');
-    return 'parent/school/bloodGroup/residentialType/address all mapped from the 25 columns';
+    assert(p.academicYear === '2026-2027', `academicYear=${p.academicYear}`);
+    assert(row.rawData?.academicYear === '2026-2027', 'rawData must round-trip Academic Year');
+    return 'parent/school/bloodGroup/residentialType/address/academicYear all mapped from the 26 columns';
   });
 
   /* ── 4b. Case-insensitive reference matching ───────────────────────── */
@@ -1251,19 +1255,19 @@ async function main() {
     return '403 faculty / 401 anonymous across validate, import and error-report';
   });
 
-  await check('Non-.xlsx uploads are refused with 400', async () => {
+  await check('Unsupported upload formats are refused with 400', async () => {
     const r = await upload(
       '/api/admin/bulk-upload/students/validate',
       Buffer.from('student,register\nfoo,bar\n'),
-      'students.csv',
+      'students.txt',
       adminToken
     );
-    assert(r.status === 400, `csv upload -> ${r.status}`);
+    assert(r.status === 400, `txt upload -> ${r.status}`);
     assert(
       String(r.body?.message || '').toLowerCase().includes('xlsx'),
       `message=${r.body?.message}`
     );
-    return 'CSV rejected with 400 and an .xlsx-only message';
+    return 'CSV is now supported; .txt still rejected with a 400 format message';
   });
 
   await check('Uploads above 10 MB are refused with 400', async () => {

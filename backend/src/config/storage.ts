@@ -61,7 +61,7 @@ const RECOVERY_MAX_FILES = 20000;
 function isWritable(dir: string): boolean {
   const probe = path.join(dir, `.write-probe-${process.pid}`);
   try {
-    fs.writeFileSync(probe, 'ok');
+    fs.writeFileSync(probe, 'ok', { mode: 0o600 });
     fs.unlinkSync(probe);
     return true;
   } catch {
@@ -72,7 +72,7 @@ function isWritable(dir: string): boolean {
 function firstWritable(candidates: string[]): string {
   for (const candidate of candidates) {
     try {
-      fs.mkdirSync(candidate, { recursive: true });
+      fs.mkdirSync(candidate, { recursive: true, mode: 0o700 });
       if (isWritable(candidate)) return candidate;
     } catch {
       // Try the next candidate; directory setup must never abort the process.
@@ -160,7 +160,7 @@ export const UPLOADS_BASE = firstWritable(UPLOAD_ROOTS);
 export function resolveWritableUploadsDir(subdir: string): string {
   const dir = path.join(UPLOADS_BASE, subdir);
   try {
-    fs.mkdirSync(dir, { recursive: true });
+    fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
   } catch {
     // Non-fatal: multer will surface a request-scoped error if a write fails.
   }
@@ -479,8 +479,9 @@ export function installStoredUpload(fileUrl: string | undefined | null, sourcePa
   if (path.resolve(sourcePath) === destination) return destination;
 
   try {
-    fs.mkdirSync(path.dirname(destination), { recursive: true });
+    fs.mkdirSync(path.dirname(destination), { recursive: true, mode: 0o700 });
     fs.copyFileSync(sourcePath, destination);
+    fs.chmodSync(destination, 0o600);
     return destination;
   } catch (err: any) {
     console.error(`[storage] could not install "${sourcePath}" at "${destination}": ${err?.message}`);

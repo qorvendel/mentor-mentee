@@ -618,8 +618,10 @@ async function main() {
   console.log('\nThree PDF download modes');
   // ---------------------------------------------------------------------------
   {
-    // Seed one counselling record with one real (compressed) evidence photo and
-    // one Saturday meeting, so the mentoring sections have content to print.
+    // Seed one counselling record with its own evidence photo AND one Saturday
+    // meeting with a separate photo. Both are real Mentoring Evidence records, so
+    // the PDF prints both under the neutral evidence section; counselling
+    // storage/APIs remain available but counselling presentation stays absent.
     const png = await sharp({
       create: { width: 96, height: 72, channels: 3, background: { r: 40, g: 90, b: 160 } },
     })
@@ -631,7 +633,7 @@ async function main() {
       studentIds: [String(studentA._id)],
       mentorName: 'Dr Priya Mentor',
     });
-    check('the seeded evidence photo was compressed and stored', stored.length === 1 && stored[0].fileSize > 0, JSON.stringify(stored));
+    check('the seeded counselling evidence photo was compressed and stored', stored.length === 1 && stored[0].fileSize > 0, JSON.stringify(stored));
 
     await CounsellingRecord.create({
       student: studentA._id,
@@ -649,7 +651,7 @@ async function main() {
       evidence: [{ evidenceId: stored[0].evidenceId, addedAt: new Date().toISOString(), addedBy: '' }],
     });
 
-    await Meeting.create({
+    const meeting = await Meeting.create({
       student: studentA._id,
       mentor: mentorAFaculty._id,
       meetingDate: '2026-09-05',
@@ -661,6 +663,16 @@ async function main() {
       studentFeedback: 'Asked for extra weekend practice sessions.',
       mentorRemarks: 'Agreed to weekly practice sheets.',
     });
+    const saturdayStored = await storeEvidenceUploads({
+      files: [{ buffer: png, originalname: 'saturday.png', mimetype: 'image/png' }],
+      context: 'SATURDAY_MEETING',
+      meetingId: meeting._id,
+      studentIds: [String(studentA._id)],
+      mentorName: 'Dr Priya Mentor',
+    });
+    meeting.evidence = [{ evidenceId: saturdayStored[0].evidenceId, addedAt: new Date().toISOString(), addedBy: '' }];
+    await meeting.save();
+    check('the seeded Saturday evidence photo was compressed and stored', saturdayStored.length === 1 && saturdayStored[0].fileSize > 0, JSON.stringify(saturdayStored));
 
     // ---- default (full) ----------------------------------------------------
     const full = await http('GET', `/api/pdf/student/${studentA._id}`, { token: mentorAToken });
@@ -669,9 +681,16 @@ async function main() {
     check('full mode keeps the personal section', fullText.includes('PERSONAL & FAMILY'), 'not found');
     check('full mode keeps the internal assessment section', fullText.includes('4. INTERNAL ASSESSMENT MARKS'), 'not found');
     check('full mode prints the entered subject codes', fullText.includes('CS8491') && fullText.includes('CS8401'), 'not found');
-    check('full mode keeps the counselling section', fullText.includes('5-DOMAIN COUNSELLING'), 'not found');
-    check('full mode numbers the photo section as Section 8', fullText.includes('8. MENTORING PHOTO EVIDENCE'), 'not found');
-    check('full mode embeds the seeded evidence photo caption with its size', /\d+\.\d\s?KB/.test(fullText), 'no KB value found');
+    check('full mode omits every counselling section, empty state and reference', !/counsell/i.test(fullText), 'counselling text found');
+    check('full mode omits the deprecated 5-Domain presentation', !/5-DOMAIN/i.test(fullText), 'unexpected 5-Domain text');
+    check('full mode omits the counselling geo-tagged evidence table', !fullText.includes('GEO-TAGGED EVIDENCE PHOTOS'), 'unexpectedly present');
+    check('full mode numbers the Saturday log as Section 6', fullText.includes('6. SATURDAY MENTORING LOG'), 'not found');
+    check('full mode numbers the neutral evidence section as Section 7', fullText.includes('7. MENTORING EVIDENCE'), 'not found');
+    check('full mode numbers the archive as Section 8 when no monthly ledger is printed', fullText.includes('8. STUDENT DOCUMENTS & CERTIFICATES'), 'not found');
+    check('full mode prints every evidence photo with neutral captions and metadata', fullText.includes('Saturday Meeting') &&
+      fullText.includes('Individual Mentoring') && fullText.includes('Captured by: Dr Priya Mentor') &&
+      fullText.includes('mentor-evidence-') && /\d+\.\d\s?KB/.test(fullText) &&
+      !/Counselling\s*[•\-–]/i.test(fullText), 'evidence assertion failed');
     check('full mode excludes the mentor-documents cover table', !fullText.includes('STUDENT & MENTOR INFORMATION'), 'unexpectedly present');
     check('the full-mode download is named KSRCE_Mentee_<reg>_Dossier.pdf', full.disposition.includes('KSRCE_Mentee_731523301001_Dossier.pdf'), full.disposition);
 
@@ -682,8 +701,8 @@ async function main() {
     check('mode=internal prints the internal assessment section', internalText.includes('INTERNAL ASSESSMENT MARKS'), 'not found');
     check('mode=internal prints every subject row', internalText.includes('CS8491') && internalText.includes('CS8401') && internalText.includes('IA1'), 'not found');
     check('mode=internal omits the personal section', !internalText.includes('PERSONAL & FAMILY'), 'unexpectedly present');
-    check('mode=internal omits the counselling section', !internalText.includes('5-DOMAIN COUNSELLING'), 'unexpectedly present');
-    check('mode=internal omits the photo evidence section', !internalText.includes('MENTORING PHOTO EVIDENCE'), 'unexpectedly present');
+    check('mode=internal omits every counselling reference', !/counsell/i.test(internalText), 'counselling text found');
+    check('mode=internal omits the mentoring evidence section', !internalText.includes('MENTORING EVIDENCE'), 'unexpectedly present');
     check('mode=internal omits the mentor lineage section', !internalText.includes('REASSIGNMENT LINEAGE'), 'unexpectedly present');
     check('mode=internal download is named KSRCE_Internal_Assessment_<reg>.pdf', internal.disposition.includes('KSRCE_Internal_Assessment_731523301001.pdf'), internal.disposition);
 
@@ -692,9 +711,13 @@ async function main() {
     const mentorDocsText = mentorDocs.status === 200 ? await pdfBytesToText(mentorDocs.body as Buffer) : '';
     check('mode=mentor-documents generates a PDF', mentorDocs.status === 200 && mentorDocs.bytes > 1000 && (mentorDocs.body as Buffer)?.slice(0, 5).toString('latin1') === '%PDF-', `status=${mentorDocs.status} bytes=${mentorDocs.bytes}`);
     check('mode=mentor-documents opens with the student & mentor table', mentorDocsText.includes('1. STUDENT & MENTOR INFORMATION'), 'not found');
-    check('mode=mentor-documents numbers counselling as Section 3', mentorDocsText.includes('3. 5-DOMAIN COUNSELLING'), 'not found');
-    check('mode=mentor-documents numbers the photo section as Section 4', mentorDocsText.includes('4. MENTORING PHOTO EVIDENCE'), 'not found');
-    check('mode=mentor-documents embeds the seeded evidence photo', /\d+\.\d\s?KB/.test(mentorDocsText), 'no KB value found');
+    check('mode=mentor-documents omits every counselling reference', !/counsell/i.test(mentorDocsText), 'counselling text found');
+    check('mentor-documents has no deprecated 5-Domain presentation', !/5-DOMAIN/i.test(mentorDocsText), 'unexpected 5-Domain text');
+    check('mode=mentor-documents numbers the Saturday log as Section 2', mentorDocsText.includes('2. SATURDAY MENTORING LOG'), 'not found');
+    check('mode=mentor-documents numbers the evidence section as Section 3', mentorDocsText.includes('3. MENTORING EVIDENCE'), 'not found');
+    check('mode=mentor-documents numbers the archive as Section 4', mentorDocsText.includes('4. STUDENT DOCUMENTS & CERTIFICATES'), 'not found');
+    check('mode=mentor-documents embeds every evidence photo', /\d+\.\d\s?KB/.test(mentorDocsText) && mentorDocsText.includes('Saturday Meeting') &&
+      mentorDocsText.includes('Individual Mentoring') && !/Counselling\s*[•\-–]/i.test(mentorDocsText), 'photo caption check failed');
     check('mode=mentor-documents omits every internal mark row', !mentorDocsText.includes('CS8491') && !mentorDocsText.includes('CS8401') && !mentorDocsText.includes('INTERNAL ASSESSMENT'), 'unexpectedly present');
     check('mode=mentor-documents omits the personal section', !mentorDocsText.includes('PERSONAL & FAMILY'), 'unexpectedly present');
     check('mode=mentor-documents download is named KSRCE_Mentor_Documents_<reg>.pdf', mentorDocs.disposition.includes('KSRCE_Mentor_Documents_731523301001.pdf'), mentorDocs.disposition);

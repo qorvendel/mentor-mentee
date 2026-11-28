@@ -194,19 +194,20 @@ export const SnhViewMenteesModal: React.FC<SnhViewMenteesModalProps> = ({
           <div
             style={{
               padding: '1rem 1.5rem',
-              backgroundColor: '#FEF2F2',
-              borderBottom: '1px solid #FCA5A5',
+              backgroundColor: 'var(--tone-danger-bg)',
+              borderBottom: '1px solid var(--tone-danger-border)',
               display: 'flex',
               justifyContent: 'space-between',
               alignItems: 'center',
+              flexWrap: 'wrap',
               gap: '1rem',
             }}
           >
             <div>
-              <div style={{ fontWeight: 700, color: '#991B1B', fontSize: '0.9rem' }}>
+              <div style={{ fontWeight: 700, color: 'var(--tone-danger-fg)', fontSize: '0.9rem' }}>
                 Confirm Removal
               </div>
-              <div style={{ fontSize: '0.82rem', color: '#B91C1C' }}>
+              <div style={{ fontSize: '0.82rem', color: 'var(--tone-danger-fg)' }}>
                 Remove student <strong>{confirmDeleteTarget.full_name}</strong> ({confirmDeleteTarget.register_number})
                 from {mentor.full_name}? The student will return to the unassigned pool.
               </div>
@@ -258,7 +259,8 @@ export const SnhViewMenteesModal: React.FC<SnhViewMenteesModalProps> = ({
               )}
             </div>
           ) : (
-            <table className="table" style={{ fontSize: '0.88rem', margin: 0 }}>
+            <div className="table-responsive">
+              <table className="table" style={{ fontSize: '0.88rem', margin: 0 }}>
               <thead>
                 <tr>
                   <th>Register No.</th>
@@ -286,8 +288,8 @@ export const SnhViewMenteesModal: React.FC<SnhViewMenteesModalProps> = ({
                         <span
                           style={{
                             fontSize: '0.75rem',
-                            color: '#B45309',
-                            backgroundColor: '#FEF3C7',
+                            color: 'var(--tone-warning-fg)',
+                            backgroundColor: 'var(--tone-warning-bg)',
                             padding: '2px 8px',
                             borderRadius: '4px',
                             fontWeight: 600,
@@ -299,8 +301,8 @@ export const SnhViewMenteesModal: React.FC<SnhViewMenteesModalProps> = ({
                         <span
                           style={{
                             fontSize: '0.75rem',
-                            color: '#047857',
-                            backgroundColor: '#D1FAE5',
+                            color: 'var(--tone-success-fg)',
+                            backgroundColor: 'var(--tone-success-bg)',
                             padding: '2px 8px',
                             borderRadius: '4px',
                           }}
@@ -309,7 +311,7 @@ export const SnhViewMenteesModal: React.FC<SnhViewMenteesModalProps> = ({
                         </span>
                       )}
                     </td>
-                    <td style={{ fontSize: '0.82rem', color: 'var(--color-slate-500)' }}>
+                    <td style={{ fontSize: '0.82rem', color: 'var(--text-tertiary)' }}>
                       {m.assigned_from ? new Date(m.assigned_from).toLocaleDateString() : '—'}
                     </td>
                     {isAdmin && (
@@ -335,7 +337,8 @@ export const SnhViewMenteesModal: React.FC<SnhViewMenteesModalProps> = ({
                   </tr>
                 ))}
               </tbody>
-            </table>
+              </table>
+            </div>
           )}
         </div>
 

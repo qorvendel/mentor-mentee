@@ -1,4 +1,4 @@
-﻿import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   api,
   ApiError,
@@ -240,14 +240,14 @@ const statCard = (
     <div className="stat-info">
       <h3>{label}</h3>
       <div className="stat-value">{value}</div>
-      {hint ? <div style={{ fontSize: '0.68rem', color: 'var(--color-slate-400)' }}>{hint}</div> : null}
+      {hint ? <div style={{ fontSize: '0.68rem', color: 'var(--text-tertiary)' }}>{hint}</div> : null}
     </div>
   </div>
 );
 
 /** Renders a server day string (`YYYY-MM-DD`) or null. Never invents a date. */
 const Day: React.FC<{ value: string | null | undefined }> = ({ value }) => (
-  <>{value || <span style={{ color: 'var(--color-slate-400)' }}>{NEVER}</span>}</>
+  <>{value || <span style={{ color: 'var(--text-tertiary)' }}>{NEVER}</span>}</>
 );
 
 /**
@@ -529,14 +529,14 @@ export const AdminMentoringDashboard: React.FC<AdminMentoringDashboardProps> = (
         {deptDetail && !mentorDetail && (
           <>
             <div className="grid-cols-4" style={{ marginBottom: '1.5rem' }}>
-              {statCard(<GraduationCap size={24} />, '#EEF2F6', '#0B2545', 'Students', deptDetail.summary.totalStudents)}
-              {statCard(<Users size={24} />, '#EFF6FF', '#1D4ED8', 'Faculty', deptDetail.summary.totalFaculty)}
-              {statCard(<UserCheck size={24} />, '#F5F3FF', '#6D28D9', 'Mentors', deptDetail.summary.totalMentors)}
-              {statCard(<CalendarCheck2 size={24} />, '#ECFDF5', '#059669', 'Mentored This Month', deptDetail.summary.mentoredThisMonth)}
-              {statCard(<AlertTriangle size={24} />, '#FFF1F2', '#E11D48', 'Pending', deptDetail.summary.pendingStudents)}
-              {statCard(<BarChart3 size={24} />, '#FFFBEB', '#D97706', 'Coverage %', `${deptDetail.summary.overallMentoringCoverage}%`)}
-              {statCard(<UserCog size={24} />, '#F1F5F9', '#334155', 'Unassigned Students', deptDetail.summary.unassignedStudents)}
-              {statCard(<TrendingUp size={24} />, '#ECFEFF', '#0E7490', 'Sessions (all time)', deptDetail.summary.totalMentoringSessions)}
+              {statCard(<GraduationCap size={24} />, 'var(--primary-lighter)', 'var(--primary)', 'Students', deptDetail.summary.totalStudents)}
+              {statCard(<Users size={24} />, 'var(--tone-info-bg)', 'var(--tone-info-fg)', 'Faculty', deptDetail.summary.totalFaculty)}
+              {statCard(<UserCheck size={24} />, 'var(--tone-violet-bg)', 'var(--tone-violet-fg)', 'Mentors', deptDetail.summary.totalMentors)}
+              {statCard(<CalendarCheck2 size={24} />, 'var(--tone-success-bg)', 'var(--tone-success-fg)', 'Mentored This Month', deptDetail.summary.mentoredThisMonth)}
+              {statCard(<AlertTriangle size={24} />, 'var(--tone-danger-bg)', 'var(--tone-danger-fg)', 'Pending', deptDetail.summary.pendingStudents)}
+              {statCard(<BarChart3 size={24} />, 'var(--tone-warning-bg)', 'var(--tone-warning-fg)', 'Coverage %', `${deptDetail.summary.overallMentoringCoverage}%`)}
+              {statCard(<UserCog size={24} />, 'var(--tone-neutral-bg)', 'var(--tone-neutral-fg)', 'Unassigned Students', deptDetail.summary.unassignedStudents)}
+              {statCard(<TrendingUp size={24} />, 'var(--tone-info-bg)', 'var(--tone-info-fg)', 'Sessions (all time)', deptDetail.summary.totalMentoringSessions)}
             </div>
 
             <div className="mentoring-split-wide">
@@ -656,15 +656,15 @@ export const AdminMentoringDashboard: React.FC<AdminMentoringDashboardProps> = (
             </div>
 
             <div className="grid-cols-4" style={{ marginBottom: '1rem' }}>
-              {statCard(<Users size={22} />, '#EEF2F6', '#0B2545', 'Mentees', mentorDetail.summary.totalMentees)}
-              {statCard(<CalendarCheck2 size={22} />, '#ECFDF5', '#059669', 'Mentored This Month', mentorDetail.summary.mentoredThisMonth)}
-              {statCard(<AlertTriangle size={22} />, '#FFF1F2', '#E11D48', 'Pending', mentorDetail.summary.pending)}
-              {statCard(<BarChart3 size={22} />, '#FFFBEB', '#D97706', 'Coverage %', `${mentorDetail.summary.coveragePercent}%`)}
-              {statCard(<TrendingUp size={22} />, '#ECFEFF', '#0E7490', 'Sessions (all time)', mentorDetail.summary.sessionCount)}
+              {statCard(<Users size={22} />, 'var(--primary-lighter)', 'var(--primary)', 'Mentees', mentorDetail.summary.totalMentees)}
+              {statCard(<CalendarCheck2 size={22} />, 'var(--tone-success-bg)', 'var(--tone-success-fg)', 'Mentored This Month', mentorDetail.summary.mentoredThisMonth)}
+              {statCard(<AlertTriangle size={22} />, 'var(--tone-danger-bg)', 'var(--tone-danger-fg)', 'Pending', mentorDetail.summary.pending)}
+              {statCard(<BarChart3 size={22} />, 'var(--tone-warning-bg)', 'var(--tone-warning-fg)', 'Coverage %', `${mentorDetail.summary.coveragePercent}%`)}
+              {statCard(<TrendingUp size={22} />, 'var(--tone-info-bg)', 'var(--tone-info-fg)', 'Sessions (all time)', mentorDetail.summary.sessionCount)}
               {statCard(
                 <Building2 size={22} />,
-                '#F5F3FF',
-                '#6D28D9',
+                'var(--tone-violet-bg)',
+                'var(--tone-violet-fg)',
                 'Share of Dept',
                 `${mentorDetail.summary.departmentCoveragePercent}%`
               )}
@@ -745,14 +745,14 @@ export const AdminMentoringDashboard: React.FC<AdminMentoringDashboardProps> = (
           <DefinitionsNote data={dashboard} />
 
           <div className="grid-cols-4" style={{ marginBottom: '1.5rem' }}>
-            {statCard(<Building2 size={24} />, '#EEF2F6', '#0B2545', 'Departments', summary?.totalDepartments ?? 0, `${summary?.departmentsWithHod ?? 0} with a HOD`)}
-            {statCard(<UserCog size={24} />, '#F1F5F9', '#334155', 'HODs', summary?.totalHODs ?? 0)}
-            {statCard(<Users size={24} />, '#EFF6FF', '#1D4ED8', 'Faculty', summary?.totalFaculty ?? 0)}
-            {statCard(<UserCheck size={24} />, '#F5F3FF', '#6D28D9', 'Mentors', summary?.totalMentors ?? 0)}
-            {statCard(<GraduationCap size={24} />, '#ECFEFF', '#0E7490', 'Students', summary?.totalStudents ?? 0)}
-            {statCard(<CalendarCheck2 size={24} />, '#ECFDF5', '#059669', 'Mentored This Month', summary?.mentoredThisMonth ?? 0)}
-            {statCard(<AlertTriangle size={24} />, '#FFF1F2', '#E11D48', 'Pending', summary?.pendingStudents ?? 0)}
-            {statCard(<BarChart3 size={24} />, '#FFFBEB', '#D97706', 'Overall Coverage', `${summary?.overallMentoringCoverage ?? 0}%`)}
+            {statCard(<Building2 size={24} />, 'var(--primary-lighter)', 'var(--primary)', 'Departments', summary?.totalDepartments ?? 0, `${summary?.departmentsWithHod ?? 0} with a HOD`)}
+            {statCard(<UserCog size={24} />, 'var(--tone-neutral-bg)', 'var(--tone-neutral-fg)', 'HODs', summary?.totalHODs ?? 0)}
+            {statCard(<Users size={24} />, 'var(--tone-info-bg)', 'var(--tone-info-fg)', 'Faculty', summary?.totalFaculty ?? 0)}
+            {statCard(<UserCheck size={24} />, 'var(--tone-violet-bg)', 'var(--tone-violet-fg)', 'Mentors', summary?.totalMentors ?? 0)}
+            {statCard(<GraduationCap size={24} />, 'var(--tone-info-bg)', 'var(--tone-info-fg)', 'Students', summary?.totalStudents ?? 0)}
+            {statCard(<CalendarCheck2 size={24} />, 'var(--tone-success-bg)', 'var(--tone-success-fg)', 'Mentored This Month', summary?.mentoredThisMonth ?? 0)}
+            {statCard(<AlertTriangle size={24} />, 'var(--tone-danger-bg)', 'var(--tone-danger-fg)', 'Pending', summary?.pendingStudents ?? 0)}
+            {statCard(<BarChart3 size={24} />, 'var(--tone-warning-bg)', 'var(--tone-warning-fg)', 'Overall Coverage', `${summary?.overallMentoringCoverage ?? 0}%`)}
           </div>
 
           <div className="mentoring-split-wide">
@@ -863,7 +863,7 @@ export const AdminMentoringDashboard: React.FC<AdminMentoringDashboardProps> = (
                       <td>
                         <strong>{h.hodName}</strong>
                         {!h.isActive && <span className="badge badge-warning" style={{ marginLeft: 6 }}>Inactive</span>}
-                        <div style={{ fontSize: '0.72rem', color: 'var(--color-slate-400)' }}>{h.email}</div>
+                        <div style={{ fontSize: '0.72rem', color: 'var(--text-tertiary)' }}>{h.email}</div>
                       </td>
                       <td>
                         {h.hasDepartment ? (
@@ -906,7 +906,7 @@ export const AdminMentoringDashboard: React.FC<AdminMentoringDashboardProps> = (
                             Department <ChevronRight size={14} />
                           </button>
                         ) : (
-                          <span style={{ color: 'var(--color-slate-400)', fontSize: '0.75rem' }}>No department</span>
+                          <span style={{ color: 'var(--text-tertiary)', fontSize: '0.75rem' }}>No department</span>
                         )}
                       </td>
                     </tr>
@@ -1073,7 +1073,7 @@ export const AdminMentoringDashboard: React.FC<AdminMentoringDashboardProps> = (
                           <div style={{ textAlign: "right", fontSize: "0.85rem", fontWeight: 700 }}>{faculty}</div>
                         </div>
                         <div style={{ display: "grid", gridTemplateColumns: "140px 1fr 70px", alignItems: "center", gap: "0.75rem" }}>
-                          <div style={{ fontSize: "0.8rem", color: "var(--color-slate-600)" }}>Mentor Share <span style={{ color: "var(--color-slate-400)" }}>(% of college)</span></div>
+                          <div style={{ fontSize: "0.8rem", color: "var(--text-secondary)" }}>Mentor Share <span style={{ color: "var(--text-tertiary)" }}>(% of college)</span></div>
                           <div className="progress-track" title={`${assignedMentors} assigned mentor${assignedMentors === 1 ? '' : 's'} — ${shareLabel} of the college's assigned mentors`}>
                             <div className="progress-fill" style={{ width: Math.max(4, Math.min(100, mentorPercentage)) + "%", background: "linear-gradient(90deg, var(--color-gold-600), var(--color-gold-500))" }} />
                           </div>

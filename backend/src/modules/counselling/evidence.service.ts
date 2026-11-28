@@ -459,7 +459,7 @@ export async function storeEvidenceUploads(options: StoreEvidenceOptions): Promi
       const evidenceId = newLocalId();
       const fileName = evidenceFileName(evidenceId);
       const absolutePath = path.join(dir, fileName);
-      fs.writeFileSync(absolutePath, compressed[i].buffer);
+      fs.writeFileSync(absolutePath, compressed[i].buffer, { mode: 0o600 });
 
       // Defence in depth: prove the bytes actually on disk satisfy the ceiling.
       const onDisk = fs.statSync(absolutePath).size;

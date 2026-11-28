@@ -89,20 +89,20 @@ export const DiscussionWithSelect: React.FC<DiscussionWithSelectProps> = ({
                 textAlign: 'left',
                 cursor: 'pointer',
                 borderRadius: '8px',
-                border: `1.5px solid ${isChecked ? '#1D4ED8' : '#CBD5E1'}`,
-                backgroundColor: isChecked ? '#EFF6FF' : '#F8FAFC',
-                color: isChecked ? '#1E40AF' : '#334155',
+                border: `1.5px solid ${isChecked ? 'var(--tone-info-border)' : 'var(--border-color-hover)'}`,
+                backgroundColor: isChecked ? 'var(--surface-tint)' : 'var(--surface-subtle)',
+                color: isChecked ? 'var(--tone-info-fg)' : 'var(--text-secondary)',
                 transition: 'all 0.12s ease',
               }}
             >
-              <Icon size={17} color={isChecked ? '#1D4ED8' : '#64748B'} />
+              <Icon size={17} color={isChecked ? 'var(--tone-info-fg)' : 'var(--text-tertiary)'} />
               <span style={{ display: 'flex', flexDirection: 'column', gap: '1px' }}>
                 <span style={{ fontSize: '0.87rem', fontWeight: 700 }}>{option.label}</span>
-                <span style={{ fontSize: '0.7rem', color: isChecked ? '#1D4ED8' : '#64748B' }}>
+                <span style={{ fontSize: '0.7rem', color: isChecked ? 'var(--tone-info-fg)' : 'var(--text-tertiary)' }}>
                   {option.hint}
                 </span>
               </span>
-              {isChecked && <Check size={15} color="#1D4ED8" />}
+              {isChecked && <Check size={15} color="var(--tone-info-fg)" />}
             </button>
           );
         })}
@@ -114,7 +114,7 @@ export const DiscussionWithSelect: React.FC<DiscussionWithSelectProps> = ({
             marginTop: '0.5rem',
             fontSize: '0.76rem',
             fontWeight: 600,
-            color: both ? '#1E40AF' : '#475569',
+            color: both ? 'var(--tone-info-fg)' : 'var(--text-tertiary)',
           }}
         >
           {both

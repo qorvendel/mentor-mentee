@@ -334,19 +334,20 @@ export async function syncFollowUpNotifications(
       // unread on every hourly tick.
       const changed = current.title !== wording.title || current.message !== wording.message;
       const key = notificationDedupeKey(recipient, wording.type, 'FOLLOW_UP', itemId);
-      if (changed) {
+      // Backfill the identity on legacy rows even when their wording has not
+      // changed, otherwise a pre-Step-16 notice stays unkeyed forever.
+      const needsKey = Boolean(key) && !current.dedupeKey;
+      if (changed || needsKey) {
         await Notification.updateOne(
           { _id: current._id },
           {
             $set: {
-              title: wording.title,
-              message: wording.message,
-              isRead: false,
-              dedupeKey: key || undefined,
+              ...(changed ? { title: wording.title, message: wording.message, isRead: false } : {}),
+              dedupeKey: key || current.dedupeKey || undefined,
             },
           }
         );
-        result.updatedCount++;
+        if (changed) result.updatedCount++;
       }
     } else {
       await Notification.create({

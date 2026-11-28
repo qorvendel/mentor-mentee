@@ -954,6 +954,8 @@ export class LocalQuery<T extends LocalDocument = any, R = T> implements Promise
   private skipValue = 0;
   private isLean = false;
   private populateSpecs: PopulateSpec[] = [];
+  /** Set by findById() so the query resolves one id without scanning/cloning the collection. */
+  exactId: string | null = null;
 
   constructor(model: LocalModel<T>, filter: Filter = {}) {
     this.model = model;
@@ -1073,6 +1075,13 @@ export class LocalQuery<T extends LocalDocument = any, R = T> implements Promise
   // -- internals -------------------------------------------------------------
 
   private async matchingRecords(): Promise<LocalRecord[]> {
+    // An id lookup touches one record instead of filtering (and previously
+    // cloning) the whole collection. Every caller still goes through
+    // `materialise()`, so projections/populate/lean behave exactly as before.
+    if (this.exactId !== null) {
+      const record = await collection(this.model.collectionName).byId(this.exactId);
+      return record ? [record] : [];
+    }
     // Filter over the live snapshot instead of deep-cloning the whole
     // collection first; `materialise()` clones only the records that survive.
     const records = collection(this.model.collectionName).snapshot();
@@ -1093,6 +1102,19 @@ export class LocalQuery<T extends LocalDocument = any, R = T> implements Promise
     // populate await. The records come from the live snapshot, so cloning up
     // front guarantees a concurrent write cannot change a row mid-serialisation.
     const working = records.map((record) => {
+      // With an inclusion projection, copy only the requested paths from the
+      // live record. Large collections (e.g. academic_records.json) often need
+      // a handful of fields, and cloning each full row was pure JSON overhead.
+      if (this.projection.include) {
+        const copy: LocalRecord = {};
+        if (!this.projection.exclude.has('_id') && record._id !== undefined) {
+          copy._id = cloneRecord(record._id);
+        }
+        for (const path of this.projection.include) {
+          if (hasPath(record, path)) setPath(copy, path, cloneRecord(getPath(record, path)));
+        }
+        return copy;
+      }
       const copy = cloneRecord(record);
       projectRecordInto(copy, this.projection);
       return copy;
@@ -1621,6 +1643,7 @@ export class LocalModel<T extends LocalDocument = any> {
   findById(id: any, projection?: any): LocalQuery<T, T> {
     const query = new LocalQuery<T, T>(this, { _id: asReference(id) }).select(projection);
     query.action = 'findOne';
+    query.exactId = id === undefined || id === null ? null : String(asReference(id));
     return query;
   }
 
@@ -1729,7 +1752,10 @@ export class LocalModel<T extends LocalDocument = any> {
   }
 
   async aggregate(pipeline: any[]): Promise<any[]> {
-    return runPipeline(await this.store.all(), pipeline);
+    // Run the pipeline over the live snapshot instead of deep-cloning every
+    // record first. Only the rows that leave the layer are cloned, so callers
+    // still cannot mutate the shared cache.
+    return runPipeline(this.store.snapshot(), pipeline).map((row) => cloneRecord(row));
   }
 
   /**

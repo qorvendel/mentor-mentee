@@ -1,4 +1,4 @@
-import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { api, invalidateApiCache } from '../api/client';
 import { useAuth } from './AuthContext';
 
@@ -41,8 +41,13 @@ export const FeatureFlagsProvider: React.FC<{ children: React.ReactNode }> = ({ 
     void refreshFeatureFlags();
   }, [refreshFeatureFlags, user?.id, user?.role]);
 
+  const value = useMemo(
+    () => ({ fiveDomainMentoringEnabled, refreshFeatureFlags }),
+    [fiveDomainMentoringEnabled, refreshFeatureFlags]
+  );
+
   return (
-    <FeatureFlagsContext.Provider value={{ fiveDomainMentoringEnabled, refreshFeatureFlags }}>
+    <FeatureFlagsContext.Provider value={value}>
       {children}
     </FeatureFlagsContext.Provider>
   );

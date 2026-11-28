@@ -31,4 +31,6 @@ export * from './PlacementPreparation.model.js';
 export * from './SnhMentorAssignment.model.js';
 export * from './MonthlyAttendance.model.js';
 export * from './SaturdayMeeting.model.js';
+export * from './ClassRecord.model.js';
+export * from './AcademicYearPromotion.model.js';
 

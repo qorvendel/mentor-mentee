@@ -15,10 +15,10 @@ import {
   type HodDepartmentNotificationPayload,
 } from '../../api/client';
 import { useToast } from '../../context/ToastContext';
+import { useNotifications } from '../../context/NotificationContext';
 import { HodPlacementPanel } from '../../components/placement/HodPlacementPanel';
 import { LeaderboardView } from '../../components/leaderboard/LeaderboardView';
 import { StudentDetailsView } from '../common/StudentDetailsView';
-import { HodMarksManagement } from './HodMarksManagement';
 import { HodClassManagement } from './HodClassManagement';
 import { AdminSubjectManagement } from '../admin/AdminSubjectManagement';
 import { EarlyWarningDashboard } from '../../components/earlyWarning/EarlyWarningDashboard';
@@ -130,18 +130,18 @@ const PieChart: React.FC<{ pie: HodDashboardData['pie'] }> = ({ pie }) => {
         role="img"
         aria-label={`Mentored ${pie.mentored}, pending ${pie.pending} for ${pie.month}`}
       >
-        <circle cx={cx} cy={cy} r={radius} fill="#F1F5F9" />
+        <circle cx={cx} cy={cy} r={radius} fill="var(--surface-sunken)" />
         <path d={arc(mentoredFraction)} fill="#059669" />
         <path d={arc(1 - mentoredFraction)} fill="#E11D48" />
         <text
           x={cx}
           y={cy - 4}
           textAnchor="middle"
-          style={{ fontSize: '20px', fontWeight: 800, fill: '#0B2545' }}
+          style={{ fontSize: '20px', fontWeight: 800, fill: 'var(--heading)' }}
         >
           {pie.mentored}
         </text>
-        <text x={cx} y={cy + 13} textAnchor="middle" style={{ fontSize: '9px', fill: '#64748B' }}>
+        <text x={cx} y={cy + 13} textAnchor="middle" style={{ fontSize: '9px', fill: 'var(--text-tertiary)' }}>
           MENTORED
         </text>
       </svg>
@@ -159,7 +159,7 @@ const PieChart: React.FC<{ pie: HodDashboardData['pie'] }> = ({ pie }) => {
             {total > 0 ? Math.round((1 - mentoredFraction) * 100) : 0}% of {pie.total} students
           </div>
         </div>
-        <div style={{ fontSize: '0.72rem', color: 'var(--color-slate-400)' }}>Reporting month: {pie.month}</div>
+        <div style={{ fontSize: '0.72rem', color: 'var(--text-tertiary)' }}>Reporting month: {pie.month}</div>
       </div>
     </div>
   );
@@ -269,6 +269,7 @@ const statCard = (icon: React.ReactNode, bg: string, fg: string, label: string, 
 
 export const HodDashboard: React.FC<HodDashboardProps> = ({ currentTab, onSelectTab }) => {
   const toast = useToast();
+  const { fetchNotifications } = useNotifications();
 
   const [dashboard, setDashboard] = useState<HodDashboardData | null>(null);
   const [overview, setOverview] = useState<HodDepartmentOverview | null>(null);
@@ -394,6 +395,9 @@ export const HodDashboard: React.FC<HodDashboardProps> = ({ currentTab, onSelect
   }, [currentTab, loadDeptNotifications]);
 
   const markNoteRead = async (id: string) => {
+    const alreadyRead =
+      deptNotes?.notifications.find((n) => n.id === id)?.is_read === true;
+    if (alreadyRead) return;
     try {
       await api.notifications.markRead(id);
       setDeptNotes((prev) =>
@@ -406,6 +410,7 @@ export const HodDashboard: React.FC<HodDashboardProps> = ({ currentTab, onSelect
           : prev
       );
       setNoteDetail((prev) => (prev && prev.id === id ? { ...prev, is_read: true } : prev));
+      void fetchNotifications();
     } catch (err: any) {
       toast.error('Could not mark as read: ' + err.message);
     }
@@ -744,28 +749,28 @@ export const HodDashboard: React.FC<HodDashboardProps> = ({ currentTab, onSelect
           />
 
           <div className="grid-cols-4" style={{ marginBottom: '1.5rem' }}>
-            {statCard(<GraduationCap size={24} />, 'var(--color-navy-50)', 'var(--color-navy-800)', 'Students', summary?.totalStudents ?? 0)}
-            {statCard(<Users size={24} />, '#EFF6FF', 'var(--color-navy-500)', 'Faculty', summary?.totalFaculty ?? 0)}
-            {statCard(<UserCheck size={24} />, '#F5F3FF', '#6D28D9', 'Mentors', summary?.totalMentors ?? 0)}
-            {statCard(<UserCog size={24} />, '#F0FDFA', '#0F766E', 'Active Mentees', summary?.assignedMentees ?? 0)}
+            {statCard(<GraduationCap size={24} />, 'var(--primary-lighter)', 'var(--primary)', 'Students', summary?.totalStudents ?? 0)}
+            {statCard(<Users size={24} />, 'var(--tone-info-bg)', 'var(--tone-info-fg)', 'Faculty', summary?.totalFaculty ?? 0)}
+            {statCard(<UserCheck size={24} />, 'var(--tone-violet-bg)', 'var(--tone-violet-fg)', 'Mentors', summary?.totalMentors ?? 0)}
+            {statCard(<UserCog size={24} />, 'var(--tone-info-bg)', 'var(--tone-info-fg)', 'Active Mentees', summary?.assignedMentees ?? 0)}
             {statCard(
               <CalendarCheck2 size={24} />,
-              'var(--color-success-50)',
-              'var(--color-success-600)',
+              'var(--tone-success-bg)',
+              'var(--tone-success-fg)',
               month === CURRENT_MONTH ? 'Mentored This Month' : `Mentored ${monthShort(month)}`,
               summary?.mentoredThisMonth ?? 0
             )}
             {statCard(
               <AlertTriangle size={24} />,
-              '#FFF1F2',
-              '#E11D48',
+              'var(--tone-danger-bg)',
+              'var(--tone-danger-fg)',
               month === CURRENT_MONTH ? 'Pending' : `Pending ${monthShort(month)}`,
               summary?.studentsNotMentoredThisMonth ?? 0
             )}
             {statCard(
               <BarChart3 size={24} />,
-              'var(--color-warning-50)',
-              'var(--color-warning-600)',
+              'var(--tone-warning-bg)',
+              'var(--tone-warning-fg)',
               'Coverage %',
               (summary?.totalStudents ?? 0) === 0
                 ? 'No students'
@@ -952,7 +957,7 @@ export const HodDashboard: React.FC<HodDashboardProps> = ({ currentTab, onSelect
                       <div>
                         <strong style={{ fontSize: '0.82rem' }}>{n.title}</strong>
                         <div style={{ fontSize: '0.75rem', color: 'var(--color-slate-600)' }}>{n.message}</div>
-                        <div style={{ fontSize: '0.7rem', color: 'var(--color-slate-400)' }}>
+                        <div style={{ fontSize: '0.7rem', color: 'var(--text-tertiary)' }}>
                           {n.faculty_name || 'Faculty'} · {n.created_at || '—'}
                         </div>
                       </div>
@@ -1017,7 +1022,7 @@ export const HodDashboard: React.FC<HodDashboardProps> = ({ currentTab, onSelect
                             <button className="btn btn-secondary btn-sm" onClick={() => setSelectedStudentId(s.id)}>
                               View Record Book
                             </button>
-                            <button className="btn btn-pdf btn-sm" onClick={() => api.pdf.downloadStudentPdf(s.id, `KSRCE_Mentee_${s.register_number}_Dossier.pdf`)}>
+                            <button className="btn btn-pdf btn-sm" onClick={() => api.pdf.downloadStudentPdf(s.id, `KSRCE_Mentee_${s.register_number}_Dossier.pdf`).catch((err) => toast.error(`Could not download the dossier: ${err?.message || 'Unknown error.'}`))}>
                               <FileText size={14} /> PDF
                             </button>
                           </div>
@@ -1308,9 +1313,6 @@ export const HodDashboard: React.FC<HodDashboardProps> = ({ currentTab, onSelect
           loadData();
         }}
       />
-
-      {/* ============================ MARKS ============================ */}
-      {currentTab === 'marks' && <HodMarksManagement />}
 
       {/* ============================ CLASS MANAGEMENT ============================ */}
       {currentTab === 'class-management' && <HodClassManagement />}
@@ -1619,6 +1621,9 @@ export const HodDashboard: React.FC<HodDashboardProps> = ({ currentTab, onSelect
               <>
                 <span className="badge badge-danger">
                   {deptNotes?.unreadCount ?? 0} unread
+                </span>
+                <span className="badge badge-secondary">
+                  {deptNotes?.totalCount ?? 0} total
                 </span>
                 <button
                   className="btn btn-secondary btn-sm"

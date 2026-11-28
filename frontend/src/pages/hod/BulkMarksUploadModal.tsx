@@ -45,10 +45,10 @@ interface BulkMarksUploadModalProps {
 }
 
 const rowBackground = (status: string): string | undefined => {
-  if (status === 'VALID') return '#ECFDF5';
-  if (status === 'INVALID') return '#FEF2F2';
-  if (status === 'DUPLICATE') return '#FFF7ED';
-  if (status === 'ALREADY_EXISTS') return '#EFF6FF';
+  if (status === 'VALID') return 'var(--tone-success-bg)';
+  if (status === 'INVALID') return 'var(--tone-danger-bg)';
+  if (status === 'DUPLICATE') return 'var(--tone-warning-bg)';
+  if (status === 'ALREADY_EXISTS') return 'var(--tone-info-bg)';
   return undefined;
 };
 

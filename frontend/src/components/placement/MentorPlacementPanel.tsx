@@ -206,7 +206,7 @@ export const MentorPlacementPanel: React.FC<{ studentId: string }> = ({ studentI
                 </option>
               ))}
             </select>
-            <small style={{ color: 'var(--slate-400)' }}>
+            <small style={{ color: 'var(--text-tertiary)' }}>
               Allowed next states: {allowed.length === 0 ? 'none (PLACED is terminal)' : allowed.map((a) => STATUS_LABEL[a] ?? a).join(', ') || 'update details only'}
             </small>
           </div>

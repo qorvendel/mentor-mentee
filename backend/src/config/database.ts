@@ -2,10 +2,15 @@ import dotenv from 'dotenv';
 import fs from 'fs';
 
 import {
+  acquireWriterLock,
+  cleanupStaleTempFiles,
   dataDir,
   describeDataDir,
+  drainWrites,
+  getStorageHealth,
   isValidLocalId,
   newLocalId,
+  releaseWriterLock,
   toLocalId,
   toLocalIdOrNull,
 } from '../services/localStorage.service.js';
@@ -41,6 +46,7 @@ interface LocalStoreConnection {
 }
 
 let connection: LocalStoreConnection | null = null;
+let lockedDataDir: string | null = null;
 
 /** Startup logging without exposing secrets, credentials or paths beyond the data dir. */
 function envName(): string {
@@ -68,12 +74,25 @@ export async function connectDB(): Promise<LocalStoreConnection> {
   if (connection) return connection;
 
   const dir = dataDir();
+
+  // JSON storage has one in-memory snapshot per process. A second live writer
+  // would rewrite whole collections from stale data, so refuse to start here.
+  acquireWriterLock(dir);
+  lockedDataDir = dir;
+
   const writable = probeWritable(dir);
   if (!writable) {
+    releaseWriterLock(dir);
+    lockedDataDir = null;
     throw new Error(
       `Fatal: the local data directory "${dir}" is not writable. ` +
         'Local file storage cannot persist any record on this host. Set DATA_DIR to a writable directory and restart.'
     );
+  }
+
+  const staleTemps = cleanupStaleTempFiles();
+  if (staleTemps > 0) {
+    console.log(`Removed ${staleTemps} stale JSON write temp file(s) left by an earlier process.`);
   }
 
   connection = { kind: 'local-file-store', dataDir: dir, writable: true };
@@ -93,10 +112,31 @@ export async function connectDB(): Promise<LocalStoreConnection> {
   return connection;
 }
 
-/** Release the store. Writes are already durable, so this only reports cleanly. */
+/**
+ * Runtime health for `/api/health`. A successful startup probe is not enough:
+ * a disk can fill or become read-only later, or a JSON file can become corrupt.
+ */
+export function getStoreHealth() {
+  const storage = getStorageHealth();
+  return {
+    ...storage,
+    connected: isDBConnected(),
+    database: isDBConnected() ? 'connected' : 'disconnected',
+    healthy: isDBConnected() && storage.healthy,
+  };
+}
+
+/** Drain queued writes, release the single-writer lock, then close cleanly. */
 export async function disconnectDB(): Promise<void> {
   if (!connection) return;
-  connection = null;
+  try {
+    await drainWrites();
+    console.log('Pending local file writes drained.');
+  } finally {
+    releaseWriterLock(lockedDataDir || undefined);
+    lockedDataDir = null;
+    connection = null;
+  }
   console.log('Local file storage closed cleanly.');
 }
 
@@ -105,7 +145,7 @@ export const closeDB = disconnectDB;
 function probeWritable(dir: string): boolean {
   const probe = `${dir}/.write-probe-${process.pid}`;
   try {
-    fs.writeFileSync(probe, 'ok');
+    fs.writeFileSync(probe, 'ok', { mode: 0o600 });
     fs.unlinkSync(probe);
     return true;
   } catch {
@@ -123,17 +163,15 @@ function probeWritable(dir: string): boolean {
 
 export { isValidLocalId as isValidId, newLocalId, toLocalId, toLocalIdOrNull };
 
-// Graceful process shutdown.
-process.on('SIGINT', async () => {
-  console.log('\nReceived SIGINT. Closing local file storage...');
-  await disconnectDB();
-  process.exit(0);
-});
+// Signal handling lives in index.ts, where the HTTP listener can be closed
+// before the store drains. Library-level process.exit() handlers used to kill
+// requests mid-write and also fired in test runners that import this module.
 
-process.on('SIGTERM', async () => {
-  console.log('\nReceived SIGTERM. Closing local file storage...');
-  await disconnectDB();
-  process.exit(0);
-});
-
-export default { connectDB, disconnectDB, closeDB, isDBConnected, getDatabaseName };
+export default {
+  connectDB,
+  disconnectDB,
+  closeDB,
+  isDBConnected,
+  getDatabaseName,
+  getStoreHealth,
+};

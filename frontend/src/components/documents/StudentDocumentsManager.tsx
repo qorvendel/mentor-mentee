@@ -595,8 +595,8 @@ export const StudentDocumentsManager: React.FC<StudentDocumentsManagerProps> = (
             activeFilter === 'FORM'
               ? 'The Student Details Form PDF will automatically generate and attach here when the student submits or updates their profile details.'
               : isStudent
-              ? 'Upload your symposium, hackathon, workshop, NPTEL, and internship certificates to maintain your institutional credentials.'
-              : 'This student has not uploaded any certificates or documents yet.'
+                ? 'Upload your symposium, hackathon, workshop, NPTEL, and internship certificates to maintain your institutional credentials.'
+                : 'This student has not uploaded any certificates or documents yet.'
           }
           action={
             !readOnly && activeFilter !== 'FORM' ? (
@@ -641,15 +641,15 @@ export const StudentDocumentsManager: React.FC<StudentDocumentsManagerProps> = (
             const docTypeLabel = isPrimaryForm
               ? 'Student Details'
               : doc.documentType === 'certificate' || doc.category?.includes('Certificate')
-              ? 'Certificate'
-              : 'Other Document';
+                ? 'Certificate'
+                : 'Other Document';
 
             const formattedDate = doc.uploadedAt
               ? new Date(doc.uploadedAt).toLocaleDateString('en-GB', {
-                  day: '2-digit',
-                  month: 'short',
-                  year: 'numeric',
-                })
+                day: '2-digit',
+                month: 'short',
+                year: 'numeric',
+              })
               : 'N/A';
 
             return (
@@ -670,10 +670,10 @@ export const StudentDocumentsManager: React.FC<StudentDocumentsManagerProps> = (
                   borderLeft: isPrimaryForm
                     ? '6px solid #C59B27'
                     : isVerified
-                    ? '6px solid #10B981'
-                    : isRejected
-                    ? '6px solid #EF4444'
-                    : '6px solid #F59E0B',
+                      ? '6px solid #10B981'
+                      : isRejected
+                        ? '6px solid #EF4444'
+                        : '6px solid #F59E0B',
                   position: 'relative',
                   overflow: 'hidden',
                 }}
@@ -710,8 +710,8 @@ export const StudentDocumentsManager: React.FC<StudentDocumentsManagerProps> = (
                           fontWeight: 700,
                           padding: '3px 8px',
                           borderRadius: '6px',
-                          backgroundColor: isPrimaryForm ? '#0B2545' : '#EFF6FF',
-                          color: isPrimaryForm ? '#FFFFFF' : '#1D4ED8',
+                          backgroundColor: isPrimaryForm ? 'var(--color-navy-900, #0B2545)' : 'var(--tone-info-bg)',
+                          color: isPrimaryForm ? '#FFFFFF' : 'var(--tone-info-fg)',
                           display: 'inline-flex',
                           alignItems: 'center',
                           gap: '4px',
@@ -759,8 +759,8 @@ export const StudentDocumentsManager: React.FC<StudentDocumentsManagerProps> = (
                         width: '38px',
                         height: '38px',
                         borderRadius: '8px',
-                        backgroundColor: isPdf ? '#FEF2F2' : '#EFF6FF',
-                        color: isPdf ? '#DC2626' : '#2563EB',
+                        backgroundColor: isPdf ? 'var(--tone-danger-bg)' : 'var(--tone-info-bg)',
+                        color: isPdf ? 'var(--tone-danger-fg)' : 'var(--tone-info-fg)',
                         display: 'flex',
                         alignItems: 'center',
                         justifyContent: 'center',
@@ -955,8 +955,8 @@ export const StudentDocumentsManager: React.FC<StudentDocumentsManagerProps> = (
                           state === 'Editing'
                             ? 'Continue editing this certificate'
                             : state === 'Rejected'
-                            ? 'Edit the changes your mentor requested'
-                            : 'Edit this certificate'
+                              ? 'Edit the changes your mentor requested'
+                              : 'Edit this certificate'
                         }
                         style={{ fontSize: '0.75rem', padding: '5px 10px' }}
                         onClick={() => handleOpenEdit(doc)}
@@ -965,8 +965,8 @@ export const StudentDocumentsManager: React.FC<StudentDocumentsManagerProps> = (
                         {state === 'Editing'
                           ? 'Continue Editing'
                           : state === 'Rejected'
-                          ? 'Edit & Resubmit'
-                          : 'Edit'}
+                            ? 'Edit & Resubmit'
+                            : 'Edit'}
                       </button>
                     )}
 
@@ -1208,110 +1208,109 @@ export const StudentDocumentsManager: React.FC<StudentDocumentsManagerProps> = (
         const canConfirmSelected = !!sel?.canConfirm;
         const canApproveSelected = sel?.state === 'Pending' || sel?.state === 'Rejected';
         return (
-        <Modal
-          isOpen={!!selectedDocForVerify}
-          title={`Review Certificate: ${selectedDocForVerify.fileName || selectedDocForVerify.title}`}
-          onClose={() => setSelectedDocForVerify(null)}
-        >
-          <form onSubmit={handleVerifySubmit}>
-            <div style={{ marginBottom: '1rem', fontSize: '0.85rem', color: 'var(--text-secondary)', lineHeight: 1.6 }}>
-              <div>File: <strong>{selectedDocForVerify.fileName}</strong></div>
-              <div>Category: <strong>{selectedDocForVerify.category}</strong></div>
-              {selectedDocForVerify.eventName && <div>Event: <strong>{selectedDocForVerify.eventName}</strong></div>}
-            </div>
+          <Modal
+            isOpen={!!selectedDocForVerify}
+            title={`Review Certificate: ${selectedDocForVerify.fileName || selectedDocForVerify.title}`}
+            onClose={() => setSelectedDocForVerify(null)}
+          >
+            <form onSubmit={handleVerifySubmit}>
+              <div style={{ marginBottom: '1rem', fontSize: '0.85rem', color: 'var(--text-secondary)', lineHeight: 1.6 }}>
+                <div>File: <strong>{selectedDocForVerify.fileName}</strong></div>
+                <div>Category: <strong>{selectedDocForVerify.category}</strong></div>
+                {selectedDocForVerify.eventName && <div>Event: <strong>{selectedDocForVerify.eventName}</strong></div>}
+              </div>
 
-            <div className="form-group">
-              <label className="form-label">Review Decision</label>
-              {/* The available decisions come from the server. A PENDING record
+              <div className="form-group">
+                <label className="form-label">Review Decision</label>
+                {/* The available decisions come from the server. A PENDING record
                   can only be approved or rejected; only a SUBMITTED record can
                   be confirmed to the terminal verified state. */}
-              {canConfirmSelected && (
+                {canConfirmSelected && (
+                  <label style={{ display: 'flex', alignItems: 'center', gap: '6px', cursor: 'pointer' }}>
+                    <input
+                      type="radio"
+                      name="verifyAction"
+                      value="Verified"
+                      checked={verifyAction === 'Verified'}
+                      onChange={() => setVerifyAction('Verified')}
+                    />
+                    <span style={{ color: 'var(--tone-success-fg)', fontWeight: 600 }}>
+                      Confirm — make this an official verified record
+                    </span>
+                  </label>
+                )}
+                {canApproveSelected && (
+                  <label style={{ display: 'flex', alignItems: 'center', gap: '6px', cursor: 'pointer' }}>
+                    <input
+                      type="radio"
+                      name="verifyAction"
+                      value="Approved"
+                      checked={verifyAction === 'Approved'}
+                      onChange={() => setVerifyAction('Approved')}
+                    />
+                    <span style={{ color: 'var(--tone-info-fg)', fontWeight: 600 }}>
+                      Approve — let the student edit and submit
+                    </span>
+                  </label>
+                )}
                 <label style={{ display: 'flex', alignItems: 'center', gap: '6px', cursor: 'pointer' }}>
                   <input
                     type="radio"
                     name="verifyAction"
-                    value="Verified"
-                    checked={verifyAction === 'Verified'}
-                    onChange={() => setVerifyAction('Verified')}
+                    value="Rejected"
+                    checked={verifyAction === 'Rejected'}
+                    onChange={() => setVerifyAction('Rejected')}
                   />
-                  <span style={{ color: 'var(--tone-success-fg)', fontWeight: 600 }}>
-                    Confirm — make this an official verified record
-                  </span>
+                  <span style={{ color: 'var(--tone-danger-fg)', fontWeight: 600 }}>Reject with Reason</span>
                 </label>
-              )}
-              {canApproveSelected && (
-                <label style={{ display: 'flex', alignItems: 'center', gap: '6px', cursor: 'pointer' }}>
-                  <input
-                    type="radio"
-                    name="verifyAction"
-                    value="Approved"
-                    checked={verifyAction === 'Approved'}
-                    onChange={() => setVerifyAction('Approved')}
-                  />
-                  <span style={{ color: 'var(--tone-info-fg)', fontWeight: 600 }}>
-                    Approve — let the student edit and submit
-                  </span>
-                </label>
-              )}
-              <label style={{ display: 'flex', alignItems: 'center', gap: '6px', cursor: 'pointer' }}>
-                <input
-                  type="radio"
-                  name="verifyAction"
-                  value="Rejected"
-                  checked={verifyAction === 'Rejected'}
-                  onChange={() => setVerifyAction('Rejected')}
-                />
-                <span style={{ color: 'var(--tone-danger-fg)', fontWeight: 600 }}>Reject with Reason</span>
-              </label>
-            </div>
-
-            {verifyAction === 'Rejected' && (
-              <div className="form-group">
-                <label className="form-label">
-                  Rejection Reason <span style={{ color: 'var(--tone-danger-fg)' }}>*</span>
-                </label>
-                <textarea
-                  className="form-control"
-                  rows={3}
-                  required
-                  placeholder="Explain why the certificate was rejected (e.g. illegible scan, invalid date, wrong event name)..."
-                  value={rejectionReason}
-                  onChange={(e) => setRejectionReason(e.target.value)}
-                />
               </div>
-            )}
 
-            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.5rem', marginTop: '1.25rem' }}>
-              <button
-                type="button"
-                className="btn btn-secondary"
-                disabled={verifying}
-                onClick={() => setSelectedDocForVerify(null)}
-              >
-                Cancel
-              </button>
-              <button
-                type="submit"
-                className={`btn ${
-                  verifyAction === 'Rejected'
-                    ? 'btn-danger'
-                    : verifyAction === 'Approved'
-                    ? 'btn-primary'
-                    : 'btn-success'
-                }`}
-                disabled={verifying}
-              >
-                {verifying
-                  ? 'Saving...'
-                  : verifyAction === 'Rejected'
-                  ? 'Send Back for Changes'
-                  : verifyAction === 'Approved'
-                  ? 'Approve Request'
-                  : 'Confirm as Verified'}
-              </button>
-            </div>
-          </form>
-        </Modal>
+              {verifyAction === 'Rejected' && (
+                <div className="form-group">
+                  <label className="form-label">
+                    Rejection Reason <span style={{ color: 'var(--tone-danger-fg)' }}>*</span>
+                  </label>
+                  <textarea
+                    className="form-control"
+                    rows={3}
+                    required
+                    placeholder="Explain why the certificate was rejected (e.g. illegible scan, invalid date, wrong event name)..."
+                    value={rejectionReason}
+                    onChange={(e) => setRejectionReason(e.target.value)}
+                  />
+                </div>
+              )}
+
+              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.5rem', marginTop: '1.25rem' }}>
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  disabled={verifying}
+                  onClick={() => setSelectedDocForVerify(null)}
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className={`btn ${verifyAction === 'Rejected'
+                      ? 'btn-danger'
+                      : verifyAction === 'Approved'
+                        ? 'btn-primary'
+                        : 'btn-success'
+                    }`}
+                  disabled={verifying}
+                >
+                  {verifying
+                    ? 'Saving...'
+                    : verifyAction === 'Rejected'
+                      ? 'Send Back for Changes'
+                      : verifyAction === 'Approved'
+                        ? 'Approve Request'
+                        : 'Confirm as Verified'}
+                </button>
+              </div>
+            </form>
+          </Modal>
         );
       })()}
 

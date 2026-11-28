@@ -11,8 +11,10 @@ const router = Router();
 router.use(authenticate);
 
 router.get('/departments', authorize(ROLES.ADMIN, ROLES.HOD), getDepartmentReport);
-router.get('/export/students', authorize(ROLES.ADMIN, ROLES.PRINCIPAL, ROLES.HOD, ROLES.FACULTY), exportStudents);
-router.get('/export/faculty', authorize(ROLES.ADMIN, ROLES.PRINCIPAL, ROLES.HOD), exportFaculty);
+// Principal is institution-wide READ-ONLY and must not export full PII rosters;
+// the individual PDF route already denies the same role.
+router.get('/export/students', authorize(ROLES.ADMIN, ROLES.HOD, ROLES.FACULTY), exportStudents);
+router.get('/export/faculty', authorize(ROLES.ADMIN, ROLES.HOD), exportFaculty);
 router.get('/export/csv', authorize(ROLES.ADMIN, ROLES.HOD, ROLES.FACULTY), exportStudentsCsv);
 router.get('/export/mentor-mentees', authorize(ROLES.ADMIN, ROLES.HOD, ROLES.FACULTY), exportMentorMenteesExcel);
 

@@ -128,6 +128,7 @@ const NAV_BY_ROLE: Record<string, NavSection[]> = {
         { key: 'mentoring-reports', label: 'Institutional Reports', icon: FileText },
         { key: 'internal-marks', label: 'Internal Assessment', icon: ClipboardList },
         { key: 'snh-overview', label: 'SNH Cross-Dept Overview', icon: Shuffle },
+        { key: 'notifications', label: 'System Notifications', icon: Bell },
       ],
     },
   ],
@@ -141,7 +142,6 @@ const NAV_BY_ROLE: Record<string, NavSection[]> = {
       items: [
         { key: 'students', label: 'Department Mentees', icon: GraduationCap },
         { key: 'faculty', label: 'Faculty Mentors', icon: Users },
-        { key: 'marks', label: 'Marks Management', icon: ClipboardList },
         { key: 'class-management', label: 'Class Management', icon: Building },
         { key: 'subjects', label: 'Subject Management', icon: BookOpen },
         { key: 'reassignment', label: 'Mentor Reassignment', icon: UserCog },
@@ -255,6 +255,7 @@ const NAV_BY_ROLE: Record<string, NavSection[]> = {
         { key: 'documents', label: 'My Documents', icon: FileCheck },
         { key: 'pdf', label: 'Official Record Book (PDF)', icon: FileText },
         { key: 'exports', label: 'Reports & Exports', icon: Download },
+        { key: 'notifications', label: 'My Notifications', icon: Bell },
       ],
     },
   ],

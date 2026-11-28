@@ -1,7 +1,10 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { api, ApiError, type NotificationCentreResponse } from '../../api/client';
 import { useToast } from '../../context/ToastContext';
+import { useNotifications } from '../../context/NotificationContext';
 import { EmptyState } from '../common/EmptyState';
+import { formatNotificationTime } from '../../utils/notificationTime';
+import './NotificationCentre.css';
 import {
   Bell,
   BellRing,
@@ -37,6 +40,18 @@ import {
 
 const PAGE_SIZE = 20;
 
+/**
+ * Only a same-origin relative destination explicitly stored by the server may
+ * become a link. This rejects `javascript:`, protocol-relative off-site URLs and
+ * malformed values, so the client never invents or unsafe-navigates to a route.
+ */
+const safeActionHref = (value?: string | null): string | null => {
+  if (!value) return null;
+  const raw = value.trim();
+  if (!raw.startsWith('/') || raw.startsWith('//') || /[\u0000-\u001F\s]/.test(raw)) return null;
+  return raw;
+};
+
 interface NotificationCentreProps {
   /** Small eyebrow shown above the title; defaults to "In-app". */
   eyebrow?: string;
@@ -52,6 +67,7 @@ export const NotificationCentre: React.FC<NotificationCentreProps> = ({
   canManage = true,
 }) => {
   const toast = useToast();
+  const { fetchNotifications } = useNotifications();
 
   const [data, setData] = useState<NotificationCentreResponse | null>(null);
   const [loading, setLoading] = useState(true);
@@ -119,6 +135,9 @@ export const NotificationCentre: React.FC<NotificationCentreProps> = ({
           : prev
       );
       void load();
+      // Keep the global bell badge in step with the inbox immediately instead
+      // of waiting for the context's next 30-second poll.
+      void fetchNotifications();
     } catch (err: any) {
       toast.error(
         err instanceof ApiError ? err.message : err?.message || 'Could not mark the notification read.'
@@ -132,6 +151,7 @@ export const NotificationCentre: React.FC<NotificationCentreProps> = ({
       await api.notificationCentre.markAllRead();
       toast.success('All your notifications are marked as read.');
       void load();
+      void fetchNotifications();
     } catch (err: any) {
       toast.error(
         err instanceof ApiError ? err.message : err?.message || 'Could not mark all as read.'
@@ -142,7 +162,11 @@ export const NotificationCentre: React.FC<NotificationCentreProps> = ({
   };
 
   return (
-    <section className="ew-card" aria-label={title} style={{ marginBottom: '1.5rem' }}>
+    <section
+      className="ew-card notif-centre"
+      aria-label={title}
+      style={{ marginBottom: '1.5rem' }}
+    >
       <div className="ew-card-head">
         <div>
           <div className="ew-eyebrow">{eyebrow}</div>
@@ -240,6 +264,15 @@ export const NotificationCentre: React.FC<NotificationCentreProps> = ({
         </div>
       )}
 
+      {/* A refresh/filter/page change keeps the previous page visible, so it
+          needs its own honest busy indicator rather than looking frozen. */}
+      {loading && data && (
+        <p className="notif-centre-busy" role="status" aria-live="polite">
+          <RefreshCw size={13} aria-hidden="true" className="notif-centre-spin" /> Updating your
+          notifications…
+        </p>
+      )}
+
       {/* Body. */}
       {loading && !data ? (
         <p className="ew-availability" role="status">
@@ -260,28 +293,47 @@ export const NotificationCentre: React.FC<NotificationCentreProps> = ({
           }
         />
       ) : (
-        <div className="notif-list" role="list">
-          {data.notifications.map((n) => (
-            <button
-              type="button"
-              role="listitem"
-              key={n.id}
-              onClick={() => void markOne(n.id, !n.is_read)}
-              className={`notif-item ${n.is_read ? '' : 'unread'}`}
-              style={{ width: '100%', textAlign: 'left' }}
-            >
-              <div className="notif-item-title">
-                {n.title}
-                {!n.is_read && <span className="sr-only"> (unread)</span>}
+        <div className="notif-list">
+          {data.notifications.map((n) => {
+            const actionHref = safeActionHref(n.action_url);
+            return (
+              <div
+                key={n.id}
+                className={`notif-item ${n.is_read ? '' : 'unread'} ${actionHref ? 'has-action' : ''}`}
+              >
+                {/* Native button semantics: the row is an actionable control, not
+                    a listitem masquerading as one for assistive technology. */}
+                <button
+                  type="button"
+                  className="notif-item-main"
+                  onClick={() => void markOne(n.id, !n.is_read)}
+                >
+                  <div className="notif-item-title">
+                    {n.title}
+                    {!n.is_read && <span className="sr-only"> (unread)</span>}
+                  </div>
+                  <div className="notif-item-msg">{n.message}</div>
+                  <div className="notif-item-time">
+                    {n.typeLabel ? `${n.typeLabel} · ` : ''}
+                    {formatNotificationTime(n.created_at)}
+                    {n.department_name ? ` · ${n.department_name}` : ''}
+                  </div>
+                </button>
+                {actionHref && (
+                  <a
+                    className="notif-action-link"
+                    href={actionHref}
+                    aria-label={`Open destination for ${n.title}`}
+                    onClick={() => {
+                      if (!n.is_read) void markOne(n.id, true);
+                    }}
+                  >
+                    Open <ChevronRight size={13} aria-hidden="true" />
+                  </a>
+                )}
               </div>
-              <div className="notif-item-msg">{n.message}</div>
-              <div className="notif-item-time">
-                {n.typeLabel ? `${n.typeLabel} · ` : ''}
-                {new Date(n.created_at).toLocaleString()}
-                {n.department_name ? ` · ${n.department_name}` : ''}
-              </div>
-            </button>
-          ))}
+            );
+          })}
         </div>
       )}
 

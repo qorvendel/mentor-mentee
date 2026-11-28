@@ -12,7 +12,7 @@
  * destructures, so the fallback keeps working byte-for-byte.
  */
 import path from 'path';
-import { Student, AcademicRecord, MentorAssignment, Meeting, CounsellingRecord, MonthlyProgress, InternalMark, StudentDocument, StudentProgress } from '../../models/index.js';
+import { Student, AcademicRecord, MentorAssignment, Meeting, CounsellingRecord, MonthlyProgress, InternalMark, StudentDocument, StudentProgress, MentoringEvidence } from '../../models/index.js';
 import { calculateArrearStatistics } from '../../utils/arrears.util.js';
 import { normaliseStoredFileKey } from '../../utils/uploaded-file-key.util.js';
 import { isValidId } from '../../services/localId.js';
@@ -47,6 +47,12 @@ export interface RecordBookData {
   mentorHistory: any[];
   meetings: any[];
   counsellingRecords: any[];
+  /**
+   * Every mentoring evidence photo linked to this student, independent of which
+   * workflow uploaded it. PDF presentation only — the stored evidence records
+   * and their references are never changed here.
+   */
+  mentoringEvidence: any[];
   monthlyProgress: any[];
   studentDocuments: any[];
 }
@@ -57,6 +63,115 @@ export function formatDocDate(value: any): string {
   const dt = value instanceof Date ? value : new Date(value);
   if (isNaN(dt.getTime())) return String(value);
   return dt.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
+}
+
+// ---------------------------------------------------------------------------
+// Mentoring evidence presentation helpers
+//
+// These format STORED evidence metadata for the PDF only. Nothing here writes
+// to `MentoringEvidence`, changes a reference, or interprets an absent value.
+// ---------------------------------------------------------------------------
+
+/** Print a stored timestamp without inventing a timezone for EXIF wall-clock values. */
+export function formatEvidenceTimestamp(value: any): string {
+  if (!value) return '-';
+  const raw = String(value).trim();
+  // EXIF capture times are stored as `YYYY-MM-DDTHH:mm:ss` wall-clock strings.
+  // Passing them through Date.toISOString() would silently shift the clock, so
+  // preserve the stored components when that shape is present.
+  const wallClock = raw.match(/^(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2}(?::\d{2})?)/);
+  if (wallClock) return `${wallClock[1]} ${wallClock[2]}`;
+  const dt = new Date(raw);
+  if (!isNaN(dt.getTime())) return dt.toISOString().slice(0, 19).replace('T', ' ');
+  return raw;
+}
+
+/** The date a photo belongs to in the record book: capture first, upload last. */
+export function evidenceDate(view: any): string {
+  const value = view?.captureTime || view?.locationCapturedAt || view?.uploadedAt || view?.serverUploadedAt;
+  return value ? formatDocDate(value) : '-';
+}
+
+/**
+ * Human-readable place name for PDF presentation only. Raw GPS coordinates are
+ * deliberately never printed in an export: they stay available to authorised
+ * users through the normal record API, but an offline PDF must not carry them.
+ */
+export function evidenceLocation(view: any): string {
+  const place = typeof view?.placeName === 'string' ? view.placeName.trim() : '';
+  return place || '-';
+}
+
+export function evidenceAccuracy(view: any): string {
+  return view?.accuracyMeters != null && view?.accuracyMeters !== ''
+    ? `+/- ${Number(view.accuracyMeters).toFixed(0)} m`
+    : '-';
+}
+
+/** Uploader name from the evidence record; the active mentor is a safe label fallback. */
+export function evidenceCapturedBy(view: any, fallbackMentorName = ''): string {
+  return String(view?.capturedBy || fallbackMentorName || '').trim() || '-';
+}
+
+/** Neutral workflow label; deliberately never names the removed counselling presentation. */
+export function evidenceContextLabel(view: any): string {
+  const context = String(view?.context || '');
+  if (context === 'SATURDAY_MEETING') return 'Saturday Meeting';
+  if (context === 'INDIVIDUAL') return 'Individual Mentoring';
+  return 'Mentoring Evidence';
+}
+
+/** Short table-cell form of the neutral evidence source label. */
+export function evidenceSourceLabel(view: any): string {
+  const context = String(view?.context || '');
+  if (context === 'SATURDAY_MEETING') return 'Saturday';
+  if (context === 'INDIVIDUAL') return 'Individual';
+  return 'Mentoring';
+}
+
+export function evidenceCaption(view: any, fallbackMentorName = ''): string {
+  const date = evidenceDate(view);
+  const label = evidenceContextLabel(view);
+  return date && date !== '-' ? `${label} • ${date}` : label;
+}
+
+/**
+ * Load EVERY evidence photo linked to a student, independent of the workflow
+ * that uploaded it. Direct `students` links are combined with references held
+ * by meetings/counselling records so an older record with a missing `students`
+ * array is still represented. De-duplication is by the stable evidence id.
+ */
+export async function collectMentoringEvidenceViews(
+  studentId: any,
+  referencedIds: Iterable<string | null | undefined> = []
+): Promise<any[]> {
+  const studentKey = String(studentId || '');
+  const ids = new Set<string>();
+  for (const id of referencedIds) {
+    const key = String(id || '');
+    if (key) ids.add(key);
+  }
+
+  if (studentKey) {
+    const linked = await MentoringEvidence.find({ students: { $in: [studentKey] } })
+      .sort({ uploadedAt: 1 })
+      .lean();
+    for (const doc of linked as any[]) {
+      const key = String(doc?.evidenceId || '');
+      if (key) ids.add(key);
+    }
+  }
+  if (ids.size === 0) return [];
+
+  const views = await buildEvidenceViews([...ids]);
+  const sortKey = (view: any): number => {
+    const raw = view?.captureTime || view?.locationCapturedAt || view?.uploadedAt || view?.serverUploadedAt;
+    const time = raw ? Date.parse(String(raw)) : 0;
+    return Number.isFinite(time) ? time : 0;
+  };
+  return views.sort(
+    (a: any, b: any) => sortKey(a) - sortKey(b) || String(a.evidenceId).localeCompare(String(b.evidenceId))
+  );
 }
 
 /**
@@ -412,6 +527,25 @@ export async function collectRecordBookData(
     })
   );
 
+  // 9B. Mentoring evidence photographs.
+  //
+  // Every photo linked to this student is printed under the neutral Mentoring
+  // Evidence section, whether it was uploaded from a Saturday meeting or an
+  // individual mentoring record. This only READS evidence records; the original
+  // records, references and metadata are never rewritten here.
+  const referencedEvidenceIds = [
+    ...meetingDocs.flatMap((m: any) =>
+      normaliseEvidenceRefs(m.evidence).map((ref: any) => ref.evidenceId)
+    ),
+    ...counsellingDocs.flatMap((c: any) =>
+      normaliseEvidenceRefs(c.evidence).map((ref: any) => ref.evidenceId)
+    ),
+  ];
+  const mentoringEvidence =
+    mode === 'internal'
+      ? []
+      : await collectMentoringEvidenceViews(studentDoc._id, referencedEvidenceIds);
+
   // 10. Monthly Progress Records
   const progressDocs = await MonthlyProgress.find({ student: studentDoc._id })
     .populate({ path: 'mentor', populate: { path: 'user' } })
@@ -456,6 +590,7 @@ export async function collectRecordBookData(
     mentorHistory,
     meetings,
     counsellingRecords,
+    mentoringEvidence,
     monthlyProgress,
     studentDocuments,
   };

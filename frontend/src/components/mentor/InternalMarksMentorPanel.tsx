@@ -305,12 +305,12 @@ export const InternalMarksMentorPanel: React.FC<Props> = ({ studentId, registerN
             padding: '0.6rem 0.85rem',
             borderRadius: '6px',
             marginBottom: '0.9rem',
-            background: '#f8fafc',
-            border: '1px solid #cbd5e1',
-            color: '#334155',
+            background: 'var(--surface-subtle)',
+            border: '1px solid var(--border-color)',
+            color: 'var(--text-secondary)',
           }}
         >
-          <Lock size={15} color="#64748b" />
+          <Lock size={15} color="var(--text-tertiary)" />
           <span>
             <strong>View-Only Access:</strong> Internal Assessment marks are displayed as recorded by the department. Mark entry and edits are managed exclusively by the HOD.
           </span>
@@ -434,7 +434,7 @@ export const InternalMarksMentorPanel: React.FC<Props> = ({ studentId, registerN
                                 {savingId === row.id ? 'Saving…' : 'Save'}
                               </button>
                             ) : (
-                              <span style={{ fontSize: '0.72rem', color: 'var(--color-slate-400)' }}>
+                              <span style={{ fontSize: '0.72rem', color: 'var(--text-tertiary)' }}>
                                 read-only
                               </span>
                             )}
@@ -474,13 +474,13 @@ export const InternalMarksMentorPanel: React.FC<Props> = ({ studentId, registerN
         >
           <Inbox size={15} /> Correction requests for this student
           {requestsLoading && (
-            <span style={{ fontSize: '0.72rem', color: 'var(--color-slate-400)', fontWeight: 400 }}>
+            <span style={{ fontSize: '0.72rem', color: 'var(--text-tertiary)', fontWeight: 400 }}>
               loading…
             </span>
           )}
         </div>
         {requests.length === 0 ? (
-          <div style={{ fontSize: '0.78rem', color: 'var(--color-slate-400)' }}>No correction requests.</div>
+          <div style={{ fontSize: '0.78rem', color: 'var(--text-tertiary)' }}>No correction requests.</div>
         ) : (
           <div className="table-responsive">
             <table className="table" style={{ fontSize: '0.8rem' }}>

@@ -124,10 +124,10 @@ export const SnhDashboard: React.FC<SnhDashboardProps> = ({ role }) => {
       const q = mentorSearch.trim().toLowerCase();
       list = list.filter(
         (m) =>
-          m.full_name.toLowerCase().includes(q) ||
-          m.employee_id.toLowerCase().includes(q) ||
-          m.department_code.toLowerCase().includes(q) ||
-          m.designation.toLowerCase().includes(q)
+          (m.full_name ?? '').toLowerCase().includes(q) ||
+          (m.employee_id ?? '').toLowerCase().includes(q) ||
+          (m.department_code ?? '').toLowerCase().includes(q) ||
+          (m.designation ?? '').toLowerCase().includes(q)
       );
     }
     if (mentorDeptFilter) {
@@ -148,10 +148,10 @@ export const SnhDashboard: React.FC<SnhDashboardProps> = ({ role }) => {
       const q = studentSearch.trim().toLowerCase();
       list = list.filter(
         (s) =>
-          s.full_name.toLowerCase().includes(q) ||
+          (s.full_name ?? '').toLowerCase().includes(q) ||
           s.register_number.toLowerCase().includes(q) ||
-          s.department_code.toLowerCase().includes(q) ||
-          (s.snh_mentor_name && s.snh_mentor_name.toLowerCase().includes(q))
+          (s.department_code ?? '').toLowerCase().includes(q) ||
+          (s.snh_mentor_name ?? '').toLowerCase().includes(q)
       );
     }
     if (studentDeptFilter) {
@@ -173,11 +173,11 @@ export const SnhDashboard: React.FC<SnhDashboardProps> = ({ role }) => {
       list = list.filter(
         (r) =>
           r.student_name.toLowerCase().includes(q) ||
-          r.register_number.toLowerCase().includes(q) ||
+          (r.register_number ?? '').toLowerCase().includes(q) ||
           r.mentor_name.toLowerCase().includes(q) ||
-          r.mentor_employee_id.toLowerCase().includes(q) ||
-          r.student_department_code.toLowerCase().includes(q) ||
-          r.mentor_department_code.toLowerCase().includes(q)
+          (r.mentor_employee_id ?? '').toLowerCase().includes(q) ||
+          (r.student_department_code ?? '').toLowerCase().includes(q) ||
+          (r.mentor_department_code ?? '').toLowerCase().includes(q)
       );
     }
     if (recordStatusFilter) {
@@ -339,7 +339,7 @@ export const SnhDashboard: React.FC<SnhDashboardProps> = ({ role }) => {
           <div>
             <div className="snh-kpi-header">
               <div className="snh-kpi-label">1st-Year Students</div>
-              <div className="snh-kpi-icon-box" style={{ backgroundColor: 'rgba(11, 37, 69, 0.08)', color: '#0B2545' }}>
+              <div className="snh-kpi-icon-box" style={{ backgroundColor: 'var(--primary-lighter)', color: 'var(--primary)' }}>
                 <GraduationCap size={20} />
               </div>
             </div>
@@ -356,15 +356,15 @@ export const SnhDashboard: React.FC<SnhDashboardProps> = ({ role }) => {
           <div>
             <div className="snh-kpi-header">
               <div className="snh-kpi-label">Allocated SNH Mentees</div>
-              <div className="snh-kpi-icon-box" style={{ backgroundColor: 'rgba(5, 150, 105, 0.1)', color: '#059669' }}>
+              <div className="snh-kpi-icon-box" style={{ backgroundColor: 'var(--tone-success-bg)', color: 'var(--tone-success-fg)' }}>
                 <UserCheck size={20} />
               </div>
             </div>
-            <div className="snh-kpi-value" style={{ color: '#059669' }}>
+            <div className="snh-kpi-value" style={{ color: 'var(--tone-success-fg)' }}>
               {loading ? '—' : summary?.totalAssigned ?? 0}
             </div>
           </div>
-          <div className="snh-kpi-footer" style={{ color: '#059669', fontWeight: 600 }}>
+          <div className="snh-kpi-footer" style={{ color: 'var(--tone-success-fg)', fontWeight: 600 }}>
             <CheckCircle2 size={13} />
             <span>{summary?.coveragePercent ?? 0}% SNH coverage achieved</span>
           </div>
@@ -375,13 +375,13 @@ export const SnhDashboard: React.FC<SnhDashboardProps> = ({ role }) => {
           <div>
             <div className="snh-kpi-header">
               <div className="snh-kpi-label">Unassigned Students</div>
-              <div className="snh-kpi-icon-box" style={{ backgroundColor: 'rgba(217, 119, 6, 0.1)', color: '#D97706' }}>
+              <div className="snh-kpi-icon-box" style={{ backgroundColor: 'var(--tone-warning-bg)', color: 'var(--tone-warning-fg)' }}>
                 <AlertTriangle size={20} />
               </div>
             </div>
             <div
               className="snh-kpi-value"
-              style={{ color: (summary?.totalUnassigned ?? 0) > 0 ? '#D97706' : '#059669' }}
+              style={{ color: (summary?.totalUnassigned ?? 0) > 0 ? 'var(--tone-warning-fg)' : 'var(--tone-success-fg)' }}
             >
               {loading ? '—' : summary?.totalUnassigned ?? 0}
             </div>
@@ -397,7 +397,7 @@ export const SnhDashboard: React.FC<SnhDashboardProps> = ({ role }) => {
           <div>
             <div className="snh-kpi-header">
               <div className="snh-kpi-label">Active SNH Mentors</div>
-              <div className="snh-kpi-icon-box" style={{ backgroundColor: 'rgba(79, 70, 229, 0.1)', color: '#4F46E5' }}>
+              <div className="snh-kpi-icon-box" style={{ backgroundColor: 'var(--tone-violet-bg)', color: 'var(--tone-violet-fg)' }}>
                 <Users size={20} />
               </div>
             </div>
@@ -414,11 +414,11 @@ export const SnhDashboard: React.FC<SnhDashboardProps> = ({ role }) => {
           <div>
             <div className="snh-kpi-header">
               <div className="snh-kpi-label">Available Capacity</div>
-              <div className="snh-kpi-icon-box" style={{ backgroundColor: 'rgba(37, 99, 235, 0.1)', color: '#2563EB' }}>
+              <div className="snh-kpi-icon-box" style={{ backgroundColor: 'var(--tone-info-bg)', color: 'var(--tone-info-fg)' }}>
                 <ShieldCheck size={20} />
               </div>
             </div>
-            <div className="snh-kpi-value" style={{ color: '#2563EB' }}>
+            <div className="snh-kpi-value" style={{ color: 'var(--tone-info-fg)' }}>
               {loading ? '—' : summary?.availableSlots ?? 0}
             </div>
           </div>
@@ -539,7 +539,7 @@ export const SnhDashboard: React.FC<SnhDashboardProps> = ({ role }) => {
                                   flex: 1,
                                   maxWidth: '80px',
                                   height: '8px',
-                                  background: 'var(--color-slate-200, #E2E8F0)',
+                                  background: 'var(--border-color)',
                                   borderRadius: '4px',
                                   overflow: 'hidden',
                                 }}
@@ -548,12 +548,12 @@ export const SnhDashboard: React.FC<SnhDashboardProps> = ({ role }) => {
                                   style={{
                                     width: `${cov}%`,
                                     height: '100%',
-                                    background: cov === 100 ? '#059669' : '#1D4ED8',
+                                    background: cov === 100 ? 'var(--tone-success-fg)' : 'var(--tone-info-fg)',
                                     borderRadius: '4px',
                                   }}
                                 />
                               </div>
-                              <span style={{ fontSize: '0.78rem', fontWeight: 700, color: cov === 100 ? '#059669' : '#1D4ED8' }}>
+                              <span style={{ fontSize: '0.78rem', fontWeight: 700, color: cov === 100 ? 'var(--tone-success-fg)' : 'var(--tone-info-fg)' }}>
                                 {cov}%
                               </span>
                             </div>
@@ -589,7 +589,7 @@ export const SnhDashboard: React.FC<SnhDashboardProps> = ({ role }) => {
                               flex: 1,
                               maxWidth: '80px',
                               height: '8px',
-                              background: 'var(--color-slate-300, #CBD5E1)',
+                              background: 'var(--border-color)',
                               borderRadius: '4px',
                               overflow: 'hidden',
                             }}
@@ -598,7 +598,7 @@ export const SnhDashboard: React.FC<SnhDashboardProps> = ({ role }) => {
                               style={{
                                 width: `${deptTotals.overallCov}%`,
                                 height: '100%',
-                                background: deptTotals.overallCov === 100 ? '#059669' : '#0B2545',
+                                background: deptTotals.overallCov === 100 ? 'var(--tone-success-fg)' : 'var(--primary)',
                                 borderRadius: '4px',
                               }}
                             />
@@ -633,7 +633,7 @@ export const SnhDashboard: React.FC<SnhDashboardProps> = ({ role }) => {
               </div>
 
               {(dashboardData?.crossDepartmentFlows || []).length === 0 ? (
-                <div style={{ padding: '2rem', textAlign: 'center', color: 'var(--color-slate-400)' }}>
+                <div style={{ padding: '2rem', textAlign: 'center', color: 'var(--text-tertiary)' }}>
                   No cross-department flows yet.
                 </div>
               ) : (
@@ -664,7 +664,7 @@ export const SnhDashboard: React.FC<SnhDashboardProps> = ({ role }) => {
               </div>
 
               {(dashboardData?.recentAllocations || []).length === 0 ? (
-                <div style={{ padding: '2rem', textAlign: 'center', color: 'var(--color-slate-400)' }}>
+                <div style={{ padding: '2rem', textAlign: 'center', color: 'var(--text-tertiary)' }}>
                   No recent allocations recorded.
                 </div>
               ) : (
@@ -676,18 +676,18 @@ export const SnhDashboard: React.FC<SnhDashboardProps> = ({ role }) => {
                           <span style={{ fontWeight: 700, color: 'var(--heading, #0B2545)', fontSize: '0.86rem' }}>
                             {r.studentName}
                           </span>
-                          <span style={{ fontSize: '0.74rem', color: 'var(--color-slate-400)' }}>
+                          <span style={{ fontSize: '0.74rem', color: 'var(--text-tertiary)' }}>
                             ({r.registerNumber})
                           </span>
                         </div>
                         <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.78rem' }}>
                           <span className="badge badge-info">{r.studentDepartment}</span>
-                          <span style={{ color: 'var(--color-slate-400)' }}>mentored by</span>
+                          <span style={{ color: 'var(--text-tertiary)' }}>mentored by</span>
                           <strong style={{ color: 'var(--heading, #0B2545)' }}>{r.mentorName}</strong>
                           <span className="badge badge-success">{r.mentorDepartment}</span>
                         </div>
                       </div>
-                      <div style={{ fontSize: '0.75rem', color: 'var(--color-slate-400)', whiteSpace: 'nowrap' }}>
+                      <div style={{ fontSize: '0.75rem', color: 'var(--text-tertiary)', whiteSpace: 'nowrap' }}>
                         {r.assignedFrom ? new Date(r.assignedFrom).toLocaleDateString() : ''}
                       </div>
                     </div>
@@ -803,8 +803,8 @@ export const SnhDashboard: React.FC<SnhDashboardProps> = ({ role }) => {
                                   style={{
                                     fontSize: '0.72rem',
                                     fontWeight: 700,
-                                    color: '#DC2626',
-                                    backgroundColor: '#FEE2E2',
+                                    color: 'var(--tone-danger-fg)',
+                                    backgroundColor: 'var(--tone-danger-bg)',
                                     padding: '2px 6px',
                                     borderRadius: '4px',
                                   }}
@@ -818,7 +818,7 @@ export const SnhDashboard: React.FC<SnhDashboardProps> = ({ role }) => {
                             <span
                               style={{
                                 fontWeight: 700,
-                                color: isFull ? '#DC2626' : '#059669',
+                                color: isFull ? 'var(--tone-danger-fg)' : 'var(--tone-success-fg)',
                               }}
                             >
                               {m.available_capacity ?? Math.max(0, 20 - count)} slots
@@ -967,7 +967,7 @@ export const SnhDashboard: React.FC<SnhDashboardProps> = ({ role }) => {
                           {s.snh_mentor_name ? (
                             <span style={{ fontWeight: 600 }}>{s.snh_mentor_name}</span>
                           ) : (
-                            <span style={{ color: 'var(--color-slate-400)' }}>—</span>
+                            <span style={{ color: 'var(--text-tertiary)' }}>—</span>
                           )}
                         </td>
                         <td>
@@ -982,7 +982,7 @@ export const SnhDashboard: React.FC<SnhDashboardProps> = ({ role }) => {
                               </span>
                             )
                           ) : (
-                            <span style={{ color: 'var(--color-slate-400)' }}>—</span>
+                            <span style={{ color: 'var(--text-tertiary)' }}>—</span>
                           )}
                         </td>
                         {isAdmin && (
@@ -1079,17 +1079,18 @@ export const SnhDashboard: React.FC<SnhDashboardProps> = ({ role }) => {
               style={{
                 padding: '1rem 1.25rem',
                 marginBottom: '1.25rem',
-                backgroundColor: '#FEF2F2',
-                border: '1px solid #FCA5A5',
+                backgroundColor: 'var(--tone-danger-bg)',
+                border: '1px solid var(--tone-danger-border)',
                 display: 'flex',
                 justifyContent: 'space-between',
                 alignItems: 'center',
+                flexWrap: 'wrap',
                 gap: '1rem',
               }}
             >
               <div>
-                <strong style={{ color: '#991B1B' }}>Confirm Record Deletion:</strong>
-                <div style={{ fontSize: '0.84rem', color: '#B91C1C', marginTop: '2px' }}>
+                <strong style={{ color: 'var(--tone-danger-fg)' }}>Confirm Record Deletion:</strong>
+                <div style={{ fontSize: '0.84rem', color: 'var(--tone-danger-fg)', marginTop: '2px' }}>
                   Are you sure you want to delete SNH assignment for student{' '}
                   <strong>{deleteRecordTarget.student_name}</strong> ({deleteRecordTarget.register_number})?
                   The student will return to the unassigned pool and mentor capacity will be freed.
@@ -1145,7 +1146,7 @@ export const SnhDashboard: React.FC<SnhDashboardProps> = ({ role }) => {
                       <tr key={r.id}>
                         <td>
                           <div style={{ fontWeight: 600 }}>{r.student_name}</div>
-                          <div style={{ fontSize: '0.75rem', color: 'var(--color-slate-400)' }}>
+                          <div style={{ fontSize: '0.75rem', color: 'var(--text-tertiary)' }}>
                             {r.register_number}
                           </div>
                         </td>
@@ -1154,7 +1155,7 @@ export const SnhDashboard: React.FC<SnhDashboardProps> = ({ role }) => {
                         </td>
                         <td>
                           <div style={{ fontWeight: 600 }}>{r.mentor_name}</div>
-                          <div style={{ fontSize: '0.75rem', color: 'var(--color-slate-400)' }}>
+                          <div style={{ fontSize: '0.75rem', color: 'var(--text-tertiary)' }}>
                             {r.mentor_employee_id}
                           </div>
                         </td>

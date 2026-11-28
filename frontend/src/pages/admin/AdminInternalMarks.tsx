@@ -248,7 +248,7 @@ export const AdminInternalMarks: React.FC = () => {
       {/* ==================== PERMISSION WINDOW ==================== */}
       <div className="card" style={{ padding: '1.25rem', marginBottom: '1.5rem' }}>
         <h3 className="section-heading">
-          <ShieldCheck size={18} color="#0B2545" />
+          <ShieldCheck size={18} color="var(--primary)" />
           Mark-entry window
         </h3>
 
@@ -381,7 +381,7 @@ export const AdminInternalMarks: React.FC = () => {
           }}
         >
           <h3 className="section-heading" style={{ margin: 0 }}>
-            <Inbox size={18} color="#0B2545" />
+            <Inbox size={18} color="var(--primary)" />
             Mentor correction requests
           </h3>
           <div style={{ display: 'flex', gap: '0.4rem', flexWrap: 'wrap' }}>
@@ -497,7 +497,7 @@ export const AdminInternalMarks: React.FC = () => {
                           </button>
                         </div>
                       ) : (
-                        <span style={{ fontSize: '0.72rem', color: 'var(--color-slate-400)' }}>
+                        <span style={{ fontSize: '0.72rem', color: 'var(--text-tertiary)' }}>
                           {formatDate(r.approvedAt || r.rejectedAt)}
                         </span>
                       )}

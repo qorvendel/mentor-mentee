@@ -80,6 +80,10 @@ export async function downloadReportExport(req: AuthRequest, res: Response) {
   } catch (err: any) {
     const status = Number(err?.status) || (String(err?.message || '').startsWith('Unknown report') ? 404 : 500);
     if (status >= 500) console.error('downloadReportExport error:', err);
-    return sendError(res, err?.message || 'Failed to generate the export.', status);
+    return sendError(
+      res,
+      status >= 500 ? 'Failed to generate the export.' : err?.message || 'Failed to generate the export.',
+      status
+    );
   }
 }

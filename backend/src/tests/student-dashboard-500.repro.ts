@@ -35,6 +35,12 @@ process.env.ADMIN_USERNAME = 'admin';
 process.env.ADMIN_EMAIL = 'admin@ksrce.test';
 process.env.ADMIN_PASSWORD = 'Admin@12345';
 process.env.ADMIN_DEPT = 'IT';
+// Production bootstrap is fail-closed: supply throwaway test-only values so
+// this repro boots from a clean scratch store without touching real secrets.
+process.env.PRINCIPAL_PASSWORD = 'DashboardRepro@123';
+process.env.CLIENT_URL = 'http://localhost:3000';
+process.env.TRUST_PROXY = '0';
+process.env.ALLOW_INSECURE_PRODUCTION_START = '1';
 
 const BASE = `http://127.0.0.1:${PORT}`;
 

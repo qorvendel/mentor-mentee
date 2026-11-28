@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useEffect } from 'react';
+import React, { createContext, useContext, useState, useEffect, useMemo } from 'react';
 
 interface PwaContextType {
   isInstallable: boolean;
@@ -116,17 +116,20 @@ export const PwaProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return false;
   };
 
+  const value = useMemo(
+    () => ({
+      isInstallable,
+      isInstalled,
+      isIos,
+      showInstructionsModal,
+      setShowInstructionsModal,
+      promptInstall,
+    }),
+    [isInstallable, isInstalled, isIos, showInstructionsModal]
+  );
+
   return (
-    <PwaContext.Provider
-      value={{
-        isInstallable,
-        isInstalled,
-        isIos,
-        showInstructionsModal,
-        setShowInstructionsModal,
-        promptInstall,
-      }}
-    >
+    <PwaContext.Provider value={value}>
       {children}
     </PwaContext.Provider>
   );

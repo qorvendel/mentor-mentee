@@ -7,6 +7,16 @@ interface ClassManagementYearSectionProps {
   classes: ClassInfo[];
   onViewClass: (cls: ClassInfo) => void;
   onManageMarks: (cls: ClassInfo) => void;
+  /** Opens the create/edit dialog for one class (Set Up / Edit). */
+  onEditClass?: (cls: ClassInfo) => void;
+  /**
+   * Heading override (e.g. the server-derived "3rd Year") so the section
+   * heading matches the year tabs exactly. Falls back to the canonical
+   * study-year label when omitted.
+   */
+  label?: string;
+  /** Rendered under the heading when a search narrows the list. */
+  emptyMessage?: string;
 }
 
 /**
@@ -23,9 +33,12 @@ export const ClassManagementYearSection: React.FC<ClassManagementYearSectionProp
   classes,
   onViewClass,
   onManageMarks,
+  onEditClass,
+  label: labelOverride,
+  emptyMessage = 'No sections found for this year.',
 }) => {
   const isUnknown = year === 0;
-  const label = isUnknown ? 'Not recorded' : studyYearLabel(year);
+  const label = isUnknown ? 'Not recorded' : labelOverride || studyYearLabel(year);
   const sectionCount = classes.length;
 
   return (
@@ -48,7 +61,7 @@ export const ClassManagementYearSection: React.FC<ClassManagementYearSectionProp
 
       {sectionCount === 0 ? (
         <div className="alert alert-info" style={{ margin: '1rem' }}>
-          No sections found for this year.
+          {emptyMessage}
         </div>
       ) : (
         <div
@@ -60,10 +73,11 @@ export const ClassManagementYearSection: React.FC<ClassManagementYearSectionProp
         >
           {classes.map((cls) => (
             <ClassManagementClassCard
-              key={`${cls.year}-${cls.section}`}
+              key={`${cls.year}-${cls.section}-${cls.sessionAcademicYear || cls.academicYear || ''}`}
               cls={cls}
               onViewClass={onViewClass}
               onManageMarks={onManageMarks}
+              onEditClass={onEditClass}
               yearUnknown={isUnknown}
             />
           ))}

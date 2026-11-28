@@ -17,7 +17,7 @@ import {
  */
 
 const baseEnv = (over: Record<string, string | undefined> = {}): NodeJS.ProcessEnv =>
-  ({ NODE_ENV: 'production', ...over }) as NodeJS.ProcessEnv;
+  ({ NODE_ENV: 'production', EXPECTED_BACKEND_INSTANCES: '1', ...over }) as NodeJS.ProcessEnv;
 
 const exists = (paths: string[]) => (p: string) => paths.includes(p);
 
@@ -70,7 +70,7 @@ describe('Production configuration guard', () => {
     assert.ok(result.fatal.some((i) => i.code === 'CLIENT_URL_MISSING'));
   });
 
-  it('warns when CLIENT_URL is an explicit wildcard', () => {
+  it('fails closed when CLIENT_URL is an explicit wildcard', () => {
     const result = evaluateProductionConfig({
       env: baseEnv({ JWT_SECRET: 'x'.repeat(64), CLIENT_URL: '*' }),
       dataDir: '/var/app/data',
@@ -78,9 +78,36 @@ describe('Production configuration guard', () => {
       production: true,
       existsSync: exists([]),
     });
-    assert.ok(result.warnings.some((i) => i.code === 'CLIENT_URL_WILDCARD'));
-    // A wildcard is a deliberate (if risky) opt-in: it is not fatal by itself.
+    assert.ok(result.fatal.some((i) => i.code === 'CLIENT_URL_WILDCARD'));
+    // Wildcard CORS would expose every authenticated response to any origin.
+    assert.strictEqual(result.blocked, true);
+  });
+
+  it('fails closed when CLIENT_URL still points at localhost in production', () => {
+    const result = evaluateProductionConfig({
+      env: baseEnv({
+        JWT_SECRET: 'x'.repeat(64),
+        CLIENT_URL: 'http://localhost:3000,http://127.0.0.1:5173',
+      }),
+      dataDir: '/var/app/data',
+      uploadsDir: '/var/app/uploads',
+      production: true,
+      existsSync: exists([]),
+    });
+    assert.ok(result.fatal.some((i) => i.code === 'CLIENT_URL_LOCALHOST'));
+    assert.strictEqual(result.blocked, true);
+  });
+
+  it('warns on a scheme-less production CLIENT_URL host', () => {
+    const result = evaluateProductionConfig({
+      env: baseEnv({ JWT_SECRET: 'x'.repeat(64), CLIENT_URL: 'app.onrender.com' }),
+      dataDir: '/var/app/data',
+      uploadsDir: '/var/app/uploads',
+      production: true,
+      existsSync: exists([]),
+    });
     assert.strictEqual(result.blocked, false);
+    assert.ok(result.warnings.some((i) => i.code === 'CLIENT_URL_SCHEMELESS'));
   });
 
   it('detects a /tmp data directory as non-persistent', () => {
@@ -117,6 +144,50 @@ describe('Production configuration guard', () => {
     assert.ok(result.fatal.some((i) => i.code === 'UPLOADS_DIR_NOT_PERSISTENT'));
   });
 
+  it('fails closed when production declares more than one JSON writer', () => {
+    const result = evaluateProductionConfig({
+      env: baseEnv({ EXPECTED_BACKEND_INSTANCES: '2' }),
+      dataDir: '/var/app/data',
+      uploadsDir: '/var/app/uploads',
+      production: true,
+      existsSync: exists([]),
+    });
+    assert.strictEqual(result.blocked, true);
+    assert.ok(result.fatal.some((i) => i.code === 'SINGLE_WRITER_INSTANCE_COUNT_INVALID'));
+  });
+
+  it('fails closed when scheduled backups are enabled without an off-host destination', () => {
+    const result = evaluateProductionConfig({
+      env: baseEnv({ BACKUP_INTERVAL_MINUTES: '360' }),
+      dataDir: '/var/app/data',
+      uploadsDir: '/var/app/uploads',
+      production: true,
+      existsSync: exists([]),
+    });
+    assert.strictEqual(result.blocked, true);
+    assert.ok(result.fatal.some((i) => i.code === 'BACKUP_CONFIG_INCOMPLETE'));
+  });
+
+  it('accepts a complete scheduled-backup configuration without printing values', () => {
+    const result = evaluateProductionConfig({
+      env: baseEnv({
+        JWT_SECRET: 'x'.repeat(64),
+        CLIENT_URL: 'https://app.example',
+        BACKUP_INTERVAL_MINUTES: '360',
+        BACKUP_S3_ENDPOINT: 'https://s3.example.invalid',
+        BACKUP_S3_BUCKET: 'backups',
+        BACKUP_S3_REGION: 'auto',
+        BACKUP_S3_ACCESS_KEY_ID: 'name-only',
+        BACKUP_S3_SECRET_ACCESS_KEY: 'name-only',
+      }),
+      dataDir: '/var/app/data',
+      uploadsDir: '/var/app/uploads',
+      production: true,
+      existsSync: exists([]),
+    });
+    assert.strictEqual(result.blocked, false);
+  });
+
   it('throws from enforceProductionConfig on fatal issues', () => {
     assert.throws(
       () =>
@@ -134,6 +205,23 @@ describe('Production configuration guard', () => {
       () =>
         enforceProductionConfig({
           env: baseEnv({}),
+          dataDir: '/var/app/data',
+          uploadsDir: '/var/app/uploads',
+          allowInsecure: true,
+        }),
+      /Refusing to start in production/
+    );
+  });
+
+  it('the escape hatch cannot bypass the single-writer declaration', () => {
+    assert.throws(
+      () =>
+        enforceProductionConfig({
+          env: baseEnv({
+            JWT_SECRET: 'x'.repeat(64),
+            CLIENT_URL: 'https://app.example',
+            EXPECTED_BACKEND_INSTANCES: '3',
+          }),
           dataDir: '/var/app/data',
           uploadsDir: '/var/app/uploads',
           allowInsecure: true,

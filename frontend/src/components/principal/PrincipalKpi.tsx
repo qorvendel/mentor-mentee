@@ -14,13 +14,13 @@ interface TonePaint {
  * Principal KPI grid stays visually consistent with the rest of the product.
  */
 export const PD_TONE_PAINT: Record<PdTone, TonePaint> = {
-  navy: { bg: 'var(--color-navy-50)', fg: 'var(--color-navy-700)' },
-  gold: { bg: 'var(--color-gold-100)', fg: 'var(--color-gold-700)' },
-  green: { bg: 'var(--color-success-50)', fg: 'var(--color-success-600)' },
-  amber: { bg: 'var(--color-warning-50)', fg: 'var(--color-warning-600)' },
-  red: { bg: 'var(--color-danger-50)', fg: 'var(--color-danger-600)' },
-  violet: { bg: '#EDE9FE', fg: '#6D28D9' },
-  cyan: { bg: 'var(--color-info-50)', fg: 'var(--color-info-600)' },
+  navy: { bg: 'var(--primary-lighter)', fg: 'var(--primary)' },
+  gold: { bg: 'var(--accent-light)', fg: 'var(--accent-text)' },
+  green: { bg: 'var(--tone-success-bg)', fg: 'var(--tone-success-fg)' },
+  amber: { bg: 'var(--tone-warning-bg)', fg: 'var(--tone-warning-fg)' },
+  red: { bg: 'var(--tone-danger-bg)', fg: 'var(--tone-danger-fg)' },
+  violet: { bg: 'var(--tone-violet-bg, rgba(139, 92, 246, 0.14))', fg: 'var(--tone-violet-fg, #6D28D9)' },
+  cyan: { bg: 'var(--tone-info-bg)', fg: 'var(--tone-info-fg)' },
 };
 
 export interface PrincipalKpiCardProps {

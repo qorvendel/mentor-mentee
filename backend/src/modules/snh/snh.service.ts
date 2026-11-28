@@ -26,25 +26,27 @@ import {
 import { logAudit } from '../../middleware/audit.middleware.js';
 import { toIdString } from '../../utils/access.util.js';
 import { isValidId, toLocalId, type LocalId } from '../../services/localId.js';
+import {
+  currentAcademicYear,
+  studentMatchesBatchYear,
+} from '../../utils/academicYear.util.js';
 
 export const SNH_MAX_MENTEES_PER_MENTOR = 20;
 
-/** Determines if a student record represents a first-year student */
+/**
+ * Determines whether a student is in Year 1 of the CURRENT academic year.
+ *
+ * Class Management derives the study year from the admission batch and the
+ * academic calendar; the stored `year` / `yearOfStudy` fields go stale as a
+ * cohort advances. SNH must use the same rule so older cohorts that still say
+ * `year: 1` are never counted or allocated as first-years.
+ */
 export function isFirstYearStudent(student: any): boolean {
   if (!student) return false;
-  const yr = Number(student.year);
-  if (yr === 1) return true;
-  if (student.year === '1') return true;
-  if (Number(student.yearOfStudy) === 1) return true;
-
-  // Fallback to batch calculation
-  const batch = student.batch;
-  if (batch && typeof batch === 'object' && batch.startYear) {
-    const currentYear = new Date().getFullYear();
-    const computed = Math.max(1, currentYear - Number(batch.startYear) + 1);
-    if (computed === 1) return true;
-  }
-  return false;
+  return studentMatchesBatchYear(student, {
+    year: 1,
+    academicYearForCalendar: currentAcademicYear(),
+  });
 }
 
 /** 1. Dashboard Overview Stats */
@@ -430,7 +432,9 @@ export async function getSnhStudents(options: {
       department_code: dept.code || '',
       department_name: dept.name || '',
       batch_name: batch.name || '',
-      year: s.year || 1,
+      // The list only contains students derived into Year 1 for the current
+      // academic year, so report the derived year rather than the stale stored one.
+      year: 1,
       has_snh_mentor: !!asgn,
       snh_assignment_id: asgn ? toIdString(asgn._id) : null,
       snh_mentor_id: mentor ? toIdString(mentor._id) : null,

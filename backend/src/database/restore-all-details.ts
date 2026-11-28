@@ -17,7 +17,9 @@
  *
  * It has been repointed from MongoDB at the local file store, so running it now
  * would import the 2019-era rows into `backend/data/*.json` alongside live
- * records. Back up `backend/data/` first if you ever need it.
+ * records. It is fail-closed: ALLOW_LEGACY_SQLITE_IMPORT=1,
+ * --confirm-live-import and LEGACY_IMPORT_DEFAULT_PASSWORD are all required.
+ * Back up `backend/data/` first if you ever need it.
  */
 import sqlite3 from 'sqlite3';
 import bcrypt from 'bcryptjs';
@@ -49,13 +51,32 @@ function querySqlite(db: sqlite3.Database, sql: string, params: any[] = []): Pro
 }
 
 export async function restoreAllDetails(): Promise<void> {
+  // This legacy importer merges historical rows into the live JSON store and
+  // used to ship a known default password. It is now fail-closed: an operator
+  // must opt in explicitly and provide the temporary credential via the
+  // environment. No credential value is ever logged.
+  if (
+    process.env.ALLOW_LEGACY_SQLITE_IMPORT !== '1' ||
+    !process.argv.includes('--confirm-live-import')
+  ) {
+    throw new Error(
+      'Refusing to run the legacy SQLite importer. Set ALLOW_LEGACY_SQLITE_IMPORT=1 and pass --confirm-live-import only against a scratch DATA_DIR after taking a backup.'
+    );
+  }
+  const legacyDefaultPassword = String(process.env.LEGACY_IMPORT_DEFAULT_PASSWORD || '');
+  if (!legacyDefaultPassword) {
+    throw new Error('LEGACY_IMPORT_DEFAULT_PASSWORD must be set to import historical accounts.');
+  }
+
   console.log('============================================================');
   console.log('RESTORING ALL PREVIOUS DATA FROM SQLITE TO THE LOCAL FILE STORE...');
   console.log('============================================================');
 
   await connectDB();
 
-  const sqlitePath = path.resolve(process.cwd(), 'data/ksrce_mentoring.db');
+  const sqlitePath = path.resolve(
+    process.env.LEGACY_SQLITE_FILE || path.join(process.cwd(), 'data/ksrce_mentoring.db')
+  );
   const sqliteDb = new sqlite3.Database(sqlitePath, sqlite3.OPEN_READONLY);
 
   try {
@@ -171,7 +192,7 @@ export async function restoreAllDetails(): Promise<void> {
     // Also restore Pavithra S (Assistant Professor, IT lab 3) if not present
     let pavithraUser = await User.findOne({ username: 'KSRCE_F001' });
     if (!pavithraUser) {
-      const defaultHash = await bcrypt.hash('Ksrce@1234', 10);
+      const defaultHash = await bcrypt.hash(legacyDefaultPassword, 10);
       pavithraUser = await User.create({
         username: 'KSRCE_F001',
         passwordHash: defaultHash,
@@ -207,7 +228,7 @@ export async function restoreAllDetails(): Promise<void> {
     for (const s of sqliteStudents) {
       let userMongoId = userIdMap.get(s.user_id) || userIdMap.get(s.register_number);
       if (!userMongoId) {
-        const defaultHash = await bcrypt.hash('Ksrce@1234', 10);
+        const defaultHash = await bcrypt.hash(legacyDefaultPassword, 10);
         const newUser = await User.create({
           username: s.register_number,
           passwordHash: defaultHash,
@@ -278,7 +299,7 @@ export async function restoreAllDetails(): Promise<void> {
     // Also restore Pooja VG (73152421077) if not present
     let poojaUser = await User.findOne({ username: '73152421077' });
     if (!poojaUser) {
-      const defaultHash = await bcrypt.hash('Ksrce@1234', 10);
+      const defaultHash = await bcrypt.hash(legacyDefaultPassword, 10);
       poojaUser = await User.create({
         username: '73152421077',
         passwordHash: defaultHash,
@@ -555,7 +576,7 @@ export async function restoreAllDetails(): Promise<void> {
     const finalMeetingCount = await Meeting.countDocuments();
 
     console.log('============================================================');
-    console.log('✓ ALL PREVIOUS DETAILS SUCCESSFULLY RESTORED TO MONGODB!');
+    console.log('✓ ALL PREVIOUS DETAILS SUCCESSFULLY RESTORED TO THE LOCAL FILE STORE!');
     console.log(`- Students: ${finalStudentCount}`);
     console.log(`- Faculty: ${finalFacultyCount}`);
     console.log(`- Users: ${finalUserCount}`);

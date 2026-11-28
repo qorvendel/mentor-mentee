@@ -83,34 +83,6 @@ export const documentUploadMiddleware = multer({
 });
 
 /**
- * Verify the actual file signature. A caller can claim any MIME type, so the
- * bytes on disk are what decides whether a document is accepted.
- */
-function sniffFileType(filePath: string): 'application/pdf' | 'image/png' | 'image/jpeg' | null {
-  let fd: number | null = null;
-  try {
-    fd = fs.openSync(filePath, 'r');
-    const buf = Buffer.alloc(8);
-    const read = fs.readSync(fd, buf, 0, 8, 0);
-    if (read < 4) return null;
-    if (buf.slice(0, 4).toString('binary') === '%PDF') return 'application/pdf';
-    if (buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47) return 'image/png';
-    if (buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) return 'image/jpeg';
-    return null;
-  } catch {
-    return null;
-  } finally {
-    if (fd !== null) {
-      try {
-        fs.closeSync(fd);
-      } catch {
-        /* ignore */
-      }
-    }
-  }
-}
-
-/**
  * Resolve a stored fileUrl to an absolute path through the ONE shared uploads
  * resolver. This is the same function the Official Record Book generator uses, so
  * a file that can be previewed in Student Documents can also be embedded as an
@@ -168,7 +140,7 @@ async function createWatermarkedCopy(
 
     const watermarkedName = watermarkedFileNameFor(storedFilename);
     const watermarkedPath = path.join(UPLOADS_DIR, watermarkedName);
-    fs.writeFileSync(watermarkedPath, result.buffer);
+    fs.writeFileSync(watermarkedPath, result.buffer, { mode: 0o600 });
 
     return {
       watermarkedFileUrl: `/uploads/documents/${watermarkedName}`,
@@ -232,7 +204,7 @@ async function ensureWatermarkedCopy(doc: any): Promise<string | null> {
 
     const watermarkedName = watermarkedFileNameFor(path.basename(originalPath));
     const watermarkedPath = path.join(UPLOADS_DIR, watermarkedName);
-    fs.writeFileSync(watermarkedPath, result.buffer);
+    fs.writeFileSync(watermarkedPath, result.buffer, { mode: 0o600 });
 
     doc.watermarkedFileUrl = `/uploads/documents/${watermarkedName}`;
     doc.watermarkStatus = 'applied';
@@ -478,7 +450,7 @@ export async function uploadDocument(req: AuthRequest, res: Response) {
     }
 
     // Verify real file content, not just the declared MIME type.
-    const actualType = sniffFileType(file.path);
+    const actualType = sniffStoredFileType(file.path);
     if (!actualType || !ALLOWED_MIME.includes(actualType)) {
       cleanup();
       return sendError(
@@ -637,7 +609,7 @@ export async function uploadDocument(req: AuthRequest, res: Response) {
   } catch (err: any) {
     cleanup();
     console.error('uploadDocument error:', err);
-    return sendError(res, 'Failed to save document metadata: ' + err.message, 500);
+    return sendError(res, 'Failed to save document metadata.', 500);
   }
 }
 

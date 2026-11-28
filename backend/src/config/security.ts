@@ -31,6 +31,20 @@ export function parseAllowedOrigins(raw: string | undefined | null): string[] {
 }
 
 /**
+ * Render's `fromService.property: host` resolves to a bare hostname (for example
+ * `app.onrender.com`), while a browser sends `Origin: https://app.onrender.com`.
+ * Comparing those literally silently blocked every request from the blueprint's
+ * own frontend. Host-only entries are therefore completed to HTTPS origins;
+ * explicit http/https origins and the wildcard are left untouched.
+ */
+export function normalizeAllowedOrigins(origins: string[]): string[] {
+  return origins.map((origin) => {
+    if (origin === '*' || /^https?:\/\//i.test(origin)) return origin;
+    return `https://${origin}`;
+  });
+}
+
+/**
  * CORS policy.
  *
  * `CLIENT_URL` is documented in `backend/.env.example` as the production CORS
@@ -49,7 +63,7 @@ export function buildCorsOptions(
   clientUrl?: string | null,
   isProduction: boolean = false
 ): CorsOptions {
-  const allowed = parseAllowedOrigins(clientUrl);
+  const allowed = normalizeAllowedOrigins(parseAllowedOrigins(clientUrl));
   const explicitWildcard = allowed.includes('*');
 
   // Explicit operator opt-in to a wildcard (e.g. CLIENT_URL=*). This is only

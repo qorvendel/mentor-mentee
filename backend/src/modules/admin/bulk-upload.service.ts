@@ -12,6 +12,14 @@ import { logAudit } from '../../middleware/audit.middleware.js';
 import { toIdString } from '../../utils/access.util.js';
 import { isValidId } from '../../services/localId.js';
 import { ALL_BLOOD_GROUPS, parseBloodGroup } from '../../utils/bloodGroup.util.js';
+import {
+  academicYearOptionsFromBatches,
+  currentAcademicYear,
+  isValidAcademicYear,
+  normalizeAcademicYear,
+} from '../../utils/academicYear.util.js';
+import { generateTemporaryPassword } from '../../utils/temporary-password.util.js';
+import { neutralizeCsvFormula } from '../../utils/csv-safety.util.js';
 
 export type RowStatus = 'VALID' | 'INVALID' | 'DUPLICATE' | 'ALREADY_EXISTS';
 
@@ -20,6 +28,8 @@ export interface BulkPreviewRow {
   identifier: string;
   name: string;
   department: string;
+  /** Explains a case/whitespace resolution or an unknown department in the preview. */
+  departmentNote?: string;
   status: RowStatus;
   reason: string;
   rawData?: Record<string, any>;
@@ -35,9 +45,64 @@ export interface BulkSummary {
   readyForImport: number;
 }
 
+export interface FacultyDepartmentOption {
+  id: string;
+  code: string;
+  name: string;
+}
+
+export interface DetectedDepartment {
+  rawName: string;
+  key: string;
+  rowCount: number;
+  rowNumbers: number[];
+  status: 'MATCHED' | 'MAPPED' | 'UNMATCHED';
+  canonicalName?: string;
+  canonicalCode?: string;
+  departmentId?: string;
+  /** Human-readable explanation of an automatic resolution or a pending mapping. */
+  note?: string;
+  /** Similar master entries; suggestions are never applied without Admin confirmation. */
+  suggestions?: FacultyDepartmentOption[];
+}
+
+export interface DepartmentDuplicateGroup {
+  key: string;
+  variants: string[];
+  rowNumbers: number[];
+}
+
+export interface FacultyDepartmentResolution {
+  detected: DetectedDepartment[];
+  matched: number;
+  mapped: number;
+  unmatched: number;
+  duplicateGroups: DepartmentDuplicateGroup[];
+  availableDepartments: FacultyDepartmentOption[];
+}
+
+export type FacultyDepartmentMapping =
+  | { source: string; action: 'map'; departmentId: string }
+  | {
+      source: string;
+      action: 'create';
+      code: string;
+      name: string;
+      /** Required, explicit opt-in; nothing is created from a bare upload value. */
+      confirm: true;
+    };
+
+export interface FacultyValidationOptions {
+  mappings?: FacultyDepartmentMapping[];
+  adminUserId?: string;
+  req?: any;
+}
+
 export interface ValidationResponse {
   summary: BulkSummary;
   rows: BulkPreviewRow[];
+  /** Faculty only: every distinct uploaded department and how it was resolved. */
+  departments?: FacultyDepartmentResolution;
 }
 
 export interface BulkImportResultRow {
@@ -47,6 +112,8 @@ export interface BulkImportResultRow {
   department?: string;
   status: 'Imported' | 'Skipped' | 'Failed';
   reason: string;
+  /** One-time generated credential, returned ONLY on a successful import row. */
+  temporaryPassword?: string;
   rawData?: Record<string, any>;
 }
 
@@ -98,6 +165,7 @@ export const STUDENT_TEMPLATE_COLUMNS: TemplateColumn[] = [
   { header: 'Register No.', key: 'registerNo', width: 16 },
   { header: 'Department', key: 'department', width: 16 },
   { header: 'Academic Batch', key: 'academicBatch', width: 16 },
+  { header: 'Academic Year', key: 'academicYear', width: 14 },
   { header: 'Year', key: 'year', width: 8 },
   { header: 'Section', key: 'section', width: 9 },
   { header: 'Residential Status', key: 'residentialStatus', width: 18 },
@@ -255,6 +323,54 @@ function refRange(colLetter: string, count: number): string {
   return `'Reference Values'!$${colLetter}$2:$${colLetter}$${Math.max(2, count + 1)}`;
 }
 
+/** One clearly marked, never-importable sample row, shared by XLSX and CSV. */
+function studentTemplateSample(
+  deptCodes: string[],
+  batchNames: string[]
+): Record<string, string> {
+  return {
+    studentName: 'Sample Student',
+    registerNo: 'SAMPLE001',
+    department: deptCodes[0] || 'CSE',
+    academicBatch: batchNames[0] || '2023-2027',
+    academicYear: currentAcademicYear(),
+    year: '2',
+    section: 'A',
+    residentialStatus: 'Hosteller',
+    bloodGroup: 'A+',
+    mobile: '9000000000',
+    dateOfBirth: '2006-01-01',
+    emailAddress: 'sample.student@example.com',
+    fatherName: 'Sample Father',
+    fatherContact: '9000000001',
+    fatherJob: 'Sample Occupation',
+    motherName: 'Sample Mother',
+    motherContact: '9000000002',
+    motherJob: 'Sample Occupation',
+    permanentAddress: 'Sample Address',
+    tenthMark: '450/500',
+    tenthSchool: 'Sample Higher Secondary School',
+    twelfthMark: '500/600',
+    twelfthSchool: 'Sample Higher Secondary School',
+    tneaCutoff: '150',
+    admissionMode: 'Management',
+    scholarship: 'None',
+  };
+}
+
+function facultyTemplateSample(deptCodes: string[]): Record<string, string> {
+  return {
+    facultyName: 'Sample Faculty',
+    employeeId: 'SAMPLEFAC001',
+    department: deptCodes[0] || 'CSE',
+    designation: REFERENCE_DESIGNATIONS[1],
+    mobile: '9000000010',
+    emailAddress: 'sample.faculty@example.com',
+    cabinLocation: 'Faculty Cabin',
+    username: 'sample.faculty',
+  };
+}
+
 export async function generateStudentTemplate(): Promise<Buffer> {
   const workbook = new ExcelJS.Workbook();
   workbook.creator = 'KSRCE Digital Mentor–Mentee Management System';
@@ -265,6 +381,7 @@ export async function generateStudentTemplate(): Promise<Buffer> {
   const deptCodes = depts.map((d: any) => String(d.code || '')).filter(Boolean);
   const deptNames = depts.map((d: any) => String(d.name || '')).filter(Boolean);
   const batchNames = batches.map((b: any) => String(b.name || '')).filter(Boolean);
+  const academicYears = academicYearOptionsFromBatches(batches as any);
 
   /* ---- Sheet 1: Instructions ------------------------------------------ */
   buildInstructionsSheet(workbook, [
@@ -284,17 +401,18 @@ export async function generateStudentTemplate(): Promise<Buffer> {
     { kind: 'numbered', text: '2. Do NOT merge cells anywhere in the "Students" sheet.' },
     { kind: 'numbered', text: '3. Enter exactly one student per row, starting from row 2.' },
     { kind: 'numbered', text: '4. Do not leave the mandatory fields empty (see the list below).' },
-    { kind: 'numbered', text: '5. Use only valid Department / Academic Batch / Year / Section values (drop-downs are provided; the live lists are on the "Reference Values" sheet).' },
-    { kind: 'numbered', text: '6. Register No. must be unique. Register Nos. that already exist in the system are reported as ALREADY_EXISTS and are never overwritten.' },
-    { kind: 'numbered', text: '7. Dates use YYYY-MM-DD (e.g. 2006-01-01). Marks accept a plain number (450) or a scored-out form (450/500).' },
-    { kind: 'numbered', text: '8. Save the file as .xlsx before uploading. Maximum upload size is 10 MB.' },
+    { kind: 'numbered', text: '5. Use only valid Department / Academic Batch / Academic Year / Year / Section values (drop-downs are provided; the live lists are on the "Reference Values" sheet).' },
+    { kind: 'numbered', text: '6. Academic Year is mandatory and must be a consecutive July–June session in YYYY-YYYY format (e.g. 2026-2027).' },
+    { kind: 'numbered', text: '7. Register No. must be unique. Register Nos. that already exist in the system are reported as ALREADY_EXISTS and are never overwritten.' },
+    { kind: 'numbered', text: '8. Dates use YYYY-MM-DD (e.g. 2006-01-01). Marks accept a plain number (450) or a scored-out form (450/500).' },
+    { kind: 'numbered', text: '9. Save the file as .xlsx before uploading. Maximum upload size is 10 MB.' },
     { kind: 'spacer' },
     { kind: 'heading', text: 'MANDATORY FIELDS' },
-    { kind: 'bullet', text: 'Register No., Student Name, Department, Academic Batch.' },
+    { kind: 'bullet', text: 'Register No., Student Name, Department, Academic Batch, Academic Year.' },
     { kind: 'text', text: 'All other columns are optional, but any value you do supply must be valid — an invalid value marks the whole row INVALID.' },
     { kind: 'spacer' },
     { kind: 'heading', text: 'COLUMN SECTIONS (same order as the header row)' },
-    { kind: 'bullet', text: 'Section 1 — Student Basic Information: Student Name, Register No., Department, Academic Batch, Year, Section, Residential Status, Blood Group, Mobile.' },
+    { kind: 'bullet', text: 'Section 1 — Student Basic Information: Student Name, Register No., Department, Academic Batch, Academic Year, Year, Section, Residential Status, Blood Group, Mobile.' },
     { kind: 'bullet', text: 'Section 2 — Personal & Family Information: Date of Birth, Email Address, Father’s Name, Father Contact, Father’s Occupation / Job, Mother’s Name, Mother Contact, Mother’s Occupation / Job, Permanent Address.' },
     { kind: 'bullet', text: 'Section 3 — Schooling & Admission Particulars: 10th Mark, 10th School, 12th Mark, 12th School, TNEA Cut-off Mark, Admission Mode, Scholarship Details.' },
     { kind: 'spacer' },
@@ -323,44 +441,18 @@ export async function generateStudentTemplate(): Promise<Buffer> {
   }));
   styleHeaderRow(sheet.getRow(1));
 
-  const sampleValues: Record<string, string> = {
-    studentName: 'Sample Student',
-    registerNo: 'SAMPLE001',
-    department: deptCodes[0] || 'CSE',
-    academicBatch: batchNames[0] || '2023-2027',
-    year: '2',
-    section: 'A',
-    residentialStatus: 'Hosteller',
-    bloodGroup: 'A+',
-    mobile: '9000000000',
-    dateOfBirth: '2006-01-01',
-    emailAddress: 'sample.student@example.com',
-    fatherName: 'Sample Father',
-    fatherContact: '9000000001',
-    fatherJob: 'Sample Occupation',
-    motherName: 'Sample Mother',
-    motherContact: '9000000002',
-    motherJob: 'Sample Occupation',
-    permanentAddress: 'Sample Address',
-    tenthMark: '450/500',
-    tenthSchool: 'Sample Higher Secondary School',
-    twelfthMark: '500/600',
-    twelfthSchool: 'Sample Higher Secondary School',
-    tneaCutoff: '150',
-    admissionMode: 'Management',
-    scholarship: 'None',
-  };
-  const sampleRow = sheet.addRow(sampleValues);
+  const sampleRow = sheet.addRow(studentTemplateSample(deptCodes, batchNames));
   styleSampleRow(sampleRow);
 
   // Controlled fields get Excel drop-downs sourced from the Reference Values sheet.
   applyListValidation(sheet, 'department', refRange('A', deptCodes.length));
   applyListValidation(sheet, 'academicBatch', refRange('C', batchNames.length));
-  applyListValidation(sheet, 'year', refRange('D', REFERENCE_YEARS.length));
-  applyListValidation(sheet, 'section', refRange('E', REFERENCE_SECTIONS.length));
-  applyListValidation(sheet, 'residentialStatus', refRange('F', REFERENCE_RESIDENTIAL.length));
-  applyListValidation(sheet, 'bloodGroup', refRange('G', REFERENCE_BLOOD_GROUPS.length));
-  applyListValidation(sheet, 'admissionMode', refRange('H', REFERENCE_ADMISSION_MODES.length));
+  applyListValidation(sheet, 'academicYear', refRange('D', academicYears.length));
+  applyListValidation(sheet, 'year', refRange('E', REFERENCE_YEARS.length));
+  applyListValidation(sheet, 'section', refRange('F', REFERENCE_SECTIONS.length));
+  applyListValidation(sheet, 'residentialStatus', refRange('G', REFERENCE_RESIDENTIAL.length));
+  applyListValidation(sheet, 'bloodGroup', refRange('H', REFERENCE_BLOOD_GROUPS.length));
+  applyListValidation(sheet, 'admissionMode', refRange('Y', REFERENCE_ADMISSION_MODES.length));
 
   /* ---- Sheet 3: Reference Values --------------------------------------- */
   const refSheet = workbook.addWorksheet('Reference Values', { views: [{ showGridLines: false }] });
@@ -368,6 +460,7 @@ export async function generateStudentTemplate(): Promise<Buffer> {
     { header: 'Department Code', key: 'deptCode', width: 20 },
     { header: 'Department Name', key: 'deptName', width: 46 },
     { header: 'Academic Batch', key: 'batch', width: 18 },
+    { header: 'Academic Year', key: 'academicYear', width: 16 },
     { header: 'Year', key: 'year', width: 8 },
     { header: 'Section', key: 'section', width: 10 },
     { header: 'Residential Status', key: 'residential', width: 18 },
@@ -379,6 +472,7 @@ export async function generateStudentTemplate(): Promise<Buffer> {
   const refRows = Math.max(
     deptCodes.length,
     batchNames.length,
+    academicYears.length,
     REFERENCE_YEARS.length,
     REFERENCE_SECTIONS.length,
     REFERENCE_RESIDENTIAL.length,
@@ -390,6 +484,7 @@ export async function generateStudentTemplate(): Promise<Buffer> {
       deptCode: deptCodes[i] || '',
       deptName: deptNames[i] || '',
       batch: batchNames[i] || '',
+      academicYear: academicYears[i] || '',
       year: REFERENCE_YEARS[i] || '',
       section: REFERENCE_SECTIONS[i] || '',
       residential: REFERENCE_RESIDENTIAL[i] || '',
@@ -475,16 +570,7 @@ export async function generateFacultyTemplate(): Promise<Buffer> {
   }));
   styleHeaderRow(sheet.getRow(1));
 
-  const sampleRow = sheet.addRow({
-    facultyName: 'Sample Faculty',
-    employeeId: 'SAMPLEFAC001',
-    department: deptCodes[0] || 'CSE',
-    designation: REFERENCE_DESIGNATIONS[1],
-    mobile: '9000000010',
-    emailAddress: 'sample.faculty@example.com',
-    cabinLocation: 'Faculty Cabin',
-    username: 'sample.faculty',
-  });
+  const sampleRow = sheet.addRow(facultyTemplateSample(deptCodes));
   styleSampleRow(sampleRow);
 
   applyListValidation(sheet, 'department', refRange('A', deptCodes.length));
@@ -517,6 +603,105 @@ export async function generateFacultyTemplate(): Promise<Buffer> {
 }
 
 /* -------------------------------------------------------------------------
+ * CSV templates and parser
+ * -------------------------------------------------------------------------
+ * CSV uses the exact same header constants, live department/batch master and
+ * sample rows as the Excel templates. RFC-4180 quoting and a UTF-8 BOM keep
+ * names with commas/unicode intact in Excel.
+ * ------------------------------------------------------------------------- */
+
+function escapeCsvCell(value: unknown): string {
+  const text = neutralizeCsvFormula(value === null || value === undefined ? '' : String(value));
+  return /[",\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
+}
+
+function toCsvBuffer(
+  columns: Array<{ header: string; key: string }>,
+  sample: Record<string, string>
+): Buffer {
+  const lines = [
+    columns.map((c) => escapeCsvCell(c.header)).join(','),
+    columns.map((c) => escapeCsvCell(sample[c.key] || '')).join(','),
+  ];
+  return Buffer.from(`\uFEFF${lines.join('\r\n')}\r\n`, 'utf8');
+}
+
+export async function generateStudentCsvTemplate(): Promise<Buffer> {
+  const [depts, batches] = await Promise.all([Department.find({}), Batch.find({})]);
+  const deptCodes = depts.map((d: any) => String(d.code || '')).filter(Boolean);
+  const batchNames = batches.map((b: any) => String(b.name || '')).filter(Boolean);
+  return toCsvBuffer(STUDENT_TEMPLATE_COLUMNS, studentTemplateSample(deptCodes, batchNames));
+}
+
+export async function generateFacultyCsvTemplate(): Promise<Buffer> {
+  const depts = await Department.find({});
+  const deptCodes = depts.map((d: any) => String(d.code || '')).filter(Boolean);
+  return toCsvBuffer(FACULTY_TEMPLATE_COLUMNS, facultyTemplateSample(deptCodes));
+}
+
+/** RFC-4180 field parser (quoted commas, doubled quotes and embedded newlines). */
+export function parseCsv(buffer: Buffer): { headers: string[]; dataRows: string[][] } {
+  const text = buffer.toString('utf8').replace(/^\uFEFF/, '');
+  const records: string[][] = [];
+  let field = '';
+  let row: string[] = [];
+  let inQuotes = false;
+
+  const pushField = () => {
+    row.push(field);
+    field = '';
+  };
+  const pushRow = () => {
+    pushField();
+    if (row.some((cell) => cell.trim() !== '')) records.push(row);
+    row = [];
+  };
+
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (inQuotes) {
+      if (ch === '"') {
+        if (text[i + 1] === '"') {
+          field += '"';
+          i++;
+        } else {
+          inQuotes = false;
+        }
+      } else {
+        field += ch;
+      }
+      continue;
+    }
+    if (ch === '"') {
+      inQuotes = true;
+    } else if (ch === ',') {
+      pushField();
+    } else if (ch === '\r') {
+      if (text[i + 1] === '\n') i++;
+      pushRow();
+    } else if (ch === '\n') {
+      pushRow();
+    } else {
+      field += ch;
+    }
+  }
+  if (field !== '' || row.length > 0) pushRow();
+
+  const headers = records.length > 0 ? records[0].map((cell) => cell.trim()) : [];
+  return { headers, dataRows: records.slice(1) };
+}
+
+/** Adapt parsed CSV rows to the same ExcelJS worksheet API the validators use. */
+function worksheetFromCsv(buffer: Buffer, sheetName: string): ExcelJS.Worksheet {
+  const { headers, dataRows } = parseCsv(buffer);
+  const workbook = new ExcelJS.Workbook();
+  const sheet = workbook.addWorksheet(sheetName);
+  if (headers.length > 0) sheet.addRow(headers);
+  for (const cells of dataRows) sheet.addRow(cells);
+  return sheet;
+}
+
+/* -------------------------------------------------------------------------
  * Helper: Normalized Cell Value Reader
  * ------------------------------------------------------------------------- */
 
@@ -524,18 +709,37 @@ function getCellValue(cell: ExcelJS.Cell | undefined): string {
   if (!cell || cell.value === null || cell.value === undefined) return '';
   const val = cell.value;
   if (typeof val === 'object') {
+    if (val instanceof Date) {
+      return Number.isNaN(val.getTime()) ? '' : val.toISOString().split('T')[0];
+    }
+    if ('richText' in val && Array.isArray((val as any).richText)) {
+      return (val as any).richText.map((p: any) => String(p?.text ?? '')).join('').trim();
+    }
     if ('text' in val && typeof (val as any).text === 'string') {
       return (val as any).text.trim();
     }
     if ('result' in val && val.result !== undefined && val.result !== null) {
       return String(val.result).trim();
     }
-    if (val instanceof Date) {
-      return val.toISOString().split('T')[0];
-    }
     return String(val).trim();
   }
+  // Numeric Excel cells (e.g. a 10-digit mobile number) must keep every digit
+  // and must not be rounded or rendered in exponential notation.
+  if (typeof val === 'number' && Number.isFinite(val)) {
+    return String(val);
+  }
   return String(val).trim();
+}
+
+/**
+ * A merged header cell stores its value only in the master cell. Read through
+ * the master so an uploaded sheet with a merged title row can still be parsed.
+ */
+function getHeaderCellValue(sheet: ExcelJS.Worksheet, row: number, col: number): string {
+  const cell = sheet.getCell(row, col);
+  if (cell.value !== null && cell.value !== undefined) return getCellValue(cell);
+  const master = (cell as any).master as ExcelJS.Cell | undefined;
+  return master ? getCellValue(master) : '';
 }
 
 function normalizeKey(str: string): string {
@@ -577,6 +781,33 @@ function normalizeSection(raw: string): string {
  * 1b. Cell value parsers (shared by both validators)
  * ------------------------------------------------------------------------- */
 
+/**
+ * Preview wording for department reference resolution. The stored department
+ * is always the canonical master record; this only explains what happened to
+ * the uploaded text (case/whitespace variants are resolved, never created).
+ */
+function describeDepartmentInput(
+  deptVal: string,
+  resolvedDept: any,
+  mapping?: FacultyDepartmentMapping
+): string | undefined {
+  const entered = deptVal.trim();
+  if (!entered) return undefined;
+  if (!resolvedDept) {
+    return `Entered "${entered}" does not match any department in the master list — map it below before importing`;
+  }
+  if (mapping) {
+    const verb = mapping.action === 'create' ? 'Created and mapped' : 'Admin-mapped';
+    return `${verb} "${entered}" resolved to ${resolvedDept.name} (${resolvedDept.code})`;
+  }
+  // Anything other than an exact canonical code/name is called out so an
+  // Admin can see how a padded or differently-cased value was interpreted.
+  if (entered !== resolvedDept.code && entered !== resolvedDept.name) {
+    return `Entered "${entered}" resolved to ${resolvedDept.name} (${resolvedDept.code})`;
+  }
+  return undefined;
+}
+
 /** Pick the first alias that exists in the (normalised) header map. */
 function pickCol(map: Map<string, number>, aliases: string[]): number | undefined {
   for (const alias of aliases) {
@@ -584,6 +815,137 @@ function pickCol(map: Map<string, number>, aliases: string[]): number | undefine
     if (idx !== undefined) return idx;
   }
   return undefined;
+}
+
+/** Header aliases are names, not department data — adding one never creates a department. */
+const STUDENT_HEADER_ALIASES: Record<string, string[]> = {
+  register: ['registerno', 'registernumber', 'regno', 'register', 'rollno'],
+  name: ['studentname', 'fullname', 'name', 'studentfullname'],
+  department: ['department', 'dept', 'deptcode', 'departmentname'],
+  batch: ['academicbatch', 'batch', 'batchname'],
+  academicYear: ['academicyear', 'academicyearofstudy', 'ay'],
+  email: ['emailaddress', 'email', 'studentemail', 'emailid', 'mailid', 'officialemail'],
+  mobile: ['mobile', 'mobilenumber', 'phone', 'contactnumber', 'phonenumber'],
+  year: ['year', 'yearofstudy'],
+  section: ['section', 'sec'],
+  dob: ['dateofbirth', 'dob'],
+  residential: ['residentialstatus', 'residentialtype', 'residential'],
+  blood: ['bloodgroup', 'blood'],
+  fatherName: ['fathersname', 'fathername'],
+  fatherContact: ['fathercontact', 'fatherphone', 'fathermobile'],
+  fatherJob: ['fathersoccupationjob', 'fatheroccupation', 'fathersjob'],
+  motherName: ['mothersname', 'mothername'],
+  motherContact: ['mothercontact', 'motherphone', 'mothermobile'],
+  motherJob: ['mothersoccupationjob', 'motheroccupation', 'mothersjob'],
+  address: ['permanentaddress', 'address', 'permanentplace'],
+  tenthMark: ['10thmark', 'tenthmark', 'sslcmark'],
+  tenthSchool: ['10thschool', 'tenthschool'],
+  twelfthMark: ['12thmark', 'twelfthmark', 'hscmark', 'plustwomark'],
+  twelfthSchool: ['12thschool', 'twelfthschool', 'plustwoschool'],
+  cutoff: ['tneacutoffmark', 'tneacutoff', 'cutoffmark', 'cutoff'],
+  admission: ['admissionmode', 'admissiontype'],
+  scholarship: ['scholarshipdetails', 'scholarship'],
+};
+
+const FACULTY_HEADER_ALIASES: Record<string, string[]> = {
+  employee: ['employeeid', 'empid', 'facultyid', 'employeecode'],
+  name: ['facultyname', 'fullname', 'name', 'facultyfullname'],
+  department: ['department', 'dept', 'deptcode', 'departmentname'],
+  designation: ['designation', 'role', 'designationname'],
+  mobile: ['mobile', 'phonenumber', 'phone', 'contactnumber', 'mobilenumber'],
+  email: [
+    'emailaddress',
+    'email',
+    'facultyemail',
+    'facultyemailid',
+    'emailid',
+    'mailid',
+    'officialemail',
+    'officialemailaddress',
+    'collegeemail',
+  ],
+  cabin: ['cabinlocation', 'cabin', 'room'],
+  username: ['username', 'loginid', 'userid'],
+  dateOfJoining: ['dateofjoining', 'joiningdate', 'doj'],
+};
+
+/** Broader fallback for alternative spellings that still clearly name the field. */
+const HEADER_PATTERNS: Record<string, RegExp> = {
+  email: /email|mailaddress|mailid/,
+  mobile: /mobile|phone|contact/,
+  department: /department|^dept/,
+  name: /name/,
+  register: /register|rollno/,
+  employee: /employee|empid|facultyid/,
+  dateOfJoining: /dateofjoining|joiningdate|^doj/,
+};
+
+interface HeaderInfo {
+  rowNumber: number;
+  headers: string[];
+  columns: Map<string, number>;
+  hasRecognizedHeaders: boolean;
+}
+
+/**
+ * Real uploads often carry a merged title/banner above the actual header row.
+ * Find the best header row by counting recognised field names instead of
+ * assuming row 1; CSV files and the generated templates still resolve to row 1.
+ */
+function detectHeaderRow(
+  sheet: ExcelJS.Worksheet,
+  aliases: Record<string, string[]>
+): HeaderInfo {
+  const maxRow = Math.min(sheet.rowCount, 10);
+  let best: HeaderInfo = {
+    rowNumber: 1,
+    headers: [],
+    columns: new Map(),
+    hasRecognizedHeaders: false,
+  };
+  let bestScore = 0;
+
+  for (let r = 1; r <= maxRow; r++) {
+    const columns = new Map<string, number>();
+    const headers: string[] = [];
+    for (let c = 1; c <= sheet.columnCount; c++) {
+      const raw = getHeaderCellValue(sheet, r, c);
+      if (!raw) continue;
+      headers.push(raw);
+      const key = normalizeKey(raw);
+      if (key && !columns.has(key)) columns.set(key, c);
+    }
+    const score = Object.values(aliases).filter((list) =>
+      list.some((alias) => columns.has(alias))
+    ).length;
+    if (score > bestScore) {
+      bestScore = score;
+      best = {
+        rowNumber: r,
+        headers,
+        columns,
+        hasRecognizedHeaders: score > 0,
+      };
+    }
+  }
+  return best;
+}
+
+/** Positional indexes apply only to genuinely headerless legacy files. */
+function resolveColumn(
+  info: HeaderInfo,
+  aliases: string[],
+  pattern?: RegExp,
+  legacyIndex?: number
+): number | undefined {
+  const exact = pickCol(info.columns, aliases);
+  if (exact !== undefined) return exact;
+  if (pattern) {
+    for (const [key, idx] of info.columns) {
+      if (pattern.test(key)) return idx;
+    }
+  }
+  return info.hasRecognizedHeaders ? undefined : legacyIndex;
 }
 
 /**
@@ -635,28 +997,55 @@ function parseMarkValue(raw: string): { value: number | null; of: number | null 
   return { value: Number.isFinite(n) ? n : null, of: null };
 }
 
-/** Indian mobile: 10 digits (optionally +91 / 0 prefixed) → digits, else null. */
-function parseContactNumber(raw: string): string | null {
-  let v = (raw || '').trim().replace(/[\s\-().]/g, '');
-  if (!v) return null;
-  v = v.replace(/^\+?91/, '').replace(/^0/, '');
-  return /^\d{10}$/.test(v) ? v : null;
+/**
+ * Indian mobile: the FINAL normalised value must be exactly 10 digits.
+ * A country/STD prefix is removed only when doing so still yields 10 digits —
+ * a genuine 10-digit number that happens to start with 91 (e.g. 9171346521)
+ * must never be truncated into an 8-digit false negative.
+ */
+export function parseContactNumber(raw: unknown): string | null {
+  let v = String(raw ?? '')
+    .trim()
+    .replace(/[\s\-().]/g, '')
+    .replace(/^\+/, '');
+  if (!/^\d+$/.test(v)) return null;
+  if (/^\d{10}$/.test(v)) return v;
+  const withoutPrefix = v.replace(/^(?:\+?91|0)/, '');
+  return /^\d{10}$/.test(withoutPrefix) ? withoutPrefix : null;
 }
 
-/** Date cell / "YYYY-MM-DD" / "DD/MM/YYYY" → ISO yyyy-mm-dd, else null. */
-function parseIsoDate(raw: string): string | null {
+/** Build an ISO date without rolling an out-of-range day/month into the next month. */
+function isoDateParts(year: number, month: number, day: number): string | null {
+  if (!Number.isInteger(year) || !Number.isInteger(month) || !Number.isInteger(day)) return null;
+  if (year < 1900 || year > 2100 || month < 1 || month > 12 || day < 1 || day > 31) return null;
+  const d = new Date(Date.UTC(year, month - 1, day));
+  if (Number.isNaN(d.getTime())) return null;
+  if (d.getUTCFullYear() !== year || d.getUTCMonth() !== month - 1 || d.getUTCDate() !== day) {
+    return null;
+  }
+  return d.toISOString().slice(0, 10);
+}
+
+/**
+ * Date cell / "YYYY-MM-DD" / "DD/MM/YYYY" / "DD.MM.YYYY" → ISO yyyy-mm-dd.
+ * A value containing an e-mail address is deliberately rejected: date and
+ * e-mail columns stay separate and one is never mined out of the other.
+ */
+export function parseIsoDate(raw: string): string | null {
   const v = (raw || '').trim();
-  if (!v) return null;
-  const dmy = v.match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{4})$/);
+  if (!v || v.includes('@')) return null;
+  const dmy = v.match(/^(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})$/);
   if (dmy) {
-    const d = new Date(Date.UTC(Number(dmy[3]), Number(dmy[2]) - 1, Number(dmy[1])));
-    return Number.isNaN(d.getTime()) ? null : d.toISOString().slice(0, 10);
+    return isoDateParts(Number(dmy[3]), Number(dmy[2]), Number(dmy[1]));
   }
   const iso = v.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/);
   if (iso) {
-    const d = new Date(Date.UTC(Number(iso[1]), Number(iso[2]) - 1, Number(iso[3])));
-    if (Number.isNaN(d.getTime())) return null;
-    return d.toISOString().slice(0, 10);
+    return isoDateParts(Number(iso[1]), Number(iso[2]), Number(iso[3]));
+  }
+  // Excel serial date, when a joining-date cell was typed as a number.
+  if (/^\d{4,5}$/.test(v)) {
+    const d = new Date(Date.UTC(1899, 11, 30) + Number(v) * 86400000);
+    return Number.isNaN(d.getTime()) ? null : d.toISOString().slice(0, 10);
   }
   const d = new Date(v);
   return Number.isNaN(d.getTime()) ? null : d.toISOString().slice(0, 10);
@@ -681,9 +1070,15 @@ export async function validateStudentExcel(buffer: Buffer): Promise<ValidationRe
   } catch (err: any) {
     throw new Error('Corrupted or unreadable Excel (.xlsx) file.');
   }
-
   // The student template opens with an "Instructions" sheet — never assume sheet 0.
-  const sheet = pickDataSheet(workbook, 'Students');
+  return await validateStudentSheet(pickDataSheet(workbook, 'Students'));
+}
+
+export async function validateStudentCsv(buffer: Buffer): Promise<ValidationResponse> {
+  return await validateStudentSheet(worksheetFromCsv(buffer, 'Students'));
+}
+
+async function validateStudentSheet(sheet: ExcelJS.Worksheet | undefined): Promise<ValidationResponse> {
   if (!sheet || sheet.rowCount < 2) {
     return {
       summary: {
@@ -732,78 +1127,71 @@ export async function validateStudentExcel(buffer: Buffer): Promise<ValidationRe
     existingUsers.map((u: any) => String(u.username || '').toLowerCase().trim()).filter(Boolean)
   );
 
-  // Parse header row
-  const headerRow = sheet.getRow(1);
-  const colIndexMap = new Map<string, number>();
-  headerRow.eachCell((cell, colNumber) => {
-    const raw = getCellValue(cell);
-    if (raw) {
-      colIndexMap.set(normalizeKey(raw), colNumber);
-    }
-  });
+  // Locate the real header row (it may sit below a merged banner row).
+  const header = detectHeaderRow(sheet, STUDENT_HEADER_ALIASES);
+  const a = STUDENT_HEADER_ALIASES;
 
-  /* Column lookup — the 25-column template headers (normalised) first, then
-   * legacy aliases so files made with the older templates still parse. */
-  const regCol =
-    pickCol(colIndexMap, ['registerno', 'registernumber', 'regno', 'register']) ?? 1;
-  const nameCol =
-    pickCol(colIndexMap, ['studentname', 'fullname', 'name']) ?? 2;
-  const deptCol =
-    pickCol(colIndexMap, ['department', 'dept', 'deptcode']) ?? 3;
-  const batchCol =
-    pickCol(colIndexMap, ['academicbatch', 'batch', 'batchname']) ?? 4;
-  const emailCol = pickCol(colIndexMap, ['emailaddress', 'email', 'studentemail']);
-  const mobileCol = pickCol(colIndexMap, ['mobile', 'mobilenumber', 'phone', 'contactnumber']);
-  const yearCol = pickCol(colIndexMap, ['year', 'yearofstudy']);
-  const secCol = pickCol(colIndexMap, ['section', 'sec']);
-  const dobCol = pickCol(colIndexMap, ['dateofbirth', 'dob']);
-  const residentialCol = pickCol(colIndexMap, ['residentialstatus', 'residentialtype', 'residential']);
-  const bloodCol = pickCol(colIndexMap, ['bloodgroup', 'blood']);
-  const fatherNameCol = pickCol(colIndexMap, ['fathersname', 'fathername']);
-  const fatherContactCol = pickCol(colIndexMap, ['fathercontact', 'fatherphone', 'fathermobile']);
-  const fatherJobCol = pickCol(colIndexMap, ['fathersoccupationjob', 'fatheroccupation', 'fathersjob']);
-  const motherNameCol = pickCol(colIndexMap, ['mothersname', 'mothername']);
-  const motherContactCol = pickCol(colIndexMap, ['mothercontact', 'motherphone', 'mothermobile']);
-  const motherJobCol = pickCol(colIndexMap, ['mothersoccupationjob', 'motheroccupation', 'mothersjob']);
-  const addressCol = pickCol(colIndexMap, ['permanentaddress', 'address', 'permanentplace']);
-  const tenthMarkCol = pickCol(colIndexMap, ['10thmark', 'tenthmark', 'sslcmark']);
-  const tenthSchoolCol = pickCol(colIndexMap, ['10thschool', 'tenthschool']);
-  const twelfthMarkCol = pickCol(colIndexMap, ['12thmark', 'twelfthmark', 'hscmark', 'plustwomark']);
-  const twelfthSchoolCol = pickCol(colIndexMap, ['12thschool', 'twelfthschool', 'plustwoschool']);
-  const cutoffCol = pickCol(colIndexMap, ['tneacutoffmark', 'tneacutoff', 'cutoffmark', 'cutoff']);
-  const admissionCol = pickCol(colIndexMap, ['admissionmode', 'admissiontype']);
-  const scholarshipCol = pickCol(colIndexMap, ['scholarshipdetails', 'scholarship']);
+  /* Column lookup — exact/normalised names and clear aliases first; positional
+   * fallbacks apply only to genuinely headerless legacy files. */
+  const regCol = resolveColumn(header, a.register, HEADER_PATTERNS.register, 1);
+  const nameCol = resolveColumn(header, a.name, HEADER_PATTERNS.name, 2);
+  const deptCol = resolveColumn(header, a.department, HEADER_PATTERNS.department, 3);
+  const batchCol = resolveColumn(header, a.batch, undefined, 4);
+  const academicYearCol = resolveColumn(header, a.academicYear);
+  const emailCol = resolveColumn(header, a.email, HEADER_PATTERNS.email);
+  const mobileCol = resolveColumn(header, a.mobile, HEADER_PATTERNS.mobile);
+  const yearCol = resolveColumn(header, a.year);
+  const secCol = resolveColumn(header, a.section);
+  const dobCol = resolveColumn(header, a.dob);
+  const residentialCol = resolveColumn(header, a.residential);
+  const bloodCol = resolveColumn(header, a.blood);
+  const fatherNameCol = resolveColumn(header, a.fatherName);
+  const fatherContactCol = resolveColumn(header, a.fatherContact);
+  const fatherJobCol = resolveColumn(header, a.fatherJob);
+  const motherNameCol = resolveColumn(header, a.motherName);
+  const motherContactCol = resolveColumn(header, a.motherContact);
+  const motherJobCol = resolveColumn(header, a.motherJob);
+  const addressCol = resolveColumn(header, a.address);
+  const tenthMarkCol = resolveColumn(header, a.tenthMark);
+  const tenthSchoolCol = resolveColumn(header, a.tenthSchool);
+  const twelfthMarkCol = resolveColumn(header, a.twelfthMark);
+  const twelfthSchoolCol = resolveColumn(header, a.twelfthSchool);
+  const cutoffCol = resolveColumn(header, a.cutoff);
+  const admissionCol = resolveColumn(header, a.admission);
+  const scholarshipCol = resolveColumn(header, a.scholarship);
 
   const rows: BulkPreviewRow[] = [];
   const seenInFile = new Set<string>();
 
-  for (let r = 2; r <= sheet.rowCount; r++) {
+  for (let r = header.rowNumber + 1; r <= sheet.rowCount; r++) {
     const row = sheet.getRow(r);
-    const regVal = getCellValue(row.getCell(regCol)).toUpperCase();
-    const nameVal = getCellValue(row.getCell(nameCol));
-    const deptVal = getCellValue(row.getCell(deptCol));
-    const batchVal = getCellValue(row.getCell(batchCol));
-    const emailVal = emailCol ? getCellValue(row.getCell(emailCol)) : '';
-    const mobileVal = mobileCol ? getCellValue(row.getCell(mobileCol)) : '';
-    const yearVal = yearCol ? getCellValue(row.getCell(yearCol)) : '';
-    const secVal = secCol ? getCellValue(row.getCell(secCol)) : 'A';
-    const dobVal = dobCol ? getCellValue(row.getCell(dobCol)) : '';
-    const residentialVal = residentialCol ? getCellValue(row.getCell(residentialCol)) : '';
-    const bloodVal = bloodCol ? getCellValue(row.getCell(bloodCol)) : '';
-    const fatherNameVal = fatherNameCol ? getCellValue(row.getCell(fatherNameCol)) : '';
-    const fatherContactVal = fatherContactCol ? getCellValue(row.getCell(fatherContactCol)) : '';
-    const fatherJobVal = fatherJobCol ? getCellValue(row.getCell(fatherJobCol)) : '';
-    const motherNameVal = motherNameCol ? getCellValue(row.getCell(motherNameCol)) : '';
-    const motherContactVal = motherContactCol ? getCellValue(row.getCell(motherContactCol)) : '';
-    const motherJobVal = motherJobCol ? getCellValue(row.getCell(motherJobCol)) : '';
-    const addressVal = addressCol ? getCellValue(row.getCell(addressCol)) : '';
-    const tenthMarkVal = tenthMarkCol ? getCellValue(row.getCell(tenthMarkCol)) : '';
-    const tenthSchoolVal = tenthSchoolCol ? getCellValue(row.getCell(tenthSchoolCol)) : '';
-    const twelfthMarkVal = twelfthMarkCol ? getCellValue(row.getCell(twelfthMarkCol)) : '';
-    const twelfthSchoolVal = twelfthSchoolCol ? getCellValue(row.getCell(twelfthSchoolCol)) : '';
-    const cutoffVal = cutoffCol ? getCellValue(row.getCell(cutoffCol)) : '';
-    const admissionVal = admissionCol ? getCellValue(row.getCell(admissionCol)) : '';
-    const scholarshipVal = scholarshipCol ? getCellValue(row.getCell(scholarshipCol)) : '';
+    const cell = (col?: number) => (col ? getCellValue(row.getCell(col)) : '');
+    const regVal = cell(regCol).toUpperCase();
+    const nameVal = cell(nameCol);
+    const deptVal = cell(deptCol);
+    const batchVal = cell(batchCol);
+    const academicYearRaw = cell(academicYearCol);
+    const emailVal = cell(emailCol);
+    const mobileVal = cell(mobileCol);
+    const yearVal = cell(yearCol);
+    const secVal = cell(secCol) || 'A';
+    const dobVal = cell(dobCol);
+    const residentialVal = cell(residentialCol);
+    const bloodVal = cell(bloodCol);
+    const fatherNameVal = cell(fatherNameCol);
+    const fatherContactVal = cell(fatherContactCol);
+    const fatherJobVal = cell(fatherJobCol);
+    const motherNameVal = cell(motherNameCol);
+    const motherContactVal = cell(motherContactCol);
+    const motherJobVal = cell(motherJobCol);
+    const addressVal = cell(addressCol);
+    const tenthMarkVal = cell(tenthMarkCol);
+    const tenthSchoolVal = cell(tenthSchoolCol);
+    const twelfthMarkVal = cell(twelfthMarkCol);
+    const twelfthSchoolVal = cell(twelfthSchoolCol);
+    const cutoffVal = cell(cutoffCol);
+    const admissionVal = cell(admissionCol);
+    const scholarshipVal = cell(scholarshipCol);
 
     // If whole row is empty, skip
     if (!regVal && !nameVal && !deptVal && !batchVal) {
@@ -834,6 +1222,21 @@ export async function validateStudentExcel(buffer: Buffer): Promise<ValidationRe
     const resolvedBatch = batchMap.get(normalizeReferenceKey(batchVal));
     if (batchVal && !resolvedBatch) {
       issues.push(`Unknown batch: "${batchVal}"`);
+    }
+
+    // Academic Year is mandatory on every row. It is the July–June session
+    // (2026-2027), never the four-year admission cohort stored in Batch.
+    const academicYear = normalizeAcademicYear(academicYearRaw);
+    if (!academicYear) {
+      issues.push(
+        academicYearCol
+          ? 'Academic Year is required (use a consecutive session such as 2026-2027)'
+          : 'Academic Year column is required (use a consecutive session such as 2026-2027)'
+      );
+    } else if (!isValidAcademicYear(academicYear)) {
+      issues.push(
+        `Invalid Academic Year: "${academicYearRaw}" (use a consecutive session such as 2026-2027)`
+      );
     }
 
     // Email validation if supplied
@@ -932,6 +1335,7 @@ export async function validateStudentExcel(buffer: Buffer): Promise<ValidationRe
       identifier: regVal || '—',
       name: nameVal || '—',
       department: resolvedDept ? `${resolvedDept.name} (${resolvedDept.code})` : deptVal || '—',
+      departmentNote: describeDepartmentInput(deptVal, resolvedDept),
       status,
       reason,
       rawData: {
@@ -939,6 +1343,7 @@ export async function validateStudentExcel(buffer: Buffer): Promise<ValidationRe
         registerNo: regVal,
         department: deptVal,
         academicBatch: batchVal,
+        academicYear: academicYearRaw,
         year: yearVal,
         section: secVal,
         residentialStatus: residentialVal,
@@ -968,6 +1373,7 @@ export async function validateStudentExcel(buffer: Buffer): Promise<ValidationRe
               fullName: nameVal.trim(),
               departmentId: toIdString(resolvedDept._id),
               batchId: toIdString(resolvedBatch._id),
+              academicYear,
               email: effectiveEmail.toLowerCase().trim(),
               mobileNumber: mobileNumber || '',
               year: effectiveYear,
@@ -1017,46 +1423,353 @@ export async function validateStudentExcel(buffer: Buffer): Promise<ValidationRe
 }
 
 /* -------------------------------------------------------------------------
+ * 3a. Faculty department resolution (preview + explicit Admin mapping)
+ * -------------------------------------------------------------------------
+ * Nothing in this section infers a new department from an upload. Values are
+ * matched case/whitespace-insensitively against the live Department Master;
+ * only an explicit Admin mapping or a confirmed create may resolve an unknown
+ * value, and the resulting department ID is revalidated again at import time.
+ * ------------------------------------------------------------------------- */
+
+interface FacultyInputRow {
+  rowNumber: number;
+  empVal: string;
+  nameVal: string;
+  emailVal: string;
+  deptVal: string;
+  desigVal: string;
+  phoneVal: string;
+  cabinVal: string;
+  userVal: string;
+  dateOfJoiningVal: string;
+}
+
+interface UploadedDepartmentGroup {
+  key: string;
+  rawName: string;
+  variants: string[];
+  rowNumbers: number[];
+}
+
+interface AppliedDepartmentMapping {
+  dept: any;
+  mapping: FacultyDepartmentMapping;
+}
+
+function departmentOption(dept: any): FacultyDepartmentOption {
+  return {
+    id: String(toIdString(dept._id) || ''),
+    code: String(dept.code || ''),
+    name: String(dept.name || ''),
+  };
+}
+
+function collectUploadedDepartments(inputs: FacultyInputRow[]): UploadedDepartmentGroup[] {
+  const groups = new Map<string, UploadedDepartmentGroup>();
+  for (const input of inputs) {
+    const raw = String(input.deptVal || '').trim();
+    if (!raw) continue;
+    const key = normalizeReferenceKey(raw);
+    if (!key) continue;
+    const group = groups.get(key) ?? {
+      key,
+      rawName: raw,
+      variants: [],
+      rowNumbers: [],
+    };
+    if (!group.variants.includes(raw)) group.variants.push(raw);
+    group.rowNumbers.push(input.rowNumber);
+    groups.set(key, group);
+  }
+  return [...groups.values()];
+}
+
+/** Small edit-distance score used only to suggest master values, never to apply one. */
+function editDistance(a: string, b: string): number {
+  if (a === b) return 0;
+  if (!a.length) return b.length;
+  if (!b.length) return a.length;
+  let previous = Array.from({ length: b.length + 1 }, (_, i) => i);
+  for (let i = 1; i <= a.length; i++) {
+    const current = [i];
+    for (let j = 1; j <= b.length; j++) {
+      current[j] = Math.min(
+        current[j - 1] + 1,
+        previous[j] + 1,
+        previous[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1)
+      );
+    }
+    previous = current;
+  }
+  return previous[b.length];
+}
+
+function suggestDepartments(
+  rawName: string,
+  allDepts: any[],
+  limit = 3
+): FacultyDepartmentOption[] {
+  const key = normalizeReferenceKey(rawName);
+  if (!key) return [];
+  const scored = new Map<string, { dept: any; score: number }>();
+  for (const dept of allDepts) {
+    const option = departmentOption(dept);
+    for (const candidate of [option.name, option.code]) {
+      const candidateKey = normalizeReferenceKey(candidate);
+      if (!candidateKey) continue;
+      const score =
+        candidateKey === key
+          ? 0
+          : candidateKey.includes(key) || key.includes(candidateKey)
+          ? 1 + Math.abs(candidateKey.length - key.length) / 100
+          : editDistance(key, candidateKey) / Math.max(key.length, candidateKey.length);
+      const previous = scored.get(option.id);
+      if (!previous || score < previous.score) scored.set(option.id, { dept, score });
+    }
+  }
+  return [...scored.values()]
+    .filter((entry) => entry.score <= 0.55)
+    .sort((a, b) => a.score - b.score)
+    .slice(0, limit)
+    .map((entry) => departmentOption(entry.dept));
+}
+
+function addDepartmentKeys(deptMap: Map<string, any>, dept: any): void {
+  for (const key of [dept.code, dept.name, toIdString(dept._id)]) {
+    const normalized = normalizeReferenceKey(key);
+    if (normalized && !deptMap.has(normalized)) deptMap.set(normalized, dept);
+  }
+}
+
+/**
+ * Apply Admin-supplied mappings. `create` is applied only with an explicit
+ * `confirm: true` and never when the source already resolves to a master value.
+ */
+async function applyFacultyDepartmentMappings(
+  groups: UploadedDepartmentGroup[],
+  allDepts: any[],
+  deptMap: Map<string, any>,
+  options: FacultyValidationOptions
+): Promise<Map<string, AppliedDepartmentMapping>> {
+  const applied = new Map<string, AppliedDepartmentMapping>();
+  for (const mapping of options.mappings ?? []) {
+    if (!mapping || typeof mapping.source !== 'string') continue;
+    const key = normalizeReferenceKey(mapping.source);
+    const group = groups.find((g) => g.key === key);
+    if (!group) continue; // stale mapping from a different file — no side effects
+    if (deptMap.has(key)) continue; // automatic canonical match wins
+
+    if (mapping.action === 'map') {
+      const id = String((mapping as any).departmentId || '').trim();
+      if (!isValidId(id)) {
+        throw new Error(`Mapping for "${group.rawName}" has an invalid department ID.`);
+      }
+      const dept = await Department.findById(id);
+      if (!dept) {
+        throw new Error(`Mapping for "${group.rawName}" references an unknown department ID.`);
+      }
+      applied.set(key, { dept, mapping });
+      addDepartmentKeys(deptMap, dept);
+      deptMap.set(key, dept); // the uploaded alias itself resolves to the chosen master record
+      continue;
+    }
+
+    if (mapping.action === 'create') {
+      if ((mapping as any).confirm !== true) {
+        throw new Error(`Creating "${group.rawName}" requires explicit Admin confirmation.`);
+      }
+      const code = String((mapping as any).code || '')
+        .trim()
+        .toUpperCase();
+      const name = String((mapping as any).name || '')
+        .trim()
+        .replace(/\s+/g, ' ');
+      if (!code || !name) {
+        throw new Error(`A code and name are required to create a department for "${group.rawName}".`);
+      }
+      if (!/^[A-Z0-9][A-Z0-9._&-]{0,29}$/.test(code)) {
+        throw new Error(`Invalid department code "${code}" (use letters, digits, dot, dash, underscore or ampersand).`);
+      }
+      const codeKey = normalizeReferenceKey(code);
+      const nameKey = normalizeReferenceKey(name);
+      const conflict = allDepts.find(
+        (d) =>
+          normalizeReferenceKey(d.code) === codeKey || normalizeReferenceKey(d.name) === nameKey
+      );
+      if (conflict) {
+        // Idempotent revalidation of the same confirmed create uses the existing record.
+        if (
+          normalizeReferenceKey(conflict.code) === codeKey &&
+          normalizeReferenceKey(conflict.name) === nameKey
+        ) {
+          applied.set(key, { dept: conflict, mapping });
+          addDepartmentKeys(deptMap, conflict);
+          deptMap.set(key, conflict);
+          continue;
+        }
+        throw new Error(
+          `Cannot create "${name}" (${code}) — code or name already belongs to ${conflict.name} (${conflict.code}).`
+        );
+      }
+      const dept = await Department.create({ code, name });
+      allDepts.push(dept);
+      addDepartmentKeys(deptMap, dept);
+      deptMap.set(key, dept);
+      applied.set(key, { dept, mapping });
+      await logAudit({
+        userId: options.adminUserId,
+        action: 'CREATE_DEPARTMENT',
+        entity: 'DEPARTMENT',
+        entityId: toIdString(dept._id),
+        details: {
+          code,
+          name,
+          source: group.rawName,
+          origin: 'FACULTY_BULK_UPLOAD_MAPPING',
+        },
+        req: options.req,
+      });
+    }
+  }
+  return applied;
+}
+
+function buildFacultyDepartmentResolution(
+  groups: UploadedDepartmentGroup[],
+  initialDeptMap: Map<string, any>,
+  applied: Map<string, AppliedDepartmentMapping>,
+  allDepts: any[]
+): FacultyDepartmentResolution {
+  const detected: DetectedDepartment[] = [];
+  const duplicateTargets = new Map<
+    string,
+    { variants: Set<string>; rowNumbers: Set<number>; key: string }
+  >();
+
+  for (const group of groups) {
+    const matching = applied.get(group.key);
+    const automatic = !matching ? initialDeptMap.get(group.key) : undefined;
+    const dept = matching?.dept ?? automatic;
+    const variants = [...group.variants];
+    const item: DetectedDepartment = {
+      rawName: group.rawName,
+      key: group.key,
+      rowCount: group.rowNumbers.length,
+      rowNumbers: [...group.rowNumbers],
+      status: matching ? 'MAPPED' : dept ? 'MATCHED' : 'UNMATCHED',
+    };
+
+    if (dept) {
+      const option = departmentOption(dept);
+      item.canonicalName = option.name;
+      item.canonicalCode = option.code;
+      item.departmentId = option.id;
+      if (matching) {
+        const verb = matching.mapping.action === 'create' ? 'Created and mapped' : 'Admin-mapped';
+        item.note = `${verb} "${group.rawName}" → ${option.name} (${option.code})`;
+      } else if (variants.some((v) => v !== option.name && v !== option.code)) {
+        item.note = `Uploaded as ${variants.map((v) => `"${v}"`).join(', ')} → ${option.name} (${option.code})`;
+      }
+    } else {
+      item.note = `No match in Department Master — map to an existing department or confirm creation below`;
+      item.suggestions = suggestDepartments(group.rawName, allDepts);
+    }
+    detected.push(item);
+
+    const targetKey = optionKey(dept, group.key);
+    const duplicate = duplicateTargets.get(targetKey) ?? {
+      variants: new Set<string>(),
+      rowNumbers: new Set<number>(),
+      key: targetKey,
+    };
+    for (const variant of variants) duplicate.variants.add(variant);
+    for (const rowNumber of group.rowNumbers) duplicate.rowNumbers.add(rowNumber);
+    duplicateTargets.set(targetKey, duplicate);
+  }
+
+  const duplicateGroups: DepartmentDuplicateGroup[] = [...duplicateTargets.values()]
+    .filter((group) => group.variants.size > 1 || group.rowNumbers.size > 1)
+    .map((group) => ({
+      key: group.key,
+      variants: [...group.variants].sort((a, b) => a.localeCompare(b)),
+      rowNumbers: [...group.rowNumbers].sort((a, b) => a - b),
+    }));
+
+  return {
+    detected,
+    matched: detected.filter((d) => d.status === 'MATCHED').length,
+    mapped: detected.filter((d) => d.status === 'MAPPED').length,
+    unmatched: detected.filter((d) => d.status === 'UNMATCHED').length,
+    duplicateGroups,
+    availableDepartments: allDepts.map(departmentOption),
+  };
+}
+
+function optionKey(dept: any | undefined, fallback: string): string {
+  return dept ? `dept:${toIdString(dept._id)}` : `unmatched:${fallback}`;
+}
+
+/* -------------------------------------------------------------------------
  * 3. Validate Faculty Excel
  * ------------------------------------------------------------------------- */
 
-export async function validateFacultyExcel(buffer: Buffer): Promise<ValidationResponse> {
+export async function validateFacultyExcel(
+  buffer: Buffer,
+  options: FacultyValidationOptions = {}
+): Promise<ValidationResponse> {
   const workbook = new ExcelJS.Workbook();
   try {
     await workbook.xlsx.load(buffer as any);
   } catch (err: any) {
     throw new Error('Corrupted or unreadable Excel (.xlsx) file.');
   }
-
   // The faculty template opens with an "Instructions" sheet — never assume sheet 0.
-  const sheet = pickDataSheet(workbook, 'Faculty');
-  if (!sheet || sheet.rowCount < 2) {
-    return {
-      summary: {
-        totalRows: 0,
-        validRows: 0,
-        invalidRows: 0,
-        duplicateRows: 0,
-        existingRecords: 0,
-        readyForImport: 0,
-      },
-      rows: [],
-    };
-  }
+  return await validateFacultySheet(pickDataSheet(workbook, 'Faculty'), options);
+}
 
+export async function validateFacultyCsv(
+  buffer: Buffer,
+  options: FacultyValidationOptions = {}
+): Promise<ValidationResponse> {
+  return await validateFacultySheet(worksheetFromCsv(buffer, 'Faculty'), options);
+}
+
+async function validateFacultySheet(
+  sheet: ExcelJS.Worksheet | undefined,
+  options: FacultyValidationOptions = {}
+): Promise<ValidationResponse> {
   const [allDepts, existingFaculties, existingUsers] = await Promise.all([
     Department.find({}),
     Faculty.find({}).select('employeeId'),
     User.find({}).select('username email'),
   ]);
 
-  const deptMap = new Map<string, any>();
-  for (const d of allDepts) {
-    for (const key of [d.code, d.name, toIdString(d._id)]) {
-      const normalized = normalizeReferenceKey(key);
-      if (normalized && !deptMap.has(normalized)) deptMap.set(normalized, d);
-    }
+  const emptySummary: BulkSummary = {
+    totalRows: 0,
+    validRows: 0,
+    invalidRows: 0,
+    duplicateRows: 0,
+    existingRecords: 0,
+    readyForImport: 0,
+  };
+  if (!sheet || sheet.rowCount < 2) {
+    return {
+      summary: emptySummary,
+      rows: [],
+      departments: {
+        detected: [],
+        matched: 0,
+        mapped: 0,
+        unmatched: 0,
+        duplicateGroups: [],
+        availableDepartments: allDepts.map(departmentOption),
+      },
+    };
   }
+
+  const deptMap = new Map<string, any>();
+  for (const d of allDepts) addDepartmentKeys(deptMap, d);
+  const initialDeptMap = new Map(deptMap);
 
   const existingEmpSet = new Set<string>(
     existingFaculties.map((f: any) => String(f.employeeId || '').toUpperCase().trim()).filter(Boolean)
@@ -1068,42 +1781,65 @@ export async function validateFacultyExcel(buffer: Buffer): Promise<ValidationRe
     existingUsers.map((u: any) => String(u.username || '').toLowerCase().trim()).filter(Boolean)
   );
 
-  const headerRow = sheet.getRow(1);
-  const colIndexMap = new Map<string, number>();
-  headerRow.eachCell((cell, colNumber) => {
-    const raw = getCellValue(cell);
-    if (raw) colIndexMap.set(normalizeKey(raw), colNumber);
-  });
+  /* Locate the real header row by recognised field names: merged banner rows,
+   * reordered columns, extra columns and line breaks in a header all resolve by
+   * name instead of by a fixed column index. */
+  const header = detectHeaderRow(sheet, FACULTY_HEADER_ALIASES);
+  const a = FACULTY_HEADER_ALIASES;
+  const empCol = resolveColumn(header, a.employee, HEADER_PATTERNS.employee, 1);
+  const nameCol = resolveColumn(header, a.name, HEADER_PATTERNS.name, 2);
+  const deptCol = resolveColumn(header, a.department, HEADER_PATTERNS.department, 3);
+  const desigCol = resolveColumn(header, a.designation, undefined, 4);
+  const phoneCol = resolveColumn(header, a.mobile, HEADER_PATTERNS.mobile, 5);
+  const emailCol = resolveColumn(header, a.email, HEADER_PATTERNS.email, 6);
+  const cabinCol = resolveColumn(header, a.cabin, undefined, 7);
+  const userCol = resolveColumn(header, a.username, undefined, 8);
+  // Recognised only to keep this value separate from the e-mail column. The
+  // current Faculty/User models do not store joining date, so it is never
+  // carried into parsedData and is not part of the template.
+  const dojCol = resolveColumn(header, a.dateOfJoining, HEADER_PATTERNS.dateOfJoining);
 
-  /* Column lookup — the template headers (normalised) first, then legacy aliases. */
-  const empCol = pickCol(colIndexMap, ['employeeid', 'empid', 'facultyid']) ?? 1;
-  const nameCol = pickCol(colIndexMap, ['facultyname', 'fullname', 'name']) ?? 2;
-  const deptCol = pickCol(colIndexMap, ['department', 'dept', 'deptcode']) ?? 4;
-  const emailCol = pickCol(colIndexMap, ['emailaddress', 'email', 'facultyemail']) ?? 3;
-  const desigCol = pickCol(colIndexMap, ['designation', 'role']) ?? 5;
-  const phoneCol = pickCol(colIndexMap, ['mobile', 'phonenumber', 'phone', 'contactnumber']);
-  const cabinCol = pickCol(colIndexMap, ['cabinlocation', 'cabin']);
-  const userCol = pickCol(colIndexMap, ['username']);
+  const inputs: FacultyInputRow[] = [];
+  for (let r = header.rowNumber + 1; r <= sheet.rowCount; r++) {
+    const row = sheet.getRow(r);
+    const cell = (col?: number) => (col ? getCellValue(row.getCell(col)) : '');
+    const input: FacultyInputRow = {
+      rowNumber: r,
+      empVal: cell(empCol).toUpperCase(),
+      nameVal: cell(nameCol),
+      emailVal: cell(emailCol).toLowerCase(),
+      deptVal: cell(deptCol),
+      desigVal: cell(desigCol) || 'Assistant Professor',
+      phoneVal: cell(phoneCol),
+      cabinVal: cell(cabinCol) || 'Faculty Cabin',
+      userVal: cell(userCol),
+      dateOfJoiningVal: cell(dojCol),
+    };
+    if (!input.empVal && !input.nameVal && !input.emailVal && !input.deptVal) continue;
+    inputs.push(input);
+  }
+
+  const groups = collectUploadedDepartments(inputs);
+  const applied = await applyFacultyDepartmentMappings(groups, allDepts, deptMap, options);
+  const departments = buildFacultyDepartmentResolution(groups, initialDeptMap, applied, allDepts);
 
   const rows: BulkPreviewRow[] = [];
   const seenEmpInFile = new Set<string>();
   const seenEmailInFile = new Set<string>();
 
-  for (let r = 2; r <= sheet.rowCount; r++) {
-    const row = sheet.getRow(r);
-    const empVal = getCellValue(row.getCell(empCol)).toUpperCase();
-    const nameVal = getCellValue(row.getCell(nameCol));
-    const emailVal = getCellValue(row.getCell(emailCol)).toLowerCase();
-    const deptVal = getCellValue(row.getCell(deptCol));
-    const desigVal = getCellValue(row.getCell(desigCol)) || 'Assistant Professor';
-    const phoneVal = phoneCol ? getCellValue(row.getCell(phoneCol)) : '';
-    const cabinVal = cabinCol ? getCellValue(row.getCell(cabinCol)) : 'Faculty Cabin';
-    const userVal = userCol ? getCellValue(row.getCell(userCol)) : '';
-
-    if (!empVal && !nameVal && !emailVal && !deptVal) {
-      continue;
-    }
-
+  for (const input of inputs) {
+    const {
+      rowNumber: r,
+      empVal,
+      nameVal,
+      emailVal,
+      deptVal,
+      desigVal,
+      phoneVal,
+      cabinVal,
+      userVal,
+      dateOfJoiningVal,
+    } = input;
     const issues: string[] = [];
 
     // Sample rows from the template must never become real records.
@@ -1123,11 +1859,27 @@ export async function validateFacultyExcel(buffer: Buffer): Promise<ValidationRe
       issues.push(`Invalid email format: "${emailVal}"`);
     }
 
+    // Date-of-joining text that contains an e-mail address is never mined for
+    // the login e-mail: it must be in the Email Address column instead.
+    if (dateOfJoiningVal) {
+      if (dateOfJoiningVal.includes('@')) {
+        issues.push(
+          `Date of Joining must be a date only ("${dateOfJoiningVal}") — enter the e-mail in the Email Address column`
+        );
+      } else if (!parseIsoDate(dateOfJoiningVal)) {
+        issues.push(
+          `Invalid Date of Joining: "${dateOfJoiningVal}" (use YYYY-MM-DD, DD/MM/YYYY or DD.MM.YYYY)`
+        );
+      }
+    }
+
     if (phoneVal && !parseContactNumber(phoneVal)) {
       issues.push(`Mobile must be a 10-digit number (got "${phoneVal}")`);
     }
 
-    const resolvedDept = deptMap.get(normalizeReferenceKey(deptVal));
+    const deptKey = normalizeReferenceKey(deptVal);
+    const resolvedDept = deptMap.get(deptKey);
+    const appliedMapping = applied.get(deptKey);
     if (deptVal && !resolvedDept) {
       issues.push(`Unknown department: "${deptVal}"`);
     }
@@ -1171,6 +1923,7 @@ export async function validateFacultyExcel(buffer: Buffer): Promise<ValidationRe
       identifier: empVal || '—',
       name: nameVal || '—',
       department: resolvedDept ? `${resolvedDept.name} (${resolvedDept.code})` : deptVal || '—',
+      departmentNote: describeDepartmentInput(deptVal, resolvedDept, appliedMapping?.mapping),
       status,
       reason,
       rawData: {
@@ -1185,6 +1938,7 @@ export async function validateFacultyExcel(buffer: Buffer): Promise<ValidationRe
         email: emailVal,
         cabinLocation: cabinVal,
         username: userVal,
+        ...(dateOfJoiningVal ? { dateOfJoining: dateOfJoiningVal } : {}),
       },
       parsedData:
         status === 'VALID'
@@ -1194,7 +1948,7 @@ export async function validateFacultyExcel(buffer: Buffer): Promise<ValidationRe
               email: emailVal.trim(),
               departmentId: toIdString(resolvedDept._id),
               designation: desigVal.trim(),
-              phoneNumber: parseContactNumber(phoneVal) || phoneVal.trim(),
+              phoneNumber: parseContactNumber(phoneVal) || '',
               cabinLocation: cabinVal.trim() || 'Faculty Cabin',
               username: effectiveUsername,
             }
@@ -1217,12 +1971,39 @@ export async function validateFacultyExcel(buffer: Buffer): Promise<ValidationRe
       readyForImport: validRows,
     },
     rows,
+    departments,
   };
 }
 
 /* -------------------------------------------------------------------------
  * 4. Execute Student Bulk Import
  * ------------------------------------------------------------------------- */
+
+/**
+ * Import rows arrive from the browser as JSON. Re-resolve every reference
+ * against the live master on the server so a tampered preview cannot write a
+ * foreign or non-existent department/batch, and cannot smuggle in an invalid
+ * academic year. Nothing here creates a department or batch.
+ */
+async function revalidateImportRow(
+  row: BulkPreviewRow,
+  kind: 'STUDENT' | 'FACULTY'
+): Promise<string | null> {
+  if (row.status !== 'VALID' || !row.parsedData) return `Row is not marked VALID (${row.status})`;
+  const parsed = row.parsedData;
+  const id = String(parsed.departmentId || '');
+  if (!isValidId(id)) return `Unknown department ID "${id}"`;
+  const department = await Department.findById(id);
+  if (!department) return `Unknown department ID "${id}"`;
+  if (kind === 'STUDENT') {
+    const batch = await Batch.findById(parsed.batchId);
+    if (!batch) return `Unknown academic batch ID "${parsed.batchId || ''}"`;
+    if (!isValidAcademicYear(parsed.academicYear)) {
+      return `Missing or invalid Academic Year "${parsed.academicYear || ''}" (use a consecutive session such as 2026-2027)`;
+    }
+  }
+  return null;
+}
 
 export async function executeStudentImport(
   previewRows: BulkPreviewRow[],
@@ -1253,11 +2034,27 @@ export async function executeStudentImport(
       continue;
     }
 
+    const revalidationError = await revalidateImportRow(row, 'STUDENT');
+    if (revalidationError) {
+      results.push({
+        rowNumber: row.rowNumber,
+        identifier: row.identifier,
+        name: row.name,
+        department: row.department,
+        status: 'Failed',
+        reason: revalidationError,
+        rawData: row.rawData,
+      });
+      failedCount++;
+      continue;
+    }
+
     const {
       registerNumber,
       fullName,
       departmentId,
       batchId,
+      academicYear,
       email,
       mobileNumber,
       year,
@@ -1287,7 +2084,8 @@ export async function executeStudentImport(
         continue;
       }
 
-      const passwordHash = await bcrypt.hash('Password@123', 10);
+      const temporaryPassword = generateTemporaryPassword();
+      const passwordHash = await bcrypt.hash(temporaryPassword, 10);
       const effectiveUsername = registerNumber.toLowerCase();
 
       const user = await User.create({
@@ -1298,6 +2096,7 @@ export async function executeStudentImport(
         fullName,
         department: departmentId,
         isActive: true,
+        mustChangePassword: true,
       });
 
       const student = await Student.create({
@@ -1306,6 +2105,7 @@ export async function executeStudentImport(
         fullName,
         department: departmentId,
         batch: batchId,
+        academicYear,
         email: email || `${effectiveUsername}@ksrce.ac.in`,
         mobileNumber: mobileNumber || '',
         year: year || 1,
@@ -1341,6 +2141,7 @@ export async function executeStudentImport(
         department: row.department,
         status: 'Imported',
         reason: 'Successfully created student account and academic record book',
+        temporaryPassword,
         rawData: row.rawData,
       });
     } catch (err: any) {
@@ -1427,6 +2228,21 @@ export async function executeFacultyImport(
       username,
     } = row.parsedData;
 
+    const revalidationError = await revalidateImportRow(row, 'FACULTY');
+    if (revalidationError) {
+      results.push({
+        rowNumber: row.rowNumber,
+        identifier: row.identifier,
+        name: row.name,
+        department: row.department,
+        status: 'Failed',
+        reason: revalidationError,
+        rawData: row.rawData,
+      });
+      failedCount++;
+      continue;
+    }
+
     try {
       const existing = await Faculty.findOne({ employeeId });
       if (existing) {
@@ -1443,7 +2259,8 @@ export async function executeFacultyImport(
         continue;
       }
 
-      const passwordHash = await bcrypt.hash('Password@123', 10);
+      const temporaryPassword = generateTemporaryPassword();
+      const passwordHash = await bcrypt.hash(temporaryPassword, 10);
 
       const user = await User.create({
         username: username || employeeId.toLowerCase(),
@@ -1453,6 +2270,7 @@ export async function executeFacultyImport(
         fullName,
         department: departmentId,
         isActive: true,
+        mustChangePassword: true,
       });
 
       await Faculty.create({
@@ -1474,6 +2292,7 @@ export async function executeFacultyImport(
         department: row.department,
         status: 'Imported',
         reason: 'Successfully created faculty profile and login account',
+        temporaryPassword,
         rawData: row.rawData,
       });
     } catch (err: any) {

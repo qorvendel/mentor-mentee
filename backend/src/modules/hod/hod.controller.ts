@@ -36,6 +36,7 @@ import {
   type NormalisedSession,
 } from '../../utils/mentoring-analytics.util.js';
 import { parseStrictNumber, parseSemesterNumber, joinErrors } from '../../utils/validation.util.js';
+import { resolveTemporaryPassword } from '../../utils/temporary-password.util.js';
 import { MARK_TYPES, MARK_TYPE_MAX, MARK_TYPE_LABEL, MARK_TYPE_FIELD, type InternalMarkType, isMarkType } from '../../models/InternalMark.model.js';
 import {
   generateMarksTemplate,
@@ -47,6 +48,7 @@ import {
 import { loadDepartmentSubjects } from '../subjects/subject.controller.js';
 import { subjectRegulations, subjectSemesters } from '../../models/Subject.model.js';
 import { currentAcademicYear, getStudyYear, studentMatchesBatchYear } from '../../utils/academicYear.util.js';
+import { attachClassRecords, sessionFromCohortAndYear } from './class-management.service.js';
 import {
   generateAttendanceTemplate,
   validateAttendanceUpload as validateAttendanceExcel,
@@ -782,7 +784,9 @@ export async function createHodFaculty(req: AuthRequest, res: Response): Promise
       return sendError(res, 'Username already registered.', 409);
     }
 
-    const passwordHash = await bcrypt.hash(password || 'Password@123', 10);
+    const { password: effectivePassword, generated: mustChangePassword } =
+      resolveTemporaryPassword(password);
+    const passwordHash = await bcrypt.hash(effectivePassword, 10);
     const user = await User.create({
       username: uName,
       passwordHash,
@@ -791,6 +795,7 @@ export async function createHodFaculty(req: AuthRequest, res: Response): Promise
       fullName: String(fullName).trim(),
       department: scope.departmentId,
       isActive: true,
+      mustChangePassword,
     });
 
     const faculty = await Faculty.create({
@@ -816,7 +821,9 @@ export async function createHodFaculty(req: AuthRequest, res: Response): Promise
     } as any);
 
     const hydrated = await Faculty.findById(faculty._id).populate('user').lean();
-    return sendSuccess(res, facultyRow(hydrated, scope, 0), 'Faculty member added to your department.', 201);
+    const row: any = facultyRow(hydrated, scope, 0);
+    if (mustChangePassword) row.temporaryPassword = effectivePassword; // one-time hand-off
+    return sendSuccess(res, row, 'Faculty member added to your department.', 201);
   } catch (err: any) {
     console.error('createHodFaculty error:', err);
     return sendError(res, 'Failed to add the faculty member.', 500);
@@ -963,7 +970,9 @@ export async function createHodStudent(req: AuthRequest, res: Response): Promise
       return sendError(res, 'A user account already exists for that register number.', 409);
     }
 
-    const passwordHash = await bcrypt.hash(password || 'Student@123', 10);
+    const { password: effectivePassword, generated: mustChangePassword } =
+      resolveTemporaryPassword(password);
+    const passwordHash = await bcrypt.hash(effectivePassword, 10);
     const user = await User.create({
       username,
       passwordHash,
@@ -972,6 +981,7 @@ export async function createHodStudent(req: AuthRequest, res: Response): Promise
       fullName: String(fullName).trim(),
       department: scope.departmentId,
       isActive: true,
+      mustChangePassword,
     });
 
     const student = await Student.create({
@@ -1002,7 +1012,9 @@ export async function createHodStudent(req: AuthRequest, res: Response): Promise
     } as any);
 
     const hydrated: any = await Student.findById(student._id).populate('user').populate('batch').lean();
-    return sendSuccess(res, studentRow(hydrated, scope, ''), 'Student added to your department.', 201);
+    const row: any = studentRow(hydrated, scope, '');
+    if (mustChangePassword) row.temporaryPassword = effectivePassword; // one-time hand-off
+    return sendSuccess(res, row, 'Student added to your department.', 201);
   } catch (err: any) {
     console.error('createHodStudent error:', err);
     return sendError(res, 'Failed to add the student.', 500);
@@ -1554,9 +1566,15 @@ function studentsInClass(
  * `academicYear` and `year` are both optional filters:
  *   - no filters  -> every year (I–IV) grouped with every section
  *   - `year` only -> every section for that study year
- *   - `academicYear` only -> every year/section for that cohort
- * Each class reports its student count, the cohort session it belongs to and
- * the subjects that already have recorded marks (department-scoped).
+ *   - `academicYear` only -> every year/section for that session (`2026-2027`)
+ *     or for that admission cohort (`2024-2028`); the two vocabularies are
+ *     mapped by `sessionFromCohortAndYear` so either label selects the classes
+ *     the caller means.
+ * Each class reports its student count, the session it belongs to, the cohort
+ * it was admitted with and the subjects that already have recorded marks
+ * (department-scoped). Classes the HOD has explicitly created additionally
+ * report their Class Advisor, associated Batch and status (see
+ * `attachClassRecords`).
  *
  * Study years are calculated from the admission batch + the current academic
  * year (see `resolveStudentYear`). Students whose year cannot be resolved are
@@ -1578,119 +1596,143 @@ export async function getClassesForYear(req: AuthRequest, res: Response): Promis
       return sendError(res, 'year must be a positive number.', 400);
     }
 
-    // Resolve each department-scoped student's study year dynamically.
+    // Resolve each department-scoped student's study year dynamically, plus
+    // the calendar session that year sits in (cohort 2024-2028 in III Year ->
+    // session 2026-2027) so an academic-year filter can match either label.
     const calculatedStudents = scope.students.map((s: any) => {
       const resolved = resolveStudentYear(s);
-      return { ...s, _effectiveYear: resolved.year, _hasYear: resolved.known };
+      const session = resolved.year ? sessionFromCohortAndYear(s.batch?.name, resolved.year) : '';
+      return { ...s, _effectiveYear: resolved.year, _hasYear: resolved.known, _session: session };
     });
 
     const students = calculatedStudents.filter((s: any) => {
       const batchName = s.batch?.name || '';
       const yearOk = yearFilter === undefined ? true : s._hasYear && s._effectiveYear === yearFilter;
-      const batchOk = !academicYear || batchName.includes(academicYear);
+      const batchOk =
+        !academicYear ||
+        batchName.includes(academicYear) ||
+        (!!s._session && s._session === academicYear);
       return yearOk && batchOk;
     });
 
-    if (students.length === 0) {
-      return sendSuccess(res, []);
-    }
+    const classList: any[] = [];
 
-    // Group by (study year, section). A section appears exactly once per year.
-    // Students whose year could not be resolved are NOT placed into a guessed
-    // group; they are counted separately below.
-    const groupMap = new Map<string, any[]>();
-    let unresolvedCount = 0;
-    students.forEach((s: any) => {
-      if (!s._hasYear) {
-        unresolvedCount += 1;
-        return;
-      }
-      const sec = (s.section || 'A').toString().toUpperCase();
-      const key = `${s._effectiveYear}|${sec}`;
-      if (!groupMap.has(key)) groupMap.set(key, []);
-      groupMap.get(key)!.push(s);
-    });
-
-    const classList = [];
-    for (const [key, groupStudents] of groupMap.entries()) {
-      const separator = key.indexOf('|');
-      const groupYear = Number(key.slice(0, separator));
-      const section = key.slice(separator + 1);
-
-      // The class cohort label = the most common session among its students.
-      const sessionCounts = new Map<string, number>();
-      for (const s of groupStudents) {
-        const label = deriveAcademicYear(s.batch?.name || '');
-        if (!label) continue;
-        sessionCounts.set(label, (sessionCounts.get(label) || 0) + 1);
-      }
-      let cohort = '';
-      let bestCount = -1;
-      for (const [label, count] of sessionCounts.entries()) {
-        if (count > bestCount) {
-          bestCount = count;
-          cohort = label;
+    if (students.length > 0) {
+      // Group by (study year, section, session). A section appears exactly
+      // once per session. Students whose year could not be resolved are NOT
+      // placed into a guessed group; they are counted separately below.
+      const groupMap = new Map<string, any[]>();
+      let unresolvedCount = 0;
+      students.forEach((s: any) => {
+        if (!s._hasYear) {
+          unresolvedCount += 1;
+          return;
         }
-      }
-
-      const subjectsRes = await InternalMark.find({
-        student: { $in: groupStudents.map((s: any) => String(s._id)) },
-      }).select('subjectCode subjectName semesterNumber').lean();
-
-      const subjectMap = new Map<string, { subjectCode: string; subjectName: string; semesterNumber: number }>();
-      for (const m of subjectsRes as any[]) {
-        const subjectKey = `${m.subjectCode}|${m.semesterNumber}`;
-        if (!subjectMap.has(subjectKey)) {
-          subjectMap.set(subjectKey, {
-            subjectCode: m.subjectCode,
-            subjectName: m.subjectName,
-            semesterNumber: m.semesterNumber,
-          });
-        }
-      }
-
-      const subjects = Array.from(subjectMap.values()).sort((a, b) => {
-        if (a.semesterNumber !== b.semesterNumber) return a.semesterNumber - b.semesterNumber;
-        return a.subjectCode.localeCompare(b.subjectCode);
-      });
-
-      classList.push({
-        year: groupYear,
-        section,
-        studentCount: groupStudents.length,
-        academicYear: cohort || academicYear,
-        subjects,
-      });
-    }
-
-    classList.sort((a, b) => a.year - b.year || a.section.localeCompare(b.section));
-
-    // Students whose study year could not be resolved (missing/malformed batch,
-    // or a cohort beyond the course duration) are surfaced in one explicit
-    // "Not recorded" bucket keyed by year 0 — never placed in a guessed year.
-    // The frontend renders them under a clearly-labelled section, and the
-    // numbered sections above are unaffected.
-    if (unresolvedCount > 0) {
-      const unresolvedStudents = students.filter((s: any) => !s._hasYear);
-      const unresolvedBySection = new Map<string, any[]>();
-      unresolvedStudents.forEach((s: any) => {
         const sec = (s.section || 'A').toString().toUpperCase();
-        if (!unresolvedBySection.has(sec)) unresolvedBySection.set(sec, []);
-        unresolvedBySection.get(sec)!.push(s);
+        const key = `${s._effectiveYear}|${sec}|${s._session || ''}`;
+        if (!groupMap.has(key)) groupMap.set(key, []);
+        groupMap.get(key)!.push(s);
       });
-      for (const [sectionKey, groupStudents] of unresolvedBySection.entries()) {
+
+      for (const [key, groupStudents] of groupMap.entries()) {
+        const parts = key.split('|');
+        const groupYear = Number(parts[0]);
+        const section = parts[1];
+        const groupSession = parts[2];
+
+        // The class cohort label = the most common session among its students.
+        const sessionCounts = new Map<string, number>();
+        for (const s of groupStudents) {
+          const label = deriveAcademicYear(s.batch?.name || '');
+          if (!label) continue;
+          sessionCounts.set(label, (sessionCounts.get(label) || 0) + 1);
+        }
+        let cohort = '';
+        let bestCount = -1;
+        for (const [label, count] of sessionCounts.entries()) {
+          if (count > bestCount) {
+            bestCount = count;
+            cohort = label;
+          }
+        }
+
+        const subjectsRes = await InternalMark.find({
+          student: { $in: groupStudents.map((s: any) => String(s._id)) },
+        }).select('subjectCode subjectName semesterNumber').lean();
+
+        const subjectMap = new Map<string, { subjectCode: string; subjectName: string; semesterNumber: number }>();
+        for (const m of subjectsRes as any[]) {
+          const subjectKey = `${m.subjectCode}|${m.semesterNumber}`;
+          if (!subjectMap.has(subjectKey)) {
+            subjectMap.set(subjectKey, {
+              subjectCode: m.subjectCode,
+              subjectName: m.subjectName,
+              semesterNumber: m.semesterNumber,
+            });
+          }
+        }
+
+        const subjects = Array.from(subjectMap.values()).sort((a, b) => {
+          if (a.semesterNumber !== b.semesterNumber) return a.semesterNumber - b.semesterNumber;
+          return a.subjectCode.localeCompare(b.subjectCode);
+        });
+
         classList.push({
-          year: 0,
-          section: sectionKey,
+          year: groupYear,
+          section,
           studentCount: groupStudents.length,
-          academicYear: academicYear,
-          subjects: [],
-          yearUnknown: true,
-        } as any);
+          academicYear: cohort || academicYear,
+          subjects,
+          sessionAcademicYear: groupSession || sessionFromCohortAndYear(cohort, groupYear),
+          derived: true,
+        });
+      }
+
+      classList.sort((a, b) => a.year - b.year || a.section.localeCompare(b.section));
+
+      // Students whose study year could not be resolved (missing/malformed batch,
+      // or a cohort beyond the course duration) are surfaced in one explicit
+      // "Not recorded" bucket keyed by year 0 — never placed in a guessed year.
+      // The frontend renders them under a clearly-labelled section, and the
+      // numbered sections above are unaffected.
+      if (unresolvedCount > 0) {
+        const unresolvedStudents = students.filter((s: any) => !s._hasYear);
+        const unresolvedBySection = new Map<string, any[]>();
+        unresolvedStudents.forEach((s: any) => {
+          const sec = (s.section || 'A').toString().toUpperCase();
+          if (!unresolvedBySection.has(sec)) unresolvedBySection.set(sec, []);
+          unresolvedBySection.get(sec)!.push(s);
+        });
+        for (const [sectionKey, groupStudents] of unresolvedBySection.entries()) {
+          classList.push({
+            year: 0,
+            section: sectionKey,
+            studentCount: groupStudents.length,
+            academicYear: academicYear,
+            subjects: [],
+            sessionAcademicYear: '',
+            yearUnknown: true,
+            derived: true,
+          } as any);
+        }
       }
     }
 
-    return sendSuccess(res, classList);
+    // Merge in the classes the HOD has explicitly created (advisor / batch /
+    // status), including ones with no matching students yet. Read-only: no
+    // student, faculty or batch row is touched.
+    const merged = await attachClassRecords(scope.departmentId, classList, {
+      academicYear: academicYear || undefined,
+      year: yearFilter,
+    });
+    merged.sort(
+      (a, b) =>
+        a.year - b.year ||
+        String(a.section).localeCompare(String(b.section)) ||
+        String(a.sessionAcademicYear || '').localeCompare(String(b.sessionAcademicYear || ''))
+    );
+
+    return sendSuccess(res, merged);
   } catch (err: any) {
     console.error('getClassesForYear error:', err);
     return sendError(res, 'Failed to fetch classes.', 500);
@@ -1723,11 +1765,17 @@ export async function getClassStudents(req: AuthRequest, res: Response): Promise
     const students = scope.students
       .map((s: any) => {
         const resolved = resolveStudentYear(s);
-        return { ...s, _effectiveYear: resolved.year, _hasYear: resolved.known };
+        const session = resolved.year ? sessionFromCohortAndYear(s.batch?.name, resolved.year) : '';
+        return { ...s, _effectiveYear: resolved.year, _hasYear: resolved.known, _session: session };
       })
       .filter((s: any) => {
         const batchName = s.batch?.name || '';
-        const batchOk = !academicYear || batchName.includes(academicYear);
+        // `academicYear` accepts either label: the admission cohort the student
+        // joined with, or the calendar session the class sits in.
+        const batchOk =
+          !academicYear ||
+          batchName.includes(academicYear) ||
+          (!!s._session && s._session === academicYear);
         const yearOk = year === 0 ? !s._hasYear : s._hasYear && s._effectiveYear === year;
         return yearOk && (s.section || '').toString().toUpperCase() === section && batchOk;
       })

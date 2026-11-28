@@ -2,6 +2,7 @@ import React, { useState, useRef, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { useNotifications } from '../../context/NotificationContext';
+import { formatNotificationTime } from '../../utils/notificationTime';
 import { usePwa } from '../../context/PwaContext';
 import {
   Bell,
@@ -20,14 +21,21 @@ import {
 } from 'lucide-react';
 import { getInitials, getAvatarColor } from '../../utils/avatar';
 
-interface NavbarProps {
+export interface NavbarProps {
   onToggleSidebar?: () => void;
   isSidebarOpen?: boolean;
   /** Human label of the section currently open, shown as topbar context. */
   pageLabel?: string;
+  /** Opens the caller role's full Notification Centre tab. */
+  onOpenNotifications?: () => void;
 }
 
-export const Navbar: React.FC<NavbarProps> = ({ onToggleSidebar, isSidebarOpen, pageLabel }) => {
+export const Navbar: React.FC<NavbarProps> = ({
+  onToggleSidebar,
+  isSidebarOpen,
+  pageLabel,
+  onOpenNotifications,
+}) => {
   const { user, logout } = useAuth();
   const navigate = useNavigate();
   const { notifications, unreadCount, markAsRead } = useNotifications();
@@ -240,7 +248,11 @@ export const Navbar: React.FC<NavbarProps> = ({ onToggleSidebar, isSidebarOpen, 
             title="Institutional Notifications"
           >
             <Bell size={20} />
-            {unreadCount > 0 && <span className="topbar-unread">{unreadCount}</span>}
+            {unreadCount > 0 && (
+              <span className="topbar-unread" aria-hidden="true">
+                {unreadCount > 99 ? '99+' : unreadCount}
+              </span>
+            )}
           </button>
 
           {showNotifications && (
@@ -249,11 +261,10 @@ export const Navbar: React.FC<NavbarProps> = ({ onToggleSidebar, isSidebarOpen, 
               role="dialog"
               aria-label="Institutional notifications"
               style={{
+                // Geometry is owned by `.notification-dropdown` in index.css so
+                // the mobile overrides are not fighting dead inline values.
                 position: 'absolute',
-                right: 0,
                 top: 'calc(100% + 0.55rem)',
-                width: '360px',
-                maxWidth: 'calc(100vw - 24px)',
                 backgroundColor: 'var(--surface)',
                 borderRadius: 'var(--radius-lg)',
                 boxShadow: 'var(--shadow-xl)',
@@ -289,12 +300,27 @@ export const Navbar: React.FC<NavbarProps> = ({ onToggleSidebar, isSidebarOpen, 
                       </div>
                       <div className="notif-item-msg">{n.message}</div>
                       <div className="notif-item-time">
-                        {new Date(n.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                        {n.type ? `${n.type.split('_').join(' ').toLowerCase()} · ` : ''}
+                        {formatNotificationTime(n.created_at)}
                       </div>
                     </button>
                   ))
                 )}
               </div>
+              {onOpenNotifications && (
+                <div className="notif-footer">
+                  <button
+                    type="button"
+                    className="notif-view-all"
+                    onClick={() => {
+                      setShowNotifications(false);
+                      onOpenNotifications();
+                    }}
+                  >
+                    Open Notification Centre
+                  </button>
+                </div>
+              )}
             </div>
           )}
         </div>
