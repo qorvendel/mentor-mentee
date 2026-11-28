@@ -33,6 +33,25 @@ import {
 import { authenticate } from '../../middleware/auth.middleware.js';
 import { authorize } from '../../middleware/rbac.middleware.js';
 import { ROLES } from '../../config/constants.js';
+import {
+  getAdminIdentityEditRequests,
+  reviewIdentityEditRequest,
+} from '../students/student-edit-request.controller.js';
+import {
+  downloadStudentTemplateHandler,
+  downloadFacultyTemplateHandler,
+  validateStudentsHandler,
+  validateFacultyHandler,
+  importStudentsHandler,
+  importFacultyHandler,
+  downloadErrorReportHandler,
+  bulkUploadFileMiddleware,
+} from './bulk-upload.controller.js';
+import {
+  getFacultySelectionIds,
+  bulkDeleteFaculty,
+  bulkDownloadFacultyDocuments,
+} from './faculty-bulk.controller.js';
 
 const router = Router();
 
@@ -106,32 +125,11 @@ router.put('/settings', authorize(ROLES.ADMIN), updateSystemSettings);
 router.delete('/documents/all', authorize(ROLES.ADMIN), deleteAllDocuments);
 
 // Mentee Institutional Identity Edit Requests (Admin review)
-import {
-  getAdminIdentityEditRequests,
-  reviewIdentityEditRequest,
-} from '../students/student-edit-request.controller.js';
-
 router.get('/identity-edit-requests', authorize(ROLES.ADMIN), getAdminIdentityEditRequests);
 router.put('/identity-edit-requests/:id/review', authorize(ROLES.ADMIN), reviewIdentityEditRequest);
 router.patch('/identity-edit-requests/:id/review', authorize(ROLES.ADMIN), reviewIdentityEditRequest);
 
 // Bulk Upload (Excel .xlsx only, Admin only)
-import {
-  downloadStudentTemplateHandler,
-  downloadFacultyTemplateHandler,
-  validateStudentsHandler,
-  validateFacultyHandler,
-  importStudentsHandler,
-  importFacultyHandler,
-  downloadErrorReportHandler,
-  bulkUploadFileMiddleware,
-} from './bulk-upload.controller.js';
-import {
-  getFacultySelectionIds,
-  bulkDeleteFaculty,
-  bulkDownloadFacultyDocuments,
-} from './faculty-bulk.controller.js';
-
 // Route order matches the client (`api.bulkUpload.*`) and the documented contract:
 // /bulk-upload/<type>/<action>.
 router.get('/bulk-upload/students/template', authorize(ROLES.ADMIN), downloadStudentTemplateHandler);

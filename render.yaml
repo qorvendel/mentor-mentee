@@ -1,16 +1,16 @@
 # ============================================================
-# TEMPORARY LOCAL FILE STORAGE.
-# Temporary local file storage. Replace with a persistent database/storage
-# implementation before production deployment.
+# KSRCE Digital Mentor-Mentee - Render production blueprint
 #
-# MongoDB/Mongoose have been removed, so there is no MONGODB_URI to supply. The
-# backend reads JSON files from DATA_DIR and uploaded documents from
-# UPLOADS_DIR.
+# Application records are stored in MongoDB (Mongoose). MONGODB_URI and
+# MONGODB_REQUIRED_DB_NAME are operator-supplied in the Render dashboard
+# (sync: false): no connection string, credential or database name is stored in
+# this blueprint. Production startup refuses to connect if the URI targets a
+# database other than the declared one; there is no staging fallback.
 #
-# The backend service below declares a persistent disk mounted at /mnt/data and
-# points DATA_DIR / UPLOADS_DIR at it. Do not downgrade this service to the free
-# plan: Render's free plan has no disk, and the startup guard will fail closed
-# rather than silently writing records to an ephemeral directory.
+# The persistent disk mounted at /mnt/data is still required for uploaded
+# documents and local backup staging by the current production startup guard.
+# Do not downgrade this service to the free plan: Render's free plan has no
+# disk, and the startup guard fails closed instead of using ephemeral storage.
 # ============================================================
 services:
   # ------------------------------------------------------------
@@ -19,14 +19,16 @@ services:
   - type: web
     name: digital-mentor-mentee-backend
     runtime: node
-    # Persistent disks require a paid instance. Records and uploads are JSON/files,
-    # so a disk is mandatory for a real deployment. `starter` is a legacy plan ID;
-    # Render's current Blueprint reference uses explicit compute plan IDs.
+    # Persistent disks require a paid instance. The mounted disk holds uploads
+    # and local backup staging; MongoDB holds application records. `starter` is
+    # a legacy plan ID; Render's current Blueprint reference uses explicit
+    # compute plan IDs.
     plan: 1c-2g
-    # JSON file storage has one in-memory snapshot per process. Keep exactly one
-    # instance; Render also forbids scaling a service with an attached disk.
+    # Keep exactly one instance: the current production guard requires
+    # EXPECTED_BACKEND_INSTANCES=1, and Render forbids scaling a service with
+    # an attached disk.
     numInstances: 1
-    # Give in-flight JSON writes and a running PDF export time to drain.
+    # Allow in-flight requests and a running PDF export to drain.
     maxShutdownDelaySeconds: 60
     rootDir: backend
     buildCommand: npm ci && npm run build
@@ -39,8 +41,17 @@ services:
     envVars:
       - key: NODE_ENV
         value: production
+      # Operator-supplied MongoDB Atlas connection string. sync:false keeps the
+      # credential out of this blueprint; the app rejects local/non-MongoDB URIs.
+      - key: MONGODB_URI
+        sync: false
+      # Declared separately from the URI. Startup aborts if the URI targets a
+      # different database; no staging/original database is used as a fallback.
+      # This must be non-empty: leaving it blank disables the name check.
+      - key: MONGODB_REQUIRED_DB_NAME
+        sync: false
       - key: JWT_SECRET
-        generateValue: true
+        sync: false
       - key: ADMIN_USERNAME
         value: Ksrce@admin
       - key: ADMIN_EMAIL
@@ -61,8 +72,7 @@ services:
       # the real client IP for login throttling and audit logs.
       - key: TRUST_PROXY
         value: "1"
-      # Per-process request/PDF budgets. These are safe only because the service
-      # is locked to one instance; see the runbook for the shared-store rationale.
+      # Per-process request/PDF budgets; the service is pinned to one instance.
       - key: API_RATE_LIMIT_PER_MIN
         value: "600"
       - key: PDF_MAX_CONCURRENT
@@ -74,14 +84,15 @@ services:
           type: web
           name: digital-mentor-mentee-frontend
           envVarKey: RENDER_EXTERNAL_URL
-      # Both directories live on the persistent disk declared above. The
-      # production startup guard verifies they are not on an ephemeral volume.
+      # MongoDB is the record store. The current production guard still requires
+      # DATA_DIR to be on a persistent volume; keep it on the mounted disk.
+      # UPLOADS_DIR holds document bytes that must survive a redeploy.
       - key: DATA_DIR
         value: /mnt/data/data
       - key: UPLOADS_DIR
         value: /mnt/data/uploads
-      # Boot-time topology assertion. The app refuses to start in production
-      # unless this is exactly 1; it cannot be bypassed by the escape hatch.
+      # Current production topology assertion: the app refuses to start unless
+      # this is exactly 1. Do not remove or bypass it until the guard is updated.
       - key: EXPECTED_BACKEND_INSTANCES
         value: "1"
       # Scheduled off-host backups. Values are supplied in the platform secret
@@ -98,6 +109,9 @@ services:
       - key: BACKUP_S3_ACCESS_KEY_ID
         sync: false
       - key: BACKUP_S3_SECRET_ACCESS_KEY
+        sync: false
+      # Optional only for temporary S3 credentials; omit for long-lived keys.
+      - key: BACKUP_S3_SESSION_TOKEN
         sync: false
       - key: BACKUP_S3_PREFIX
         value: ksrce/prod
@@ -125,8 +139,8 @@ services:
         source: /*
         destination: /index.html
     envVars:
-      # The browser needs the backend's PUBLIC URL. `property: host` resolves to
-      # Render's private-network hostname, which a visitor's browser cannot reach.
+      # The browser needs the backend's PUBLIC URL. RENDER_EXTERNAL_URL is the
+      # browser-reachable HTTPS origin; do not substitute a private host value.
       - key: VITE_API_URL
         fromService:
           type: web
