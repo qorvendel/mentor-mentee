@@ -3,11 +3,12 @@
  *
  * ── The fault this exists for ───────────────────────────────────────────────────
  * Uploads are held on the local filesystem while the metadata that describes them
- * lives in MongoDB. When the upload directory is reset -- a redeploy onto a fresh
- * container, a changed working directory moving the `uploads` tree, an emptied
- * tmp fallback, or a stray cleanup script -- the StudentDocument records survive
- * while their BYTES do not. Student Documents still lists the certificate,
- * because that list is rendered from the database, so the upload looks successful.
+ * lives in the JSON collection store. When the upload directory is reset -- a
+ * redeploy onto a fresh container, a changed working directory moving the
+ * `uploads` tree, an emptied tmp fallback, or a stray cleanup script -- the
+ * StudentDocument records survive while their BYTES do not. Student Documents
+ * still lists the certificate, because that list is rendered from the JSON
+ * store, so the upload looks successful.
  * The Official Record Book then cannot embed it, and the only honest thing it can
  * say is that it could not find the file.
  *

@@ -1,15 +1,15 @@
 # Environment Variables & Secrets
 .env
+.env.*
 **/.env
 .env.local
 **/.env.local
 .env.*.local
 *.env
+!.env.example
 !*.env.example
 
 # Local Database & Storage
-.mongo-data/
-**/.mongo-data/
 .runtime-verify/
 .test-data/
 backend/data/
