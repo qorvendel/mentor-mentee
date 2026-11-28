@@ -1,67 +1,164 @@
-import React, { useState } from 'react';
-import { Routes, Route, useNavigate, Navigate } from 'react-router-dom';
+import React, { Suspense, useEffect, useState } from 'react';
+import { Routes, Route, useNavigate } from 'react-router-dom';
 import { useAuth } from './context/AuthContext';
+import { useFeatureFlags } from './context/FeatureFlagsContext';
 import { LoginPage } from './pages/auth/LoginPage';
+import { ChangePasswordPage } from './pages/auth/ChangePasswordPage';
 import { Navbar } from './components/common/Navbar';
-import { Sidebar } from './components/common/Sidebar';
-import { AdminDashboard } from './pages/admin/AdminDashboard';
-import { HodDashboard } from './pages/hod/HodDashboard';
-import { FacultyDashboard } from './pages/faculty/FacultyDashboard';
-import { StudentDashboard } from './pages/student/StudentDashboard';
-import { CompleteProfileWizard } from './pages/student/CompleteProfileWizard';
+import { Sidebar, getNavLabel, hasNavItem, isFiveDomainNavKey } from './components/common/Sidebar';
 import { PwaInstallBanner } from './components/common/PwaInstallBanner';
+import { DashboardSkeleton } from './components/common/SkeletonLoader';
 import { NotFoundPage } from './pages/error/NotFoundPage';
 import { AccessDeniedState } from './pages/error/AccessDeniedState';
 import { SessionExpiredState } from './pages/error/SessionExpiredState';
 import { ServerErrorState } from './pages/error/ServerErrorState';
 import { NetworkErrorState } from './pages/error/NetworkErrorState';
-import { StudentRouteView } from './pages/common/StudentRouteView';
-import { MentorViewWrapper } from './pages/common/MentorViewWrapper';
+import { getProfileCompletion } from './utils/profileCompletion';
+
+/**
+ * Role portals, the profile wizard and the AI assistant are code-split.
+ *
+ * Each dashboard is a large, self-contained module (the Admin portal alone is
+ * thousands of lines with its own tables and charts) and no session ever needs
+ * more than one of them. Statically importing all of them put every portal in
+ * the initial bundle (~1 MB) even though a Student only ever loads the Student
+ * portal. Lazy-loading shrinks the first paint for every role; the chunk for a
+ * portal is fetched in parallel while the shell renders its skeleton.
+ */
+const AdminDashboard = React.lazy(() =>
+  import('./pages/admin/AdminDashboard').then((m) => ({ default: m.AdminDashboard }))
+);
+const PrincipalDashboard = React.lazy(() =>
+  import('./pages/principal/PrincipalDashboard').then((m) => ({ default: m.PrincipalDashboard }))
+);
+const HodDashboard = React.lazy(() =>
+  import('./pages/hod/HodDashboard').then((m) => ({ default: m.HodDashboard }))
+);
+const FacultyDashboard = React.lazy(() =>
+  import('./pages/faculty/FacultyDashboard').then((m) => ({ default: m.FacultyDashboard }))
+);
+const StudentDashboard = React.lazy(() =>
+  import('./pages/student/StudentDashboard').then((m) => ({ default: m.StudentDashboard }))
+);
+const CompleteProfileWizard = React.lazy(() =>
+  import('./pages/student/CompleteProfileWizard').then((m) => ({ default: m.CompleteProfileWizard }))
+);
+const AiAssistant = React.lazy(() =>
+  import('./components/ai/AiAssistant').then((m) => ({ default: m.AiAssistant }))
+);
+const StudentRouteView = React.lazy(() =>
+  import('./pages/common/StudentRouteView').then((m) => ({ default: m.StudentRouteView }))
+);
+const MentorViewWrapper = React.lazy(() =>
+  import('./pages/common/MentorViewWrapper').then((m) => ({ default: m.MentorViewWrapper }))
+);
+const AboutUsPage = React.lazy(() =>
+  import('./pages/common/AboutUsPage').then((m) => ({ default: m.AboutUsPage }))
+);
+const ProfileSettingsPage = React.lazy(() =>
+  import('./pages/settings/ProfileSettingsPage').then((m) => ({ default: m.ProfileSettingsPage }))
+);
+
+/** Shared fallback while a code-split portal chunk is being fetched. */
+const PortalFallback: React.FC = () => (
+  <div className="page-body" aria-busy="true">
+    <DashboardSkeleton />
+  </div>
+);
+
 
 export const App: React.FC = () => {
   const { user, isAuthenticated, isLoading, refreshUser } = useAuth();
+  const { fiveDomainMentoringEnabled } = useFeatureFlags();
   const navigate = useNavigate();
   const [currentTab, setCurrentTab] = useState<string>('overview');
   const [justCompletedProfile, setJustCompletedProfile] = useState<boolean>(false);
   const [isSidebarOpen, setIsSidebarOpen] = useState<boolean>(false);
 
+  // Keep the Principal on a valid read-only tab: the app-wide default `overview`
+  // is not part of the Principal's surface, so normalise it to the college
+  // dashboard. (PrincipalDashboard also guards this, but doing it here keeps the
+  // sidebar highlight and topbar label in sync.)
+  useEffect(() => {
+    if (
+      user?.role === 'PRINCIPAL' &&
+      !currentTab.startsWith('mentoring-') &&
+      currentTab !== 'snh-overview' &&
+      currentTab !== 'notifications'
+    ) {
+      setCurrentTab('mentoring-dashboard');
+    }
+  }, [user?.role, currentTab]);
+
+  // The ADMIN portal no longer exposes a mentoring menu (nor Early Warning /
+  // AI Mentor Copilot), so an admin must never be left sitting on one of those
+  // surfaces — e.g. a tab carried over from a previous session in the same
+  // browser. Any hidden tab the admin's own navigation does not offer falls
+  // back to the Admin Dashboard. This is UI-route consistency only: the
+  // backend authorisation for those endpoints is unchanged. (Institution
+  // Analytics keeps its `mentoring-analytics` key and is left untouched.)
+  useEffect(() => {
+    if (user?.role !== 'ADMIN') return;
+    const hiddenMentoringTab =
+      currentTab.startsWith('mentoring-') && !hasNavItem('ADMIN', currentTab);
+    const hiddenAdminTab =
+      (currentTab === 'early-warning' || currentTab === 'ai-copilot') &&
+      !hasNavItem('ADMIN', currentTab);
+    if (hiddenMentoringTab || hiddenAdminTab) {
+      setCurrentTab('overview');
+    }
+  }, [user?.role, currentTab]);
+
+  // 5-Domain Mentoring is hidden for every role while the admin switch is off.
+  // A tab left over from an earlier session (or a direct frontend navigation)
+  // is normalised here, in addition to the sidebar filter and per-dashboard
+  // guards, so no role can land on the hidden surface.
+  useEffect(() => {
+    if (!fiveDomainMentoringEnabled && isFiveDomainNavKey(currentTab)) {
+      setCurrentTab('overview');
+    }
+  }, [fiveDomainMentoringEnabled, currentTab]);
+
+  // Resolve the active role portal here, above every conditional return, so the
+  // hook order is identical on every render. Previously this `useMemo` sat after
+  // the loading / unauthenticated / password-change / profile-completion gates,
+  // which meant it was skipped on the first render (isLoading === true) and then
+  // became an extra hook once loading finished — React's "Rendered more hooks
+  // than during the previous render" error.
+  const renderDashboardByRole = React.useMemo(() => {
+    switch (user?.role) {
+      case 'ADMIN':
+        return <AdminDashboard currentTab={currentTab} onSelectTab={setCurrentTab} />;
+      case 'PRINCIPAL':
+        return <PrincipalDashboard currentTab={currentTab} onSelectTab={setCurrentTab} />;
+      case 'HOD':
+        return <HodDashboard currentTab={currentTab} onSelectTab={setCurrentTab} />;
+      case 'FACULTY':
+        return <FacultyDashboard currentTab={currentTab} onSelectTab={setCurrentTab} />;
+      case 'STUDENT':
+        return (
+          <StudentDashboard
+            currentTab={currentTab}
+            onSelectTab={setCurrentTab}
+            justCompleted={justCompletedProfile}
+          />
+        );
+      default:
+        return <AccessDeniedState onGoDashboard={() => navigate('/')} />;
+    }
+  }, [user?.role, currentTab, justCompletedProfile, navigate]);
+
   if (isLoading) {
     return (
-      <div
-        style={{
-          minHeight: '100vh',
-          display: 'flex',
-          flexDirection: 'column',
-          alignItems: 'center',
-          justifyContent: 'center',
-          backgroundColor: '#0B2545',
-          color: '#ffffff',
-          fontFamily: 'Inter, sans-serif',
-        }}
-      >
+      <div className="app-boot" role="status" aria-live="polite">
         <img
           src="/ksrce-logo.png"
           alt="KSRCE Logo"
-          style={{ width: '64px', height: '64px', objectFit: 'contain', marginBottom: '1.25rem' }}
+          style={{ width: '68px', height: '68px', objectFit: 'contain' }}
         />
-        <div
-          style={{
-            width: '42px',
-            height: '42px',
-            border: '4px solid #C59B27',
-            borderTopColor: 'transparent',
-            borderRadius: '50%',
-            animation: 'spin 0.8s linear infinite',
-            marginBottom: '1rem',
-          }}
-        />
-        <style>{`@keyframes spin { to { transform: rotate(360deg); } }`}</style>
-        <div style={{ fontSize: '1.1rem', fontWeight: 800, letterSpacing: '0.03em' }}>
-          K.S.R. COLLEGE OF ENGINEERING
-        </div>
-        <div style={{ fontSize: '0.82rem', color: '#D4AF37', marginTop: '4px', letterSpacing: '0.04em' }}>
-          Initializing Digital Mentor–Mentee Management System...
-        </div>
+        <div className="app-boot-spinner" aria-hidden="true" />
+        <div className="app-boot-title">K.S.R. COLLEGE OF ENGINEERING</div>
+        <div className="app-boot-sub">Initializing Digital Mentor–Mentee Management System…</div>
       </div>
     );
   }
@@ -85,71 +182,81 @@ export const App: React.FC = () => {
     );
   }
 
-  // Student First Login Check
+  // Mandatory first-login password change (provisioned accounts such as the
+  // Principal). While the flag is set the backend refuses every protected route,
+  // so this is a hard gate rather than a cosmetic redirect.
+  if (user?.mustChangePassword === true) {
+    return (
+      <>
+        <ChangePasswordPage />
+        <PwaInstallBanner />
+      </>
+    );
+  }
+
+  // Student First Login Check. Completion is resolved through the one shared
+  // helper so this gate, the dashboard card and the directory can never disagree.
+  // Auth payloads now carry the same derived contract as the student detail
+  // endpoint (snake_case flag + percentage + missing buckets). Reading only the
+  // wizard flag wrongly trapped students whose four required buckets were full.
   const isStudent = user?.role === 'STUDENT';
-  const isProfileIncomplete = isStudent && !user?.profileCompleted && user?.student?.profile_completed !== 1;
+  const isProfileIncomplete =
+    isStudent &&
+    !getProfileCompletion({
+      profileCompleted: user?.profileCompleted,
+      profile_completed:
+        user?.profile_completed ?? (user?.student?.profileCompleted === true ? 1 : 0),
+      profile_completion_percentage: user?.profile_completion_percentage,
+      profile_completion_missing: user?.profile_completion_missing,
+    }).complete;
 
   if (isProfileIncomplete && !justCompletedProfile) {
     return (
       <div className="app-container" style={{ display: 'flex', flexDirection: 'column', minHeight: '100vh' }}>
         <Navbar />
-        <main className="main-content" style={{ padding: '2rem 1.5rem', backgroundColor: '#F8FAFC' }}>
-          <Routes>
-            <Route
-              path="/student/complete-profile"
-              element={
-                <CompleteProfileWizard
-                  onCompleted={async () => {
-                    setJustCompletedProfile(true);
-                    await refreshUser();
-                  }}
-                />
-              }
-            />
-            <Route
-              path="*"
-              element={
-                <CompleteProfileWizard
-                  onCompleted={async () => {
-                    setJustCompletedProfile(true);
-                    await refreshUser();
-                  }}
-                />
-              }
-            />
-          </Routes>
+        <main className="main-content" style={{ padding: '2rem 1.5rem', backgroundColor: 'var(--bg-page)' }}>
+          <Suspense fallback={<DashboardSkeleton />}>
+            <Routes>
+              <Route
+                path="/student/complete-profile"
+                element={
+                  <CompleteProfileWizard
+                    onCompleted={async () => {
+                      setJustCompletedProfile(true);
+                      await refreshUser();
+                    }}
+                  />
+                }
+              />
+              <Route
+                path="*"
+                element={
+                  <CompleteProfileWizard
+                    onCompleted={async () => {
+                      setJustCompletedProfile(true);
+                      await refreshUser();
+                    }}
+                  />
+                }
+              />
+            </Routes>
+          </Suspense>
         </main>
         <PwaInstallBanner />
       </div>
     );
   }
 
-  const renderDashboardByRole = () => {
-    switch (user?.role) {
-      case 'ADMIN':
-        return <AdminDashboard currentTab={currentTab} onSelectTab={setCurrentTab} />;
-      case 'HOD':
-        return <HodDashboard currentTab={currentTab} onSelectTab={setCurrentTab} />;
-      case 'FACULTY':
-        return <FacultyDashboard currentTab={currentTab} onSelectTab={setCurrentTab} />;
-      case 'STUDENT':
-        return (
-          <StudentDashboard
-            currentTab={currentTab}
-            onSelectTab={setCurrentTab}
-            justCompleted={justCompletedProfile}
-          />
-        );
-      default:
-        return <AccessDeniedState onGoDashboard={() => navigate('/')} />;
-    }
-  };
-
   const MainDashboardLayout = (
     <div className="app-container" style={{ display: 'flex', flexDirection: 'column', minHeight: '100vh' }}>
+      {/* First focusable element: keyboard users can jump straight past the
+          header + sidebar navigation to the page content. */}
+      <a className="skip-link" href="#main-content">Skip to main content</a>
       <Navbar
         onToggleSidebar={() => setIsSidebarOpen(!isSidebarOpen)}
         isSidebarOpen={isSidebarOpen}
+        pageLabel={getNavLabel(user?.role, currentTab)}
+        onOpenNotifications={() => setCurrentTab('notifications')}
       />
       <div style={{ display: 'flex', flex: 1, position: 'relative' }}>
         <Sidebar
@@ -158,9 +265,11 @@ export const App: React.FC = () => {
           isOpen={isSidebarOpen}
           onClose={() => setIsSidebarOpen(false)}
         />
-        <main className="main-content">
+        <main className="main-content" id="main-content" tabIndex={-1}>
           <div className="page-body">
-            {renderDashboardByRole()}
+            <Suspense fallback={<DashboardSkeleton />}>
+              {renderDashboardByRole}
+            </Suspense>
           </div>
         </main>
       </div>
@@ -169,18 +278,67 @@ export const App: React.FC = () => {
   );
 
   return (
-    <Routes>
-      <Route path="/" element={MainDashboardLayout} />
+    <>
+      <Routes>
+        <Route path="/" element={MainDashboardLayout} />
       <Route path="/dashboard" element={MainDashboardLayout} />
 
       {/* Direct routes for student & mentor detail views */}
-      <Route path="/students/:id" element={<StudentRouteView />} />
-      <Route path="/mentor/:id" element={<MentorViewWrapper />} />
+      <Route
+        path="/students/:id"
+        element={
+          <Suspense fallback={<DashboardSkeleton />}>
+            <StudentRouteView />
+          </Suspense>
+        }
+      />
+      <Route
+        path="/mentor/:id"
+        element={
+          <Suspense fallback={<DashboardSkeleton />}>
+            <MentorViewWrapper />
+          </Suspense>
+        }
+      />
+
+      {/* Institutional / platform information page. Direct route (mirrors the
+          detail views above) so any authenticated role can reach it, without
+          adding an entry to one role's sidebar. */}
+      <Route
+        path="/about"
+        element={
+          <Suspense fallback={<DashboardSkeleton />}>
+            <AboutUsPage />
+          </Suspense>
+        }
+      />
+
+      {/* Profile Settings — accessible to every authenticated role */}
+      <Route
+        path="/profile-settings"
+        element={
+          <Suspense fallback={<DashboardSkeleton />}>
+            <ProfileSettingsPage />
+          </Suspense>
+        }
+      />
+      <Route
+        path="/settings"
+        element={
+          <Suspense fallback={<DashboardSkeleton />}>
+            <ProfileSettingsPage />
+          </Suspense>
+        }
+      />
 
       {/* Role-based guards */}
       <Route
         path="/admin/*"
         element={user?.role === 'ADMIN' ? MainDashboardLayout : <AccessDeniedState onGoDashboard={() => navigate('/')} />}
+      />
+      <Route
+        path="/principal/*"
+        element={user?.role === 'PRINCIPAL' ? MainDashboardLayout : <AccessDeniedState onGoDashboard={() => navigate('/')} />}
       />
       <Route
         path="/hod/*"
@@ -205,8 +363,12 @@ export const App: React.FC = () => {
       <Route path="/network-error" element={<NetworkErrorState onRetry={() => window.location.reload()} />} />
 
       {/* Catch-all 404 Route (Requirement 14) */}
-      <Route path="*" element={<NotFoundPage onGoDashboard={() => navigate('/')} onGoBack={() => navigate(-1)} />} />
-    </Routes>
+        <Route path="*" element={<NotFoundPage onGoDashboard={() => navigate('/')} onGoBack={() => navigate(-1)} />} />
+      </Routes>
+      <Suspense fallback={null}>
+        <AiAssistant />
+      </Suspense>
+    </>
   );
 };
 

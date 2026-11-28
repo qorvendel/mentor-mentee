@@ -1,5 +1,4 @@
 import { Response } from 'express';
-import mongoose from 'mongoose';
 import {
   MonthlyProgress,
   Student,
@@ -7,22 +6,22 @@ import {
   MentorAssignment,
 } from '../../models/index.js';
 import { sendSuccess, sendError } from '../../utils/response.js';
+import { checkStudentAccess, loadAccessibleStudent } from '../../utils/access.util.js';
 import { AuthRequest } from '../../middleware/auth.middleware.js';
 import { logAudit } from '../../middleware/audit.middleware.js';
+import { ROLES } from '../../config/constants.js';
+import { isValidId, toLocalId, type LocalId } from '../../services/localId.js';
 
 export async function getMonthlyProgress(req: AuthRequest, res: Response) {
   const studentId = req.params.studentId as string;
 
   try {
-    let student = null;
-    if (mongoose.Types.ObjectId.isValid(studentId)) {
-      student = await Student.findById(studentId);
-    }
+    // Resolve AND authorise the target student through the shared access
+    // utility. Previously any authenticated caller could read another
+    // student's private monthly evaluations by supplying their id/reg number.
+    const { student, decision } = await loadAccessibleStudent(req.user, studentId);
     if (!student) {
-      student = await Student.findOne({ registerNumber: studentId });
-    }
-    if (!student) {
-      return sendError(res, 'Student not found.', 404);
+      return sendError(res, decision.message, decision.status);
     }
 
     const progressDocs = await MonthlyProgress.find({ student: student._id })
@@ -86,7 +85,7 @@ export async function createMonthlyProgress(req: AuthRequest, res: Response) {
 
   try {
     let student = null;
-    if (mongoose.Types.ObjectId.isValid(studentId)) {
+    if (isValidId(studentId)) {
       student = await Student.findById(studentId);
     }
     if (!student) {
@@ -96,9 +95,17 @@ export async function createMonthlyProgress(req: AuthRequest, res: Response) {
       return sendError(res, 'Student record not found.', 404);
     }
 
+    // A faculty/HOD caller must be within their own scope. Without this the
+    // shared create endpoint let either role write a record for an arbitrary
+    // student (and, via the fallback below, tag it with that student's mentor).
+    const access = await checkStudentAccess(req.user, student);
+    if (!access.allowed) {
+      return sendError(res, access.message, access.status);
+    }
+
     let mentorDoc = null;
     if (req.user?.facultyId) {
-      if (mongoose.Types.ObjectId.isValid(req.user.facultyId)) {
+      if (isValidId(req.user.facultyId)) {
         mentorDoc = await Faculty.findById(req.user.facultyId);
       } else {
         mentorDoc = await Faculty.findOne({ employeeId: req.user.facultyId });
@@ -106,6 +113,11 @@ export async function createMonthlyProgress(req: AuthRequest, res: Response) {
     }
 
     if (!mentorDoc) {
+      // A FACULTY caller must use their own faculty identity. Never fall back
+      // to some other active mentor for a student they cannot access.
+      if (req.user?.role === ROLES.FACULTY) {
+        return sendError(res, 'Faculty record not found for your account.', 404);
+      }
       const activeAsg = await MentorAssignment.findOne({
         student: student._id,
         status: 'ACTIVE',

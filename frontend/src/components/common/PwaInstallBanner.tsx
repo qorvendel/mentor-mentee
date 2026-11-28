@@ -35,8 +35,8 @@ export const PwaInstallBanner: React.FC = () => {
       style={{
         position: 'fixed',
         inset: 0,
-        zIndex: 10000,
-        backgroundColor: 'rgba(11, 37, 69, 0.78)',
+        zIndex: 'var(--z-modal)' as any,
+        backgroundColor: 'var(--overlay-scrim, rgba(11, 37, 69, 0.78))',
         backdropFilter: 'blur(5px)',
         display: 'flex',
         alignItems: 'center',
@@ -47,13 +47,14 @@ export const PwaInstallBanner: React.FC = () => {
       onClick={() => setShowInstructionsModal(false)}
     >
       <div
+        className="modal-content"
         style={{
-          backgroundColor: '#ffffff',
+          backgroundColor: 'var(--surface)',
           borderRadius: '20px',
           maxWidth: '500px',
           width: '100%',
           padding: '1.75rem',
-          color: '#0F172A',
+          color: 'var(--text-primary)',
           boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.35)',
           position: 'relative',
           maxHeight: '90vh',
@@ -69,7 +70,7 @@ export const PwaInstallBanner: React.FC = () => {
             position: 'absolute',
             top: '1.25rem',
             right: '1.25rem',
-            background: '#F1F5F9',
+            background: 'var(--surface-sunken)',
             border: 'none',
             borderRadius: '50%',
             width: '34px',
@@ -78,11 +79,11 @@ export const PwaInstallBanner: React.FC = () => {
             alignItems: 'center',
             justifyContent: 'center',
             cursor: 'pointer',
-            color: '#475569',
+            color: 'var(--text-secondary)',
             transition: 'background 0.15s ease',
           }}
-          onMouseEnter={(e) => (e.currentTarget.style.background = '#E2E8F0')}
-          onMouseLeave={(e) => (e.currentTarget.style.background = '#F1F5F9')}
+          onMouseEnter={(e) => (e.currentTarget.style.background = 'var(--surface-hover)')}
+          onMouseLeave={(e) => (e.currentTarget.style.background = 'var(--surface-sunken)')}
         >
           <X size={18} />
         </button>
@@ -110,10 +111,10 @@ export const PwaInstallBanner: React.FC = () => {
             />
           </div>
           <div>
-            <h3 style={{ fontSize: '1.15rem', fontWeight: 800, color: '#0B2545', margin: 0 }}>
+            <h3 style={{ fontSize: '1.15rem', fontWeight: 800, color: 'var(--text-primary)', margin: 0 }}>
               Install KSRCE Mentoring App
             </h3>
-            <p style={{ fontSize: '0.8rem', color: '#64748B', margin: '2px 0 0' }}>
+            <p style={{ fontSize: '0.8rem', color: 'var(--text-tertiary)', margin: '2px 0 0' }}>
               Progressive Web App • No App Store required
             </p>
           </div>
@@ -124,7 +125,7 @@ export const PwaInstallBanner: React.FC = () => {
           style={{
             display: 'flex',
             gap: '0.35rem',
-            backgroundColor: '#F1F5F9',
+            backgroundColor: 'var(--surface-sunken)',
             padding: '4px',
             borderRadius: '10px',
             marginBottom: '1.25rem',
@@ -144,8 +145,8 @@ export const PwaInstallBanner: React.FC = () => {
               alignItems: 'center',
               justifyContent: 'center',
               gap: '0.35rem',
-              backgroundColor: activeInstructionTab === 'android' ? '#0B2545' : 'transparent',
-              color: activeInstructionTab === 'android' ? '#ffffff' : '#64748B',
+              backgroundColor: activeInstructionTab === 'android' ? 'var(--primary-800, #0B2545)' : 'transparent',
+              color: activeInstructionTab === 'android' ? '#ffffff' : 'var(--text-tertiary)',
               transition: 'all 0.15s ease',
             }}
           >
@@ -165,8 +166,8 @@ export const PwaInstallBanner: React.FC = () => {
               alignItems: 'center',
               justifyContent: 'center',
               gap: '0.35rem',
-              backgroundColor: activeInstructionTab === 'ios' ? '#0B2545' : 'transparent',
-              color: activeInstructionTab === 'ios' ? '#ffffff' : '#64748B',
+              backgroundColor: activeInstructionTab === 'ios' ? 'var(--primary-800, #0B2545)' : 'transparent',
+              color: activeInstructionTab === 'ios' ? '#ffffff' : 'var(--text-tertiary)',
               transition: 'all 0.15s ease',
             }}
           >
@@ -186,8 +187,8 @@ export const PwaInstallBanner: React.FC = () => {
               alignItems: 'center',
               justifyContent: 'center',
               gap: '0.35rem',
-              backgroundColor: activeInstructionTab === 'desktop' ? '#0B2545' : 'transparent',
-              color: activeInstructionTab === 'desktop' ? '#ffffff' : '#64748B',
+              backgroundColor: activeInstructionTab === 'desktop' ? 'var(--primary-800, #0B2545)' : 'transparent',
+              color: activeInstructionTab === 'desktop' ? '#ffffff' : 'var(--text-tertiary)',
               transition: 'all 0.15s ease',
             }}
           >
@@ -204,8 +205,8 @@ export const PwaInstallBanner: React.FC = () => {
                   width: '28px',
                   height: '28px',
                   borderRadius: '50%',
-                  backgroundColor: '#EFF6FF',
-                  color: '#1D4ED8',
+                  backgroundColor: 'var(--surface-tint)',
+                  color: 'var(--tone-info-fg)',
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'center',
@@ -217,10 +218,10 @@ export const PwaInstallBanner: React.FC = () => {
                 1
               </div>
               <div>
-                <div style={{ fontSize: '0.88rem', fontWeight: 700, color: '#1E293B', display: 'flex', alignItems: 'center', gap: '0.3rem' }}>
-                  Tap the Chrome menu <MoreVertical size={16} color="#0B2545" />
+                <div style={{ fontSize: '0.88rem', fontWeight: 700, color: 'var(--text-primary)', display: 'flex', alignItems: 'center', gap: '0.3rem' }}>
+                  Tap the Chrome menu <MoreVertical size={16} color="var(--primary)" />
                 </div>
-                <div style={{ fontSize: '0.78rem', color: '#64748B', marginTop: '2px' }}>
+                <div style={{ fontSize: '0.78rem', color: 'var(--text-tertiary)', marginTop: '2px' }}>
                   Tap the three vertical dots (<strong>⋮</strong>) in the top-right corner of Chrome.
                 </div>
               </div>
@@ -232,8 +233,8 @@ export const PwaInstallBanner: React.FC = () => {
                   width: '28px',
                   height: '28px',
                   borderRadius: '50%',
-                  backgroundColor: '#EFF6FF',
-                  color: '#1D4ED8',
+                  backgroundColor: 'var(--surface-tint)',
+                  color: 'var(--tone-info-fg)',
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'center',
@@ -245,10 +246,10 @@ export const PwaInstallBanner: React.FC = () => {
                 2
               </div>
               <div>
-                <div style={{ fontSize: '0.88rem', fontWeight: 700, color: '#1E293B', display: 'flex', alignItems: 'center', gap: '0.3rem' }}>
-                  Tap "Install app" or "Add to Home screen" <Download size={15} color="#0B2545" />
+                <div style={{ fontSize: '0.88rem', fontWeight: 700, color: 'var(--text-primary)', display: 'flex', alignItems: 'center', gap: '0.3rem' }}>
+                  Tap "Install app" or "Add to Home screen" <Download size={15} color="var(--primary)" />
                 </div>
-                <div style={{ fontSize: '0.78rem', color: '#64748B', marginTop: '2px' }}>
+                <div style={{ fontSize: '0.78rem', color: 'var(--text-tertiary)', marginTop: '2px' }}>
                   Select <strong>Install app</strong> (or <strong>Add to Home screen</strong>) from the menu list.
                 </div>
               </div>
@@ -260,8 +261,8 @@ export const PwaInstallBanner: React.FC = () => {
                   width: '28px',
                   height: '28px',
                   borderRadius: '50%',
-                  backgroundColor: '#EFF6FF',
-                  color: '#1D4ED8',
+                  backgroundColor: 'var(--surface-tint)',
+                  color: 'var(--tone-info-fg)',
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'center',
@@ -273,10 +274,10 @@ export const PwaInstallBanner: React.FC = () => {
                 3
               </div>
               <div>
-                <div style={{ fontSize: '0.88rem', fontWeight: 700, color: '#1E293B', display: 'flex', alignItems: 'center', gap: '0.3rem' }}>
+                <div style={{ fontSize: '0.88rem', fontWeight: 700, color: 'var(--text-primary)', display: 'flex', alignItems: 'center', gap: '0.3rem' }}>
                   Confirm "Install" <Check size={16} color="#16A34A" />
                 </div>
-                <div style={{ fontSize: '0.78rem', color: '#64748B', marginTop: '2px' }}>
+                <div style={{ fontSize: '0.78rem', color: 'var(--text-tertiary)', marginTop: '2px' }}>
                   The KSRCE Mentoring App icon will be added to your mobile home screen with full offline support.
                 </div>
               </div>
@@ -293,8 +294,8 @@ export const PwaInstallBanner: React.FC = () => {
                   width: '28px',
                   height: '28px',
                   borderRadius: '50%',
-                  backgroundColor: '#EFF6FF',
-                  color: '#1D4ED8',
+                  backgroundColor: 'var(--surface-tint)',
+                  color: 'var(--tone-info-fg)',
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'center',
@@ -306,10 +307,10 @@ export const PwaInstallBanner: React.FC = () => {
                 1
               </div>
               <div>
-                <div style={{ fontSize: '0.88rem', fontWeight: 700, color: '#1E293B', display: 'flex', alignItems: 'center', gap: '0.3rem' }}>
+                <div style={{ fontSize: '0.88rem', fontWeight: 700, color: 'var(--text-primary)', display: 'flex', alignItems: 'center', gap: '0.3rem' }}>
                   Tap the Safari Share button <Share size={16} color="#0284C7" />
                 </div>
-                <div style={{ fontSize: '0.78rem', color: '#64748B', marginTop: '2px' }}>
+                <div style={{ fontSize: '0.78rem', color: 'var(--text-tertiary)', marginTop: '2px' }}>
                   Located in the bottom toolbar of Safari on iPhone (or top right on iPad).
                 </div>
               </div>
@@ -321,8 +322,8 @@ export const PwaInstallBanner: React.FC = () => {
                   width: '28px',
                   height: '28px',
                   borderRadius: '50%',
-                  backgroundColor: '#EFF6FF',
-                  color: '#1D4ED8',
+                  backgroundColor: 'var(--surface-tint)',
+                  color: 'var(--tone-info-fg)',
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'center',
@@ -334,10 +335,10 @@ export const PwaInstallBanner: React.FC = () => {
                 2
               </div>
               <div>
-                <div style={{ fontSize: '0.88rem', fontWeight: 700, color: '#1E293B', display: 'flex', alignItems: 'center', gap: '0.3rem' }}>
+                <div style={{ fontSize: '0.88rem', fontWeight: 700, color: 'var(--text-primary)', display: 'flex', alignItems: 'center', gap: '0.3rem' }}>
                   Scroll down & tap "Add to Home Screen" <PlusSquare size={16} color="#0284C7" />
                 </div>
-                <div style={{ fontSize: '0.78rem', color: '#64748B', marginTop: '2px' }}>
+                <div style={{ fontSize: '0.78rem', color: 'var(--text-tertiary)', marginTop: '2px' }}>
                   Tap the <strong>Add to Home Screen</strong> action in the share sheet.
                 </div>
               </div>
@@ -349,8 +350,8 @@ export const PwaInstallBanner: React.FC = () => {
                   width: '28px',
                   height: '28px',
                   borderRadius: '50%',
-                  backgroundColor: '#EFF6FF',
-                  color: '#1D4ED8',
+                  backgroundColor: 'var(--surface-tint)',
+                  color: 'var(--tone-info-fg)',
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'center',
@@ -362,10 +363,10 @@ export const PwaInstallBanner: React.FC = () => {
                 3
               </div>
               <div>
-                <div style={{ fontSize: '0.88rem', fontWeight: 700, color: '#1E293B', display: 'flex', alignItems: 'center', gap: '0.3rem' }}>
+                <div style={{ fontSize: '0.88rem', fontWeight: 700, color: 'var(--text-primary)', display: 'flex', alignItems: 'center', gap: '0.3rem' }}>
                   Tap "Add" <Check size={16} color="#16A34A" />
                 </div>
-                <div style={{ fontSize: '0.78rem', color: '#64748B', marginTop: '2px' }}>
+                <div style={{ fontSize: '0.78rem', color: 'var(--text-tertiary)', marginTop: '2px' }}>
                   Tap <strong>Add</strong> in the top-right corner to install on your iOS device.
                 </div>
               </div>
@@ -382,8 +383,8 @@ export const PwaInstallBanner: React.FC = () => {
                   width: '28px',
                   height: '28px',
                   borderRadius: '50%',
-                  backgroundColor: '#EFF6FF',
-                  color: '#1D4ED8',
+                  backgroundColor: 'var(--surface-tint)',
+                  color: 'var(--tone-info-fg)',
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'center',
@@ -395,10 +396,10 @@ export const PwaInstallBanner: React.FC = () => {
                 1
               </div>
               <div>
-                <div style={{ fontSize: '0.88rem', fontWeight: 700, color: '#1E293B' }}>
+                <div style={{ fontSize: '0.88rem', fontWeight: 700, color: 'var(--text-primary)' }}>
                   Check the Browser Address Bar
                 </div>
-                <div style={{ fontSize: '0.78rem', color: '#64748B', marginTop: '2px' }}>
+                <div style={{ fontSize: '0.78rem', color: 'var(--text-tertiary)', marginTop: '2px' }}>
                   Look at the right side of the address bar for the <strong>Install</strong> icon (💻 or ⊕).
                 </div>
               </div>
@@ -410,8 +411,8 @@ export const PwaInstallBanner: React.FC = () => {
                   width: '28px',
                   height: '28px',
                   borderRadius: '50%',
-                  backgroundColor: '#EFF6FF',
-                  color: '#1D4ED8',
+                  backgroundColor: 'var(--surface-tint)',
+                  color: 'var(--tone-info-fg)',
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'center',
@@ -423,10 +424,10 @@ export const PwaInstallBanner: React.FC = () => {
                 2
               </div>
               <div>
-                <div style={{ fontSize: '0.88rem', fontWeight: 700, color: '#1E293B' }}>
+                <div style={{ fontSize: '0.88rem', fontWeight: 700, color: 'var(--text-primary)' }}>
                   Or use the Browser Menu
                 </div>
-                <div style={{ fontSize: '0.78rem', color: '#64748B', marginTop: '2px' }}>
+                <div style={{ fontSize: '0.78rem', color: 'var(--text-tertiary)', marginTop: '2px' }}>
                   Click the three dots (<strong>⋮</strong>) in Chrome/Edge &gt; <strong>Save and share</strong> &gt; <strong>Install KSRCE Mentoring</strong>.
                 </div>
               </div>
@@ -436,21 +437,16 @@ export const PwaInstallBanner: React.FC = () => {
 
         {/* Dismiss Button */}
         <button
+          type="button"
+          className="btn btn-primary"
           onClick={() => setShowInstructionsModal(false)}
           style={{
             width: '100%',
-            backgroundColor: '#0B2545',
-            color: '#ffffff',
-            border: 'none',
             borderRadius: '10px',
             padding: '0.75rem',
             fontWeight: 700,
             fontSize: '0.9rem',
-            cursor: 'pointer',
-            transition: 'background 0.15s ease',
           }}
-          onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = '#133E68')}
-          onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = '#0B2545')}
         >
           Got It
         </button>

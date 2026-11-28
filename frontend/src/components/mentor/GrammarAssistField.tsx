@@ -34,7 +34,7 @@ export const GrammarAssistField: React.FC<GrammarAssistFieldProps> = ({
   const [capturedOriginal, setCapturedOriginal] = useState<string>('');
   const [showSuggestion, setShowSuggestion] = useState(false);
   const [appliedFeedback, setAppliedFeedback] = useState(false);
-  const [noIssuesFeedback, setNoIssuesFeedback] = useState(false);
+  const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [checkError, setCheckError] = useState<string | null>(null);
 
   const lastCheckedValueRef = useRef<string>('');
@@ -97,6 +97,7 @@ export const GrammarAssistField: React.FC<GrammarAssistFieldProps> = ({
     if (!trimmed) return;
     setChecking(true);
     setCheckError(null);
+    setStatusMessage(null);
     try {
       const res = await api.counselling.checkGrammar(trimmed);
       lastCheckedValueRef.current = trimmed;
@@ -106,19 +107,25 @@ export const GrammarAssistField: React.FC<GrammarAssistFieldProps> = ({
           setCapturedOriginal(trimmed);
           setSuggestedCorrection(corrected);
           setShowSuggestion(true);
-          setNoIssuesFeedback(false);
+          setStatusMessage(null);
           onActiveFieldChange?.(fieldId);
         } else {
           setSuggestedCorrection(null);
           setShowSuggestion(false);
-          setNoIssuesFeedback(true);
-          setTimeout(() => setNoIssuesFeedback(false), 2500);
+          setStatusMessage('No reliable correction found');
+          setTimeout(() => setStatusMessage(null), 4000);
         }
       } else {
         setSuggestedCorrection(null);
         setShowSuggestion(false);
-        setNoIssuesFeedback(true);
-        setTimeout(() => setNoIssuesFeedback(false), 2500);
+        // A clear, honest status: nothing was rewritten or invented.
+        const status = res.data?.status;
+        setStatusMessage(
+          status === 'AMBIGUOUS_INPUT'
+            ? 'Text is ambiguous — kept exactly as you typed it'
+            : 'No reliable correction found'
+        );
+        setTimeout(() => setStatusMessage(null), 4000);
       }
     } catch {
       // The field is left exactly as typed. Only a short, non-technical message
@@ -180,7 +187,7 @@ export const GrammarAssistField: React.FC<GrammarAssistFieldProps> = ({
       {/* Label and Fix Grammar trigger */}
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.35rem' }}>
         <label htmlFor={fieldId} className="form-label" style={{ margin: 0, fontWeight: 700, fontSize: '0.85rem' }}>
-          {label} {required && <span style={{ color: '#DC2626' }}>*</span>}
+          {label} {required && <span style={{ color: 'var(--tone-danger-fg)' }}>*</span>}
         </label>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
@@ -189,11 +196,11 @@ export const GrammarAssistField: React.FC<GrammarAssistFieldProps> = ({
               id={`applied-feedback-${fieldId}`}
               style={{
                 fontSize: '0.75rem',
-                color: '#16A34A',
-                backgroundColor: '#DCFCE7',
+                color: 'var(--tone-success-fg)',
+                backgroundColor: 'var(--tone-success-bg)',
                 padding: '0.15rem 0.5rem',
                 borderRadius: '4px',
-                border: '1px solid #BBF7D0',
+                border: '1px solid var(--tone-success-border)',
                 fontWeight: 700,
                 display: 'inline-flex',
                 alignItems: 'center',
@@ -204,9 +211,12 @@ export const GrammarAssistField: React.FC<GrammarAssistFieldProps> = ({
             </span>
           )}
 
-          {noIssuesFeedback && (
-            <span style={{ fontSize: '0.75rem', color: '#059669', fontWeight: 600 }}>
-              ✓ No grammar issues
+          {statusMessage && (
+            <span
+              style={{ fontSize: '0.75rem', color: 'var(--tone-warning-fg)', fontWeight: 600 }}
+              data-testid="grammar-status"
+            >
+              {statusMessage}
             </span>
           )}
 
@@ -219,9 +229,9 @@ export const GrammarAssistField: React.FC<GrammarAssistFieldProps> = ({
               }}
               className="btn btn-sm"
               style={{
-                backgroundColor: '#EFF6FF',
-                color: '#1D4ED8',
-                border: '1px solid #BFDBFE',
+                backgroundColor: 'var(--surface-tint)',
+                color: 'var(--tone-info-fg)',
+                border: '1px solid var(--tone-info-border)',
                 padding: '0.2rem 0.6rem',
                 fontSize: '0.74rem',
                 fontWeight: 700,
@@ -244,9 +254,9 @@ export const GrammarAssistField: React.FC<GrammarAssistFieldProps> = ({
               disabled={checking}
               className="btn btn-sm"
               style={{
-                backgroundColor: '#F8FAFC',
-                color: '#3B82F6',
-                border: '1px solid #E2E8F0',
+                backgroundColor: 'var(--surface-subtle)',
+                color: 'var(--tone-info-fg)',
+                border: '1px solid var(--border-color)',
                 padding: '0.2rem 0.6rem',
                 fontSize: '0.74rem',
                 fontWeight: 700,
@@ -284,6 +294,7 @@ export const GrammarAssistField: React.FC<GrammarAssistFieldProps> = ({
         onChange={(e) => {
           setAppliedFeedback(false);
           setCheckError(null);
+          setStatusMessage(null);
           onChange(e.target.value);
         }}
         style={{
@@ -300,7 +311,7 @@ export const GrammarAssistField: React.FC<GrammarAssistFieldProps> = ({
       />
 
       {error && (
-        <div style={{ color: '#DC2626', fontSize: '0.78rem', marginTop: '4px', fontWeight: 600 }}>
+        <div style={{ color: 'var(--tone-danger-fg)', fontSize: '0.78rem', marginTop: '4px', fontWeight: 600 }}>
           {error}
         </div>
       )}
@@ -312,9 +323,9 @@ export const GrammarAssistField: React.FC<GrammarAssistFieldProps> = ({
             display: 'flex',
             alignItems: 'center',
             gap: '0.35rem',
-            color: '#B45309',
-            backgroundColor: '#FFFBEB',
-            border: '1px solid #FDE68A',
+            color: 'var(--tone-warning-fg)',
+            backgroundColor: 'var(--tone-warning-bg)',
+            border: '1px solid var(--tone-warning-border)',
             borderRadius: '6px',
             fontSize: '0.76rem',
             fontWeight: 600,
@@ -335,8 +346,8 @@ export const GrammarAssistField: React.FC<GrammarAssistFieldProps> = ({
           style={{
             marginTop: '0.5rem',
             padding: '0.75rem 1rem',
-            backgroundColor: '#F0F9FF',
-            border: '1px solid #BAE6FD',
+            backgroundColor: 'var(--surface-tint)',
+            border: '1px solid var(--tone-info-border)',
             borderRadius: '8px',
             animation: 'fadeIn 0.15s ease-out',
             boxShadow: '0 2px 4px rgba(2, 132, 199, 0.08)',
@@ -344,23 +355,23 @@ export const GrammarAssistField: React.FC<GrammarAssistFieldProps> = ({
         >
           <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', marginBottom: '0.45rem' }}>
             <Sparkles size={14} color="#0284C7" />
-            <span style={{ fontSize: '0.76rem', fontWeight: 800, color: '#0369A1', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+            <span style={{ fontSize: '0.76rem', fontWeight: 800, color: 'var(--tone-info-fg)', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
               Writing Assistant Suggestion
             </span>
           </div>
 
           <div style={{ fontSize: '0.84rem', marginBottom: '0.65rem' }}>
-            <div style={{ color: '#64748B', fontSize: '0.74rem', fontWeight: 700, textTransform: 'uppercase', marginBottom: '0.15rem' }}>
+            <div style={{ color: 'var(--text-tertiary)', fontSize: '0.74rem', fontWeight: 700, textTransform: 'uppercase', marginBottom: '0.15rem' }}>
               Original:
             </div>
-            <div style={{ color: '#475569', fontStyle: 'italic', marginBottom: '0.45rem', paddingLeft: '0.25rem' }}>
+            <div style={{ color: 'var(--text-secondary)', fontStyle: 'italic', marginBottom: '0.45rem', paddingLeft: '0.25rem' }}>
               "{capturedOriginal || value}"
             </div>
 
-            <div style={{ color: '#0369A1', fontSize: '0.74rem', fontWeight: 700, textTransform: 'uppercase', marginBottom: '0.15rem' }}>
+            <div style={{ color: 'var(--tone-info-fg)', fontSize: '0.74rem', fontWeight: 700, textTransform: 'uppercase', marginBottom: '0.15rem' }}>
               Corrected Version:
             </div>
-            <div style={{ color: '#0C4A6E', fontWeight: 600, paddingLeft: '0.25rem' }}>
+            <div style={{ color: 'var(--tone-info-fg)', fontWeight: 600, paddingLeft: '0.25rem' }}>
               "{suggestedCorrection}"
             </div>
           </div>

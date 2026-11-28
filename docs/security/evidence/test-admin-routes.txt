@@ -1,0 +1,102 @@
+﻿
+### Local file store ready at A:\mini projects\New folder\backend\.test-data\admin-dashboard-routes-verify\data
+Local file storage ready (TEMPORARY - development only)
+WARNING: Temporary local file storage. Replace with a persistent database/storage implementation before production deployment.
+Data directory: A:\mini projects\New folder\backend\.test-data\admin-dashboard-routes-verify\data
+Environment: development
+WARNING: data lives on this host's filesystem only. A redeploy, a rebuild or a change of host discards it unless DATA_DIR points at a persistent volume.
+Running local file storage verification...
+  students                          0 record(s)
+  faculties                         0 record(s)
+  mentor_assignments                0 record(s)
+  counselling_records               0 record(s)
+  academic_records                  0 record(s)
+  student_documents                 0 record(s)
+  meetings                          0 record(s)
+  monthly_progresses                0 record(s)
+  users                             0 record(s)
+  subjects                          0 record(s)
+Data directory: A:\mini projects\New folder\backend\.test-data\admin-dashboard-routes-verify\data (A:\mini projects\New folder\backend\.test-data\admin-dashboard-routes-verify\data)
+Γ£ô 19 collections are readable and writable.
+Γ£ô 0 permanent record(s) verified; none expire.
+Γ£ô Unique constraints (registerNumber, email, username, employeeId, code) are enforced on write.
+Ensuring clean institutional configuration in the local file store...
+[Bootstrap] Created institutional department: AUTO - Automobile Engineering
+[Bootstrap] Created institutional department: BME - Biomedical Engineering
+[Bootstrap] Created institutional department: CSE - Computer Science and Engineering
+[Bootstrap] Created institutional department: CIVIL - Civil Engineering
+[Bootstrap] Created institutional department: CSD - Computer Science and Design
+[Bootstrap] Created institutional department: CSE_IOT - Computer Science and Engineering (IOT)
+[Bootstrap] Created institutional department: CSE_CS - Computer Science and Engineering (Cyber Security)
+[Bootstrap] Created institutional department: ECE - Electronics and Communication Engineering
+[Bootstrap] Created institutional department: EEE - Electrical and Electronics Engineering
+[Bootstrap] Created institutional department: MECH - Mechanical Engineering
+[Bootstrap] Created institutional department: IT - Information Technology
+[Bootstrap] Created institutional department: SFE - Safety and Fire Engineering
+[Bootstrap] Created institutional department: MCA - Master of Computer Applications (MCA)
+[Bootstrap] Created institutional department: MBA - Management Studies (MBA)
+[Bootstrap] Created institutional department: AIDS - Artificial Intelligence and Data Science
+[Bootstrap] Created institutional batch: 2022-2026
+[Bootstrap] Created institutional batch: 2023-2027
+[Bootstrap] Created institutional batch: 2024-2028
+[Bootstrap] Created institutional batch: 2025-2029
+[Bootstrap] Initialized primary Administrator account (admin).
+[Bootstrap] Initialized default Principal account (principal). First login requires a password change.
+[Bootstrap] Initializing institutional feeder schools directory...
+[Bootstrap] Seeded 78 feeder schools across Tamil Nadu.
+Γ£ô Institutional bootstrap completed: System configuration and indexes verified.
+[meeting-reminders] automatic synchronisation armed (every 3600000 ms)
+[follow-up-reminders] automatic reconciliation armed (every 3600000 ms)
+Grammar lexicon ready: 3,70,103 words, 50,000 ranked, loaded in 280ms.
+============================================================
+KSRCE Digital Mentor-Mentee Management Server
+K.S.R. College of Engineering (Tiruchengode)
+Running on: http://localhost:5102
+Health endpoint: http://localhost:5102/api/health
+Secure document storage (authenticated): A:\mini projects\New folder\backend\.test-data\admin-dashboard-routes-verify\uploads\documents
+============================================================
+node.exe : Temporary local file storage. Replace with a persistent database/storage implementation before production 
+deployment.
+At line:1 char:1
++ & "C:\Program Files\nodejs/node.exe" "C:\Users\vishn\AppData\Roaming\ ...
++ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (Temporary local...ion deployment.:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+TEMPORARY LOCAL FILE STORAGE. Records live as JSON in backend/data and uploads as files in backend/storage/uploads. 
+Both are lost on a redeploy or a change of host unless DATA_DIR / UPLOADS_DIR point at a persistent volume.
+### Real server listening on http://127.0.0.1:5102
+
+  [PASS] The Admin Mentoring Dashboard endpoints the UI calls all return 200
+         evidence: 8 /api/admin/overview/* URLs all returned 200 with an Admin token
+  [PASS] The dashboard data loads, not just a status code
+         evidence: pie mentored 1 / pending 2; records de-duplicated by student
+  [PASS] HOD overview, department overview and comparison all return data
+         evidence: hods 2 row(s); CSE 2 students / ECE 1; comparison 15 rows
+  [PASS] The old mentoring-overview prefix is refused ΓÇö no duplicate routes were added
+         evidence: 4 legacy /api/admin/mentoring-overview/* URLs -> 404; nothing for a stale client to call
+  [PASS] frontend client.ts ships exactly the server routes, never the wrong prefix
+         evidence: client.ts contains /admin/overview/{dashboard,hods,departments,department-comparison} and /admin/hods only
+  [PASS] GET /api/admin/hods used by HOD Management still works
+         evidence: 2 HODs (both departments listed) with data
+  [PASS] The overview surface stays ADMIN-only
+         evidence: HOD user 403 on overview+admin/hods, anonymous 401
+  [PASS] The verified HOD department-scoped dashboard is unchanged
+         evidence: CSE HOD 200 (2 students), ECE HOD 200 (1 student, 0 mentored) ΓÇö isolation intact
+
+
+========== ADMIN DASHBOARD ROUTE MATCH VERIFICATION ==========
+
+| # | Requirement | Status | Evidence |
+|---|-------------|--------|----------|
+| 1 | The Admin Mentoring Dashboard endpoints the UI calls all return 200 | PASS | 8 /api/admin/overview/* URLs all returned 200 with an Admin token |
+| 2 | The dashboard data loads, not just a status code | PASS | pie mentored 1 / pending 2; records de-duplicated by student |
+| 3 | HOD overview, department overview and comparison all return data | PASS | hods 2 row(s); CSE 2 students / ECE 1; comparison 15 rows |
+| 4 | The old mentoring-overview prefix is refused ΓÇö no duplicate routes were added | PASS | 4 legacy /api/admin/mentoring-overview/* URLs -> 404; nothing for a stale client to call |
+| 5 | frontend client.ts ships exactly the server routes, never the wrong prefix | PASS | client.ts contains /admin/overview/{dashboard,hods,departments,department-comparison} and /admin/hods only |
+| 6 | GET /api/admin/hods used by HOD Management still works | PASS | 2 HODs (both departments listed) with data |
+| 7 | The overview surface stays ADMIN-only | PASS | HOD user 403 on overview+admin/hods, anonymous 401 |
+| 8 | The verified HOD department-scoped dashboard is unchanged | PASS | CSE HOD 200 (2 students), ECE HOD 200 (1 student, 0 mentored) ΓÇö isolation intact |
+
+TOTAL 8  PASS 8  FAIL 0
+Local file storage closed cleanly.

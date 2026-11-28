@@ -1,0 +1,249 @@
+﻿Local file storage ready (TEMPORARY - development only)
+WARNING: Temporary local file storage. Replace with a persistent database/storage implementation before production deployment.
+Data directory: A:\mini projects\New folder\backend\.test-data\analytics\data
+Environment: development
+WARNING: data lives on this host's filesystem only. A redeploy, a rebuild or a change of host discards it unless DATA_DIR points at a persistent volume.
+
+=== Institution Analytics (Step 5): full-stack runtime ===
+
+  booting src/index.ts ...
+Running local file storage verification...
+  students                          5 record(s)
+  faculties                         6 record(s)
+  mentor_assignments                4 record(s)
+  counselling_records               3 record(s)
+  academic_records                  5 record(s)
+  student_documents                 3 record(s)
+  meetings                          1 record(s)
+  monthly_progresses                0 record(s)
+  users                            12 record(s)
+  subjects                          0 record(s)
+Data directory: A:\mini projects\New folder\backend\.test-data\analytics\data (A:\mini projects\New folder\backend\.test-data\analytics\data)
+Γ£ô 19 collections are readable and writable.
+Γ£ô 39 permanent record(s) verified; none expire.
+Γ£ô Unique constraints (registerNumber, email, username, employeeId, code) are enforced on write.
+Ensuring clean institutional configuration in the local file store...
+[Bootstrap] Created institutional department: AUTO - Automobile Engineering
+[Bootstrap] Created institutional department: BME - Biomedical Engineering
+[Bootstrap] Created institutional department: CIVIL - Civil Engineering
+[Bootstrap] Created institutional department: CSD - Computer Science and Design
+[Bootstrap] Created institutional department: CSE_IOT - Computer Science and Engineering (IOT)
+[Bootstrap] Created institutional department: CSE_CS - Computer Science and Engineering (Cyber Security)
+[Bootstrap] Created institutional department: EEE - Electrical and Electronics Engineering
+[Bootstrap] Created institutional department: IT - Information Technology
+[Bootstrap] Created institutional department: SFE - Safety and Fire Engineering
+[Bootstrap] Created institutional department: MCA - Master of Computer Applications (MCA)
+[Bootstrap] Created institutional department: MBA - Management Studies (MBA)
+[Bootstrap] Created institutional department: AIDS - Artificial Intelligence and Data Science
+[Bootstrap] Created institutional batch: 2022-2026
+[Bootstrap] Created institutional batch: 2024-2028
+[Bootstrap] Created institutional batch: 2025-2029
+[Bootstrap] Initialized primary Administrator account (admin).
+[Bootstrap] Existing Principal account (principal.analytics) preserved (password unchanged).
+[Bootstrap] Initializing institutional feeder schools directory...
+[Bootstrap] Seeded 78 feeder schools across Tamil Nadu.
+Γ£ô Institutional bootstrap completed: System configuration and indexes verified.
+[meeting-reminders] automatic synchronisation armed (every 3600000 ms)
+[follow-up-reminders] automatic reconciliation armed (every 3600000 ms)
+Grammar lexicon ready: 3,70,103 words, 50,000 ranked, loaded in 203ms.
+============================================================
+KSRCE Digital Mentor-Mentee Management Server
+K.S.R. College of Engineering (Tiruchengode)
+Running on: http://localhost:5124
+Health endpoint: http://localhost:5124/api/health
+Secure document storage (authenticated): A:\mini projects\New folder\backend\.test-data\analytics\uploads\documents
+============================================================
+node.exe : Temporary local file storage. Replace with a persistent database/storage implementation before production 
+deployment.
+At line:1 char:1
++ & "C:\Program Files\nodejs/node.exe" "C:\Users\vishn\AppData\Roaming\ ...
++ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (Temporary local...ion deployment.:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+TEMPORARY LOCAL FILE STORAGE. Records live as JSON in backend/data and uploads as files in backend/storage/uploads. 
+Both are lost on a redeploy or a change of host unless DATA_DIR / UPLOADS_DIR point at a persistent volume.
+  [PASS] admin, Principal, 2 HODs, a mentor and a student all authenticate
+
+1. Authentication + RBAC (anonymous and student are refused)
+  [PASS] anonymous GET /overview is 401
+  [PASS] anonymous GET /students is 401
+  [PASS] a STUDENT never reaches the aggregation code (403)
+  [PASS] a STUDENT is refused the drill-down list too (403)
+
+2. Admin overview ΓÇö all nine blocks reconcile with stored records
+  [PASS] Admin GET /overview returns 200
+  [PASS] scope is institution-wide and read-only
+  [PASS] an Admin may open a student profile from a card
+  [PASS] the institution-wide summary never ships a student list
+  [PASS] 5 active students are in scope
+  [PASS] 0 inactive students are reported separately
+  [PASS] 2 departments hold students (CSE, ECE); the empty MECH has no student to cover
+  [PASS] 6 faculty rows are counted (3 mentors + 3 HODs)
+  [PASS] 2 distinct mentors hold assignments
+  [PASS] 4 faculty hold no mentees
+  [PASS] 4 assigned + 1 unassigned = 5, coverage 80%
+  [PASS] the academic block is available (marks exist)
+  [PASS] 4 students have marks, 1 has none (B)
+  [PASS] 8 distinct subject rows were analysed
+  [PASS] 15 components recorded, 9 genuinely unrecorded (1 IA2 + 8 end-sems)
+  [PASS] the internal average is a real computed percentage
+  [PASS] 2 improvers and 2 decliners are counted
+  [PASS] the IA1ΓåÆIA2 direction tally matches the seeded rows (4 declined, 2 improved)
+  [PASS] the semester trend carries real points
+  [PASS] every trend point carries the real Step-1 shape (semesterNumber 1..8 + internalPercentage)
+  [PASS] 4 active arrears (A:1 + C:3), 1 cleared (E)
+  [PASS] 2 students hold active arrears, 1 cleared one, 3 are clear
+  [PASS] 5 stored academic records back the arrear rule
+  [PASS] the unfiltered arrear block is not semester-scoped
+  [PASS] 4 marks-decline alerts across 2 students
+  [PASS] 4 active-arrear alerts across 2 students
+  [PASS] 8 warnings total, 3 students at risk
+  [PASS] severity bands are 5 HIGH / 1 MEDIUM / 2 LOW
+  [PASS] 7 of 8 alerts are pending; the RESOLVED follow-up is excluded
+  [PASS] 3 counselling records + 1 meeting = 4 sessions
+  [PASS] 3 students have sessions, 2 do not
+  [PASS] the five recorded categories sum to the 3 counselling records
+  [PASS] lastActivity is a real recorded day
+  [PASS] 2 achievements: 1 verified, 1 pending, 2 students
+  [PASS] 2 certificates counted; the student-details form is NOT one
+  [PASS] certificate split: 1 verified (A), 1 pending (C)
+
+3. Every payload ships its own definitions and honesty notes
+  [PASS] 11 metric definitions ship with the payload
+  [PASS] every definition carries a label and a plain-language definition
+  [PASS] every definition states its unit and its drill keys
+  [PASS] the ranking note refuses a composite ranking
+  [PASS] the privacy note promises no narratives
+  [PASS] the date note explains current state is not date-filtered
+  [PASS] filters list every reference department (15) including the seeded three
+  [PASS] filters also report semesters, date bounds and academic years
+  [PASS] the academic-year preset is documented as JulyΓÇôJune derived
+  [PASS] with no filters applied, every filter is null
+
+4. Per-department rows + data-availability honesty
+  [PASS] every department is listed institution-wide (15 rows)
+  [PASS] the CSE row carries 4 students and its 3 faculty
+  [PASS] the ECE row carries 1 student and its 2 faculty
+  [PASS] shares of the scope are computed (80 / 20 / 0)
+  [PASS] the CSE row reconciles with the overview (4 students, 5 warnings)
+  [PASS] the empty MECH department reports 0 students honestly
+  [PASS] MECH academic metrics are UNAVAILABLE, not a fabricated zero
+  [PASS] MECH states WHY nothing could be measured
+  [PASS] MECH counselling is unavailable with a reason, not zero-as-available
+  [PASS] every department row carries its data-availability flags
+
+5. Filters: department, semester, date range, academic-year preset
+  [PASS] a department filter narrows the scope to CSE (4 students)
+  [PASS] only the CSE department row remains
+  [PASS] the applied filter echoes the department name
+  [PASS] the semester filter narrows marks to semester 2 (C only)
+  [PASS] semester-2 arrears are only that semester (C/EC210)
+  [PASS] the arrear block marks itself semester-scoped
+  [PASS] no marks decline is verifiable in semester 2 (unchanged marks)
+  [PASS] one semester-2 arrear warning remains
+  [PASS] a range covering all seeded days keeps every session
+  [PASS] a future range empties the session count
+  [PASS] the excluded records are REPORTED, not silently dropped
+  [PASS] the academic-year preset applies the JulyΓÇôJune window
+  [PASS] every seeded October record is inside the 2026-2027 window
+
+6. Validation ΓÇö a bad parameter is a 4xx, never silently ignored
+  [PASS] semester=abc -> 400
+  [PASS] semester=0 -> 400
+  [PASS] semester=9 -> 400
+  [PASS] from=not-a-date -> 400
+  [PASS] to=not-a-date -> 400
+  [PASS] from after to -> 400
+  [PASS] academicYear in a bad format -> 400
+  [PASS] academicYear that is not a consecutive pair -> 400
+  [PASS] academicYear combined with from/to -> 400
+  [PASS] a malformed departmentId -> 400
+  [PASS] a well-formed but unknown department id -> 400 (never an empty success)
+  [PASS] an unknown drill key -> 400
+  [PASS] the 400 lists the accepted drill keys
+  [PASS] page=0 -> 400
+  [PASS] page=abc -> 400
+  [PASS] limit=0 -> 400
+  [PASS] limit=101 -> 400
+  [PASS] limit=abc -> 400
+
+7. Principal ΓÇö institution-wide and structurally read-only
+  [PASS] Principal GET /overview returns 200
+  [PASS] the Principal scope is labelled institution-wide read-only
+  [PASS] the Principal may NOT open a student profile from a card
+  [PASS] the Principal sees the same students as the Admin (5)
+  [PASS] the same warnings reconcile (8 total, 3 at risk)
+  [PASS] POST on /overview and /students is refused (no mutation route exists)
+  [PASS] PUT on /overview and /students is refused (no mutation route exists)
+  [PASS] PATCH on /overview and /students is refused (no mutation route exists)
+  [PASS] DELETE on /overview and /students is refused (no mutation route exists)
+  [PASS] the Principal can read the drill-down list
+
+8. HOD ΓÇö own department only; a foreign department id is a 403
+  [PASS] HOD CSE GET /overview returns 200
+  [PASS] the HOD scope is their own department
+  [PASS] the HOD sees only CSE students (4)
+  [PASS] the HOD sees only CSE warnings (5 total: 4 declines + 1 arrear)
+  [PASS] only one department row is listed for the HOD
+  [PASS] filtering to a FOREIGN department is a 403, not an empty result
+  [PASS] the 403 names the department boundary
+  [PASS] the drill-down refuses the same tamper (403)
+  [PASS] the empty-department HOD gets an honest, unavailable overview (200)
+  [PASS] mentor coverage is UNAVAILABLE for them, never 0%
+
+9. Mentor (FACULTY) ΓÇö assigned mentees only
+  [PASS] mentor A GET /overview returns 200
+  [PASS] the mentor scope is their assigned mentees
+  [PASS] mentor A sees exactly their 3 mentees (A, D, E)
+  [PASS] their warnings exclude every other mentee (4 declines + 1 arrear = 5)
+  [PASS] their mentoring activity is only their own sessions (3)
+  [PASS] coverage for their roster is 100%
+  [PASS] the mentor drill-down lists exactly their mentee register numbers
+
+10. Drill-down ΓÇö every key reconciles with its overview block
+  [PASS] drill "students" returns 200
+  [PASS] the students drill lists all 5 and ships its title + definition
+  [PASS] drill "unassigned" returns 200
+  [PASS] unassigned total == the overview coverage block (1)
+  [PASS] drill "active-arrears" returns 200
+  [PASS] active-arrears total == studentsWithActiveArrears (2)
+  [PASS] rows are sorted by arrear count (C with 3 before A with 1)
+  [PASS] drill "marks-decline" returns 200
+  [PASS] marks-decline total == studentsAffected (2)
+  [PASS] rows carry the per-student decline count (A:2, D:2)
+  [PASS] drill "no-marks" returns 200
+  [PASS] no-marks total == studentsWithoutMarks (1, and it is missing data not a zero)
+  [PASS] drill "counselling" returns 200
+  [PASS] counselling total == studentsWithSessions (3)
+  [PASS] drill "no-counselling" returns 200
+  [PASS] no-counselling total == studentsWithoutSessions (2)
+  [PASS] drill "achievements" returns 200
+  [PASS] the achievements drill lists only students with a VERIFIED record (A only)
+  [PASS] rows carry the real per-student achievement/certificate counts
+
+11. Drill-down ΓÇö search, pagination, clamping, enrichment
+  [PASS] search by register number narrows to 1 row
+  [PASS] search by name is case-insensitive and partial
+  [PASS] an unmatched search is an honest empty list, not an error
+  [PASS] pagination reports honest totals (5 total, 3 pages, hasMore)
+  [PASS] the last page holds the remaining row and hasMore=false
+  [PASS] an out-of-range page is clamped to the last page, never stranded empty
+  [PASS] rows carry real identity + context (name, department, batch, mentor)
+  [PASS] the visible page is enriched with the internal percentage (A: 81%)
+  [PASS] an end-sem average stays null when no end-sem mark exists
+  [PASS] a student with no marks gets null percentages, never a fabricated 0
+  [PASS] the drill-down honours the semester filter (only C has semester-2 marks)
+  [PASS] the drill response carries the privacy note too
+  [PASS] the full list is exactly the 5 seeded students, each once
+
+12. Counselling narrative privacy + read-only guarantee
+  [PASS] no counselling narrative leaks into the institution overview
+  [PASS] no counselling narrative leaks into the drill-down list
+  [PASS] no counselling narrative leaks into the HOD view either
+  [PASS] reading the analytics twice never mutates a single number
+
+=== SUMMARY ===
+  passed: 155
+  failed: 0
+  store: A:\mini projects\New folder\backend\.test-data\analytics\data

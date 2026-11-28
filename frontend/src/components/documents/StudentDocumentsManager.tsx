@@ -4,6 +4,7 @@ import { useToast } from '../../context/ToastContext';
 import { useAuth } from '../../context/AuthContext';
 import { Modal } from '../common/Modal';
 import { EmptyState } from '../common/EmptyState';
+import { PageHeader } from '../common/PageHeader';
 import { RecordStatusBadge, readPermissions } from '../../lib/recordStatus';
 import {
   FileText,
@@ -442,75 +443,49 @@ export const StudentDocumentsManager: React.FC<StudentDocumentsManagerProps> = (
   return (
     <div style={{ width: '100%', boxSizing: 'border-box' }}>
       {/* Header Bar */}
-      <div
-        style={{
-          display: 'flex',
-          justifyContent: 'space-between',
-          alignItems: 'center',
-          flexWrap: 'wrap',
-          gap: '1rem',
-          marginBottom: '1.25rem',
-          paddingBottom: '1rem',
-          borderBottom: '1px solid #E2E8F0',
-        }}
-      >
-        <div>
-          <h2
-            style={{
-              fontSize: '1.25rem',
-              fontWeight: 800,
-              color: '#0B2545',
-              margin: 0,
-              display: 'flex',
-              alignItems: 'center',
-              gap: '8px',
-            }}
-          >
-            <FileText size={22} style={{ color: '#C59B27' }} />
-            {isStudent ? 'My Documents' : 'Student Documents'}
-          </h2>
-          <p style={{ fontSize: '0.825rem', color: '#64748B', margin: '4px 0 0 0' }}>
-            Permanent student dossier: Student Details Form followed by all verified certificates and documents.
-          </p>
-        </div>
+      <PageHeader
+        eyebrow="Student"
+        title={isStudent ? 'My Documents' : 'Student Documents'}
+        subtitle="Permanent student dossier: Student Details Form followed by all verified certificates and documents."
+        actions={
+          <>
+            {isAdmin && documents.length > 0 && (
+              <button
+                type="button"
+                className="btn btn-danger"
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '6px',
+                  fontWeight: 700,
+                  padding: '0.55rem 1.15rem',
+                  borderRadius: '8px',
+                }}
+                onClick={() => setShowDeleteAllModal(true)}
+              >
+                <Trash2 size={16} /> Delete All Documents
+              </button>
+            )}
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-          {isAdmin && documents.length > 0 && (
-            <button
-              type="button"
-              className="btn btn-danger"
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '6px',
-                fontWeight: 700,
-                padding: '0.55rem 1.15rem',
-                borderRadius: '8px',
-              }}
-              onClick={() => setShowDeleteAllModal(true)}
-            >
-              <Trash2 size={16} /> Delete All Documents
-            </button>
-          )}
-
-          {!readOnly && (
-            <button
-              className="btn btn-primary"
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '8px',
-                fontWeight: 700,
-                padding: '0.55rem 1.15rem',
-                borderRadius: '8px',
-              }}
-              onClick={() => setShowUploadModal(true)}
-            >
-              <Upload size={16} /> Upload Certificate
-            </button>
-          )}
-        </div>
-      </div>
+            {!readOnly && (
+              <button
+                className="btn btn-primary"
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '8px',
+                  fontWeight: 700,
+                  padding: '0.55rem 1.15rem',
+                  borderRadius: '8px',
+                }}
+                onClick={() => setShowUploadModal(true)}
+              >
+                <Upload size={16} /> Upload Certificate
+              </button>
+            )}
+          </>
+        }
+      />
 
       {/* Filter Tabs */}
       <div
@@ -531,8 +506,8 @@ export const StudentDocumentsManager: React.FC<StudentDocumentsManagerProps> = (
             fontSize: '0.82rem',
             fontWeight: activeFilter === 'ALL' ? 700 : 500,
             border: 'none',
-            backgroundColor: activeFilter === 'ALL' ? '#0B2545' : '#F1F5F9',
-            color: activeFilter === 'ALL' ? '#ffffff' : '#475569',
+            backgroundColor: activeFilter === 'ALL' ? '#0B2545' : 'var(--surface-sunken)',
+            color: activeFilter === 'ALL' ? '#ffffff' : 'var(--text-secondary)',
             cursor: 'pointer',
             transition: 'all 0.2s',
           }}
@@ -549,8 +524,8 @@ export const StudentDocumentsManager: React.FC<StudentDocumentsManagerProps> = (
             fontSize: '0.82rem',
             fontWeight: activeFilter === 'FORM' ? 700 : 500,
             border: 'none',
-            backgroundColor: activeFilter === 'FORM' ? '#C59B27' : '#F1F5F9',
-            color: activeFilter === 'FORM' ? '#ffffff' : '#475569',
+            backgroundColor: activeFilter === 'FORM' ? 'var(--accent)' : 'var(--surface-sunken)',
+            color: activeFilter === 'FORM' ? 'var(--color-navy-900)' : 'var(--text-secondary)',
             cursor: 'pointer',
             transition: 'all 0.2s',
           }}
@@ -567,8 +542,8 @@ export const StudentDocumentsManager: React.FC<StudentDocumentsManagerProps> = (
             fontSize: '0.82rem',
             fontWeight: activeFilter === 'CERTIFICATES' ? 700 : 500,
             border: 'none',
-            backgroundColor: activeFilter === 'CERTIFICATES' ? '#0B2545' : '#F1F5F9',
-            color: activeFilter === 'CERTIFICATES' ? '#ffffff' : '#475569',
+            backgroundColor: activeFilter === 'CERTIFICATES' ? '#0B2545' : 'var(--surface-sunken)',
+            color: activeFilter === 'CERTIFICATES' ? '#ffffff' : 'var(--text-secondary)',
             cursor: 'pointer',
             transition: 'all 0.2s',
           }}
@@ -586,8 +561,8 @@ export const StudentDocumentsManager: React.FC<StudentDocumentsManagerProps> = (
               fontSize: '0.82rem',
               fontWeight: activeFilter === 'OTHER' ? 700 : 500,
               border: 'none',
-              backgroundColor: activeFilter === 'OTHER' ? '#0B2545' : '#F1F5F9',
-              color: activeFilter === 'OTHER' ? '#ffffff' : '#475569',
+              backgroundColor: activeFilter === 'OTHER' ? '#0B2545' : 'var(--surface-sunken)',
+              color: activeFilter === 'OTHER' ? '#ffffff' : 'var(--text-secondary)',
               cursor: 'pointer',
               transition: 'all 0.2s',
             }}
@@ -599,7 +574,7 @@ export const StudentDocumentsManager: React.FC<StudentDocumentsManagerProps> = (
 
       {/* Loading & Error States */}
       {loading && (
-        <div style={{ textAlign: 'center', padding: '3rem', color: '#64748B' }}>
+        <div style={{ textAlign: 'center', padding: '3rem', color: 'var(--text-tertiary)' }}>
           Loading student documents...
         </div>
       )}
@@ -620,8 +595,8 @@ export const StudentDocumentsManager: React.FC<StudentDocumentsManagerProps> = (
             activeFilter === 'FORM'
               ? 'The Student Details Form PDF will automatically generate and attach here when the student submits or updates their profile details.'
               : isStudent
-              ? 'Upload your symposium, hackathon, workshop, NPTEL, and internship certificates to maintain your institutional credentials.'
-              : 'This student has not uploaded any certificates or documents yet.'
+                ? 'Upload your symposium, hackathon, workshop, NPTEL, and internship certificates to maintain your institutional credentials.'
+                : 'This student has not uploaded any certificates or documents yet.'
           }
           action={
             !readOnly && activeFilter !== 'FORM' ? (
@@ -642,7 +617,7 @@ export const StudentDocumentsManager: React.FC<StudentDocumentsManagerProps> = (
         <div
           style={{
             display: 'grid',
-            gridTemplateColumns: 'repeat(auto-fill, minmax(300px, 1fr))',
+            gridTemplateColumns: 'repeat(auto-fill, minmax(min(300px, 100%), 1fr))',
             gap: '1rem',
             width: '100%',
           }}
@@ -650,6 +625,11 @@ export const StudentDocumentsManager: React.FC<StudentDocumentsManagerProps> = (
           {filteredDocs.map((doc, index) => {
             const isPrimaryForm = doc.isPrimary || doc.documentType === 'student_details_form';
             const isPdf = doc.fileType?.includes('pdf') || doc.fileName?.toLowerCase().endsWith('.pdf');
+            // An achievement certificate whose bytes are genuinely missing from
+            // the server is still listed (never hidden), but its file actions are
+            // disabled so the student is shown a clear message instead of a
+            // broken preview.
+            const fileMissing = doc.fileAvailable === false;
             // Authoritative capabilities from the API. Every action button below
             // is gated on these, never on the role alone.
             const perms = readPermissions(doc);
@@ -661,15 +641,15 @@ export const StudentDocumentsManager: React.FC<StudentDocumentsManagerProps> = (
             const docTypeLabel = isPrimaryForm
               ? 'Student Details'
               : doc.documentType === 'certificate' || doc.category?.includes('Certificate')
-              ? 'Certificate'
-              : 'Other Document';
+                ? 'Certificate'
+                : 'Other Document';
 
             const formattedDate = doc.uploadedAt
               ? new Date(doc.uploadedAt).toLocaleDateString('en-GB', {
-                  day: '2-digit',
-                  month: 'short',
-                  year: 'numeric',
-                })
+                day: '2-digit',
+                month: 'short',
+                year: 'numeric',
+              })
               : 'N/A';
 
             return (
@@ -682,7 +662,7 @@ export const StudentDocumentsManager: React.FC<StudentDocumentsManagerProps> = (
                   justifyContent: 'space-between',
                   padding: '1.25rem',
                   borderRadius: '12px',
-                  backgroundColor: '#ffffff',
+                  backgroundColor: 'var(--surface)',
                   boxShadow: '0 2px 6px rgba(0,0,0,0.05)',
                   border: isPrimaryForm
                     ? '2px solid #C59B27'
@@ -690,10 +670,10 @@ export const StudentDocumentsManager: React.FC<StudentDocumentsManagerProps> = (
                   borderLeft: isPrimaryForm
                     ? '6px solid #C59B27'
                     : isVerified
-                    ? '6px solid #10B981'
-                    : isRejected
-                    ? '6px solid #EF4444'
-                    : '6px solid #F59E0B',
+                      ? '6px solid #10B981'
+                      : isRejected
+                        ? '6px solid #EF4444'
+                        : '6px solid #F59E0B',
                   position: 'relative',
                   overflow: 'hidden',
                 }}
@@ -707,15 +687,16 @@ export const StudentDocumentsManager: React.FC<StudentDocumentsManagerProps> = (
                       alignItems: 'center',
                       marginBottom: '0.75rem',
                       gap: '8px',
+                      flexWrap: 'wrap',
                     }}
                   >
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
                       <span
                         style={{
                           fontSize: '0.75rem',
                           fontWeight: 800,
-                          backgroundColor: isPrimaryForm ? '#FEF3C7' : '#F1F5F9',
-                          color: isPrimaryForm ? '#92400E' : '#475569',
+                          backgroundColor: isPrimaryForm ? 'var(--tone-gold-bg)' : 'var(--tone-neutral-bg)',
+                          color: isPrimaryForm ? 'var(--tone-gold-fg)' : 'var(--tone-neutral-fg)',
                           padding: '2px 8px',
                           borderRadius: '6px',
                         }}
@@ -729,8 +710,8 @@ export const StudentDocumentsManager: React.FC<StudentDocumentsManagerProps> = (
                           fontWeight: 700,
                           padding: '3px 8px',
                           borderRadius: '6px',
-                          backgroundColor: isPrimaryForm ? '#0B2545' : '#EFF6FF',
-                          color: isPrimaryForm ? '#FFFFFF' : '#1D4ED8',
+                          backgroundColor: isPrimaryForm ? 'var(--color-navy-900, #0B2545)' : 'var(--tone-info-bg)',
+                          color: isPrimaryForm ? '#FFFFFF' : 'var(--tone-info-fg)',
                           display: 'inline-flex',
                           alignItems: 'center',
                           gap: '4px',
@@ -739,6 +720,22 @@ export const StudentDocumentsManager: React.FC<StudentDocumentsManagerProps> = (
                         {isPrimaryForm && <ShieldCheck size={12} color="var(--gold-400)" aria-hidden="true" />}
                         Type: {docTypeLabel}
                       </span>
+
+                      {doc.source === 'progress' && (
+                        <span
+                          style={{
+                            fontSize: '0.68rem',
+                            fontWeight: 700,
+                            padding: '3px 8px',
+                            borderRadius: '6px',
+                            backgroundColor: 'var(--surface-tint)',
+                            color: 'var(--tone-info-fg)',
+                          }}
+                          title="Uploaded from My Progress (Achievements). Manage this certificate from the My Progress tab."
+                        >
+                          From My Progress
+                        </span>
+                      )}
                     </div>
 
                     {/* Verification Status Badge */}
@@ -762,8 +759,8 @@ export const StudentDocumentsManager: React.FC<StudentDocumentsManagerProps> = (
                         width: '38px',
                         height: '38px',
                         borderRadius: '8px',
-                        backgroundColor: isPdf ? '#FEF2F2' : '#EFF6FF',
-                        color: isPdf ? '#DC2626' : '#2563EB',
+                        backgroundColor: isPdf ? 'var(--tone-danger-bg)' : 'var(--tone-info-bg)',
+                        color: isPdf ? 'var(--tone-danger-fg)' : 'var(--tone-info-fg)',
                         display: 'flex',
                         alignItems: 'center',
                         justifyContent: 'center',
@@ -778,7 +775,7 @@ export const StudentDocumentsManager: React.FC<StudentDocumentsManagerProps> = (
                         style={{
                           fontSize: '0.95rem',
                           fontWeight: 700,
-                          color: '#0B2545',
+                          color: 'var(--text-primary)',
                           margin: 0,
                           lineHeight: 1.35,
                           wordBreak: 'break-word',
@@ -788,7 +785,7 @@ export const StudentDocumentsManager: React.FC<StudentDocumentsManagerProps> = (
                       </h4>
 
                       {doc.title && doc.title !== doc.fileName && (
-                        <div style={{ fontSize: '0.78rem', color: '#64748B', marginTop: '2px', wordBreak: 'break-word' }}>
+                        <div style={{ fontSize: '0.78rem', color: 'var(--text-tertiary)', marginTop: '2px', wordBreak: 'break-word' }}>
                           {doc.title}
                         </div>
                       )}
@@ -799,14 +796,14 @@ export const StudentDocumentsManager: React.FC<StudentDocumentsManagerProps> = (
                   <div
                     style={{
                       fontSize: '0.8rem',
-                      color: '#475569',
+                      color: 'var(--text-secondary)',
                       marginTop: '0.75rem',
                       paddingTop: '0.5rem',
-                      borderTop: '1px dashed #F1F5F9',
+                      borderTop: '1px dashed var(--color-slate-100)',
                       lineHeight: 1.5,
                     }}
                   >
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '5px', color: '#64748B' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '5px', color: 'var(--text-tertiary)' }}>
                       <Calendar size={13} aria-hidden="true" />
                       <span>
                         Uploaded: <strong>{formattedDate}</strong>
@@ -817,7 +814,7 @@ export const StudentDocumentsManager: React.FC<StudentDocumentsManagerProps> = (
                     </div>
 
                     {!isPrimaryForm && doc.category && doc.category !== 'Other' && (
-                      <div style={{ marginTop: '4px', fontSize: '0.75rem', color: '#C59B27', fontWeight: 600 }}>
+                      <div style={{ marginTop: '4px', fontSize: '0.75rem', color: 'var(--accent-text)', fontWeight: 600 }}>
                         Category: {doc.category}
                       </div>
                     )}
@@ -840,14 +837,35 @@ export const StudentDocumentsManager: React.FC<StudentDocumentsManagerProps> = (
                         style={{
                           marginTop: '8px',
                           padding: '6px 8px',
-                          backgroundColor: '#FEF2F2',
-                          border: '1px solid #FCA5A5',
+                          backgroundColor: 'var(--tone-danger-bg)',
+                          border: '1px solid var(--tone-danger-border)',
                           borderRadius: '6px',
-                          color: '#991B1B',
+                          color: 'var(--tone-danger-fg)',
                           fontSize: '0.75rem',
                         }}
                       >
                         <strong>Rejection Reason:</strong> {doc.rejectionReason || 'Requires revision.'}
+                      </div>
+                    )}
+
+                    {/* Missing-file note: the record exists but its bytes are
+                        genuinely absent from the server. Told plainly, never
+                        hidden and never faked. */}
+                    {fileMissing && (
+                      <div
+                        style={{
+                          marginTop: '8px',
+                          padding: '6px 8px',
+                          backgroundColor: 'var(--tone-warning-bg)',
+                          border: '1px solid var(--tone-warning-border)',
+                          borderRadius: '6px',
+                          color: 'var(--tone-warning-fg)',
+                          fontSize: '0.75rem',
+                        }}
+                      >
+                        <strong>File unavailable.</strong> This record exists but its stored file is
+                        missing on the server. Ask your mentor to check it or re-upload the
+                        certificate from My Progress.
                       </div>
                     )}
                   </div>
@@ -861,7 +879,7 @@ export const StudentDocumentsManager: React.FC<StudentDocumentsManagerProps> = (
                     alignItems: 'center',
                     marginTop: '1rem',
                     paddingTop: '0.75rem',
-                    borderTop: '1px solid #F1F5F9',
+                    borderTop: '1px solid var(--color-slate-100)',
                     gap: '0.5rem',
                     flexWrap: 'wrap',
                   }}
@@ -879,6 +897,8 @@ export const StudentDocumentsManager: React.FC<StudentDocumentsManagerProps> = (
                         fontWeight: 600,
                       }}
                       onClick={() => openPreview(doc)}
+                      disabled={fileMissing}
+                      title={fileMissing ? 'The stored file is missing on the server.' : 'Preview this document'}
                     >
                       <Eye size={13} /> View
                     </button>
@@ -895,6 +915,8 @@ export const StudentDocumentsManager: React.FC<StudentDocumentsManagerProps> = (
                         fontWeight: 600,
                       }}
                       onClick={() => handleDownload(doc)}
+                      disabled={fileMissing}
+                      title={fileMissing ? 'The stored file is missing on the server.' : 'Download this document'}
                     >
                       <Download size={13} /> Download
                     </button>
@@ -933,8 +955,8 @@ export const StudentDocumentsManager: React.FC<StudentDocumentsManagerProps> = (
                           state === 'Editing'
                             ? 'Continue editing this certificate'
                             : state === 'Rejected'
-                            ? 'Edit the changes your mentor requested'
-                            : 'Edit this certificate'
+                              ? 'Edit the changes your mentor requested'
+                              : 'Edit this certificate'
                         }
                         style={{ fontSize: '0.75rem', padding: '5px 10px' }}
                         onClick={() => handleOpenEdit(doc)}
@@ -943,8 +965,8 @@ export const StudentDocumentsManager: React.FC<StudentDocumentsManagerProps> = (
                         {state === 'Editing'
                           ? 'Continue Editing'
                           : state === 'Rejected'
-                          ? 'Edit & Resubmit'
-                          : 'Edit'}
+                            ? 'Edit & Resubmit'
+                            : 'Edit'}
                       </button>
                     )}
 
@@ -1018,7 +1040,7 @@ export const StudentDocumentsManager: React.FC<StudentDocumentsManagerProps> = (
 
           <div className="form-group">
             <label className="form-label">
-              Certificate Title / Name <span style={{ color: '#DC2626' }}>*</span>
+              Certificate Title / Name <span style={{ color: 'var(--tone-danger-fg)' }}>*</span>
             </label>
             <input
               type="text"
@@ -1033,7 +1055,7 @@ export const StudentDocumentsManager: React.FC<StudentDocumentsManagerProps> = (
           <div className="grid-cols-2">
             <div className="form-group">
               <label className="form-label">
-                Document Type <span style={{ color: '#DC2626' }}>*</span>
+                Document Type <span style={{ color: 'var(--tone-danger-fg)' }}>*</span>
               </label>
               <select
                 className="form-control"
@@ -1110,7 +1132,7 @@ export const StudentDocumentsManager: React.FC<StudentDocumentsManagerProps> = (
 
           <div className="form-group">
             <label className="form-label">
-              Select Certificate File (PDF, JPG, JPEG, PNG • Max 10MB) <span style={{ color: '#DC2626' }}>*</span>
+              Select Certificate File (PDF, JPG, JPEG, PNG • Max 10MB) <span style={{ color: 'var(--tone-danger-fg)' }}>*</span>
             </label>
             <input
               type="file"
@@ -1120,7 +1142,7 @@ export const StudentDocumentsManager: React.FC<StudentDocumentsManagerProps> = (
               onChange={handleFileChange}
             />
             {selectedFile && (
-              <div style={{ fontSize: '0.75rem', color: '#059669', marginTop: '4px', fontWeight: 600 }}>
+              <div style={{ fontSize: '0.75rem', color: 'var(--tone-success-fg)', marginTop: '4px', fontWeight: 600 }}>
                 Selected: {selectedFile.name} ({Math.round(selectedFile.size / 1024)} KB)
               </div>
             )}
@@ -1133,7 +1155,7 @@ export const StudentDocumentsManager: React.FC<StudentDocumentsManagerProps> = (
                   display: 'flex',
                   justifyContent: 'space-between',
                   fontSize: '0.8rem',
-                  color: '#64748B',
+                  color: 'var(--text-tertiary)',
                   marginBottom: '4px',
                 }}
               >
@@ -1144,7 +1166,7 @@ export const StudentDocumentsManager: React.FC<StudentDocumentsManagerProps> = (
                 style={{
                   width: '100%',
                   height: '8px',
-                  backgroundColor: '#E2E8F0',
+                  backgroundColor: 'var(--surface-sunken)',
                   borderRadius: '4px',
                   overflow: 'hidden',
                 }}
@@ -1186,110 +1208,109 @@ export const StudentDocumentsManager: React.FC<StudentDocumentsManagerProps> = (
         const canConfirmSelected = !!sel?.canConfirm;
         const canApproveSelected = sel?.state === 'Pending' || sel?.state === 'Rejected';
         return (
-        <Modal
-          isOpen={!!selectedDocForVerify}
-          title={`Review Certificate: ${selectedDocForVerify.fileName || selectedDocForVerify.title}`}
-          onClose={() => setSelectedDocForVerify(null)}
-        >
-          <form onSubmit={handleVerifySubmit}>
-            <div style={{ marginBottom: '1rem', fontSize: '0.85rem', color: '#475569', lineHeight: 1.6 }}>
-              <div>File: <strong>{selectedDocForVerify.fileName}</strong></div>
-              <div>Category: <strong>{selectedDocForVerify.category}</strong></div>
-              {selectedDocForVerify.eventName && <div>Event: <strong>{selectedDocForVerify.eventName}</strong></div>}
-            </div>
+          <Modal
+            isOpen={!!selectedDocForVerify}
+            title={`Review Certificate: ${selectedDocForVerify.fileName || selectedDocForVerify.title}`}
+            onClose={() => setSelectedDocForVerify(null)}
+          >
+            <form onSubmit={handleVerifySubmit}>
+              <div style={{ marginBottom: '1rem', fontSize: '0.85rem', color: 'var(--text-secondary)', lineHeight: 1.6 }}>
+                <div>File: <strong>{selectedDocForVerify.fileName}</strong></div>
+                <div>Category: <strong>{selectedDocForVerify.category}</strong></div>
+                {selectedDocForVerify.eventName && <div>Event: <strong>{selectedDocForVerify.eventName}</strong></div>}
+              </div>
 
-            <div className="form-group">
-              <label className="form-label">Review Decision</label>
-              {/* The available decisions come from the server. A PENDING record
+              <div className="form-group">
+                <label className="form-label">Review Decision</label>
+                {/* The available decisions come from the server. A PENDING record
                   can only be approved or rejected; only a SUBMITTED record can
                   be confirmed to the terminal verified state. */}
-              {canConfirmSelected && (
+                {canConfirmSelected && (
+                  <label style={{ display: 'flex', alignItems: 'center', gap: '6px', cursor: 'pointer' }}>
+                    <input
+                      type="radio"
+                      name="verifyAction"
+                      value="Verified"
+                      checked={verifyAction === 'Verified'}
+                      onChange={() => setVerifyAction('Verified')}
+                    />
+                    <span style={{ color: 'var(--tone-success-fg)', fontWeight: 600 }}>
+                      Confirm — make this an official verified record
+                    </span>
+                  </label>
+                )}
+                {canApproveSelected && (
+                  <label style={{ display: 'flex', alignItems: 'center', gap: '6px', cursor: 'pointer' }}>
+                    <input
+                      type="radio"
+                      name="verifyAction"
+                      value="Approved"
+                      checked={verifyAction === 'Approved'}
+                      onChange={() => setVerifyAction('Approved')}
+                    />
+                    <span style={{ color: 'var(--tone-info-fg)', fontWeight: 600 }}>
+                      Approve — let the student edit and submit
+                    </span>
+                  </label>
+                )}
                 <label style={{ display: 'flex', alignItems: 'center', gap: '6px', cursor: 'pointer' }}>
                   <input
                     type="radio"
                     name="verifyAction"
-                    value="Verified"
-                    checked={verifyAction === 'Verified'}
-                    onChange={() => setVerifyAction('Verified')}
+                    value="Rejected"
+                    checked={verifyAction === 'Rejected'}
+                    onChange={() => setVerifyAction('Rejected')}
                   />
-                  <span style={{ color: '#059669', fontWeight: 600 }}>
-                    Confirm — make this an official verified record
-                  </span>
+                  <span style={{ color: 'var(--tone-danger-fg)', fontWeight: 600 }}>Reject with Reason</span>
                 </label>
-              )}
-              {canApproveSelected && (
-                <label style={{ display: 'flex', alignItems: 'center', gap: '6px', cursor: 'pointer' }}>
-                  <input
-                    type="radio"
-                    name="verifyAction"
-                    value="Approved"
-                    checked={verifyAction === 'Approved'}
-                    onChange={() => setVerifyAction('Approved')}
-                  />
-                  <span style={{ color: '#1D4ED8', fontWeight: 600 }}>
-                    Approve — let the student edit and submit
-                  </span>
-                </label>
-              )}
-              <label style={{ display: 'flex', alignItems: 'center', gap: '6px', cursor: 'pointer' }}>
-                <input
-                  type="radio"
-                  name="verifyAction"
-                  value="Rejected"
-                  checked={verifyAction === 'Rejected'}
-                  onChange={() => setVerifyAction('Rejected')}
-                />
-                <span style={{ color: '#DC2626', fontWeight: 600 }}>Reject with Reason</span>
-              </label>
-            </div>
-
-            {verifyAction === 'Rejected' && (
-              <div className="form-group">
-                <label className="form-label">
-                  Rejection Reason <span style={{ color: '#DC2626' }}>*</span>
-                </label>
-                <textarea
-                  className="form-control"
-                  rows={3}
-                  required
-                  placeholder="Explain why the certificate was rejected (e.g. illegible scan, invalid date, wrong event name)..."
-                  value={rejectionReason}
-                  onChange={(e) => setRejectionReason(e.target.value)}
-                />
               </div>
-            )}
 
-            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.5rem', marginTop: '1.25rem' }}>
-              <button
-                type="button"
-                className="btn btn-secondary"
-                disabled={verifying}
-                onClick={() => setSelectedDocForVerify(null)}
-              >
-                Cancel
-              </button>
-              <button
-                type="submit"
-                className={`btn ${
-                  verifyAction === 'Rejected'
-                    ? 'btn-danger'
-                    : verifyAction === 'Approved'
-                    ? 'btn-primary'
-                    : 'btn-success'
-                }`}
-                disabled={verifying}
-              >
-                {verifying
-                  ? 'Saving...'
-                  : verifyAction === 'Rejected'
-                  ? 'Send Back for Changes'
-                  : verifyAction === 'Approved'
-                  ? 'Approve Request'
-                  : 'Confirm as Verified'}
-              </button>
-            </div>
-          </form>
-        </Modal>
+              {verifyAction === 'Rejected' && (
+                <div className="form-group">
+                  <label className="form-label">
+                    Rejection Reason <span style={{ color: 'var(--tone-danger-fg)' }}>*</span>
+                  </label>
+                  <textarea
+                    className="form-control"
+                    rows={3}
+                    required
+                    placeholder="Explain why the certificate was rejected (e.g. illegible scan, invalid date, wrong event name)..."
+                    value={rejectionReason}
+                    onChange={(e) => setRejectionReason(e.target.value)}
+                  />
+                </div>
+              )}
+
+              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.5rem', marginTop: '1.25rem' }}>
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  disabled={verifying}
+                  onClick={() => setSelectedDocForVerify(null)}
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className={`btn ${verifyAction === 'Rejected'
+                      ? 'btn-danger'
+                      : verifyAction === 'Approved'
+                        ? 'btn-primary'
+                        : 'btn-success'
+                    }`}
+                  disabled={verifying}
+                >
+                  {verifying
+                    ? 'Saving...'
+                    : verifyAction === 'Rejected'
+                      ? 'Send Back for Changes'
+                      : verifyAction === 'Approved'
+                        ? 'Approve Request'
+                        : 'Confirm as Verified'}
+                </button>
+              </div>
+            </form>
+          </Modal>
         );
       })()}
 
@@ -1301,14 +1322,14 @@ export const StudentDocumentsManager: React.FC<StudentDocumentsManagerProps> = (
           onClose={() => !savingEdit && setEditingDoc(null)}
         >
           <form onSubmit={handleSaveEdit}>
-            <p style={{ fontSize: '0.82rem', color: '#475569', marginBottom: '1rem', lineHeight: 1.6 }}>
+            <p style={{ fontSize: '0.82rem', color: 'var(--text-secondary)', marginBottom: '1rem', lineHeight: 1.6 }}>
               Correct the details below, then save. Saving keeps this record editable; use
               <strong> Submit</strong> afterwards to send it to your mentor for review. The
               certificate file itself cannot be changed after upload.
             </p>
 
             <div className="form-group">
-              <label className="form-label">Title <span style={{ color: '#DC2626' }}>*</span></label>
+              <label className="form-label">Title <span style={{ color: 'var(--tone-danger-fg)' }}>*</span></label>
               <input
                 type="text"
                 className="form-control"
@@ -1408,8 +1429,8 @@ export const StudentDocumentsManager: React.FC<StudentDocumentsManagerProps> = (
 
             {!previewLoading && previewError && (
               <div style={{ padding: '2.5rem 1rem' }}>
-                <AlertTriangle size={30} style={{ color: '#DC2626', marginBottom: '0.5rem' }} />
-                <p style={{ fontSize: '0.85rem', color: '#DC2626', fontWeight: 600 }}>{previewError}</p>
+                <AlertTriangle size={30} style={{ color: 'var(--tone-danger-fg)', marginBottom: '0.5rem' }} />
+                <p style={{ fontSize: '0.85rem', color: 'var(--tone-danger-fg)', fontWeight: 600 }}>{previewError}</p>
               </div>
             )}
 
@@ -1443,7 +1464,7 @@ export const StudentDocumentsManager: React.FC<StudentDocumentsManagerProps> = (
               style={{
                 fontSize: '0.75rem',
                 fontWeight: 700,
-                color: previewDoc.isPrimary ? '#C59B27' : '#2563EB',
+                color: previewDoc.isPrimary ? 'var(--accent-text)' : 'var(--tone-info-fg)',
               }}
             >
               {previewDoc.isPrimary ? 'Official Student Details Form' : previewDoc.category}
@@ -1484,13 +1505,13 @@ export const StudentDocumentsManager: React.FC<StudentDocumentsManagerProps> = (
           }}
         >
           <div style={{ padding: '0.5rem 0' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '10px', color: '#DC2626', marginBottom: '1rem' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '10px', color: 'var(--tone-danger-fg)', marginBottom: '1rem' }}>
               <AlertTriangle size={24} />
               <h4 style={{ margin: 0, fontSize: '1rem', fontWeight: 700 }}>
                 Permanent Deletion Warning
               </h4>
             </div>
-            <p style={{ fontSize: '0.875rem', color: '#475569', lineHeight: 1.5, margin: '0 0 0.75rem 0' }}>
+            <p style={{ fontSize: '0.875rem', color: 'var(--text-secondary)', lineHeight: 1.5, margin: '0 0 0.75rem 0' }}>
               Are you sure you want to permanently delete <strong>ALL</strong> uploaded documents and certificates for this student?
               This will remove all document records from MongoDB and permanently delete all physical files from disk.
               This action cannot be undone.
@@ -1500,13 +1521,13 @@ export const StudentDocumentsManager: React.FC<StudentDocumentsManagerProps> = (
                 display: 'flex',
                 alignItems: 'flex-start',
                 gap: '8px',
-                background: '#FFFBEB',
-                border: '1px solid #FDE68A',
+                background: 'var(--tone-warning-bg)',
+                border: '1px solid var(--tone-warning-border)',
                 borderRadius: '6px',
                 padding: '10px 12px',
                 marginBottom: '1.25rem',
                 fontSize: '0.8rem',
-                color: '#92400E',
+                color: 'var(--tone-warning-fg)',
                 lineHeight: 1.45,
               }}
             >

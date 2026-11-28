@@ -1,11 +1,25 @@
 import React, { useState, useEffect } from 'react';
-import { api, ApiError } from '../../api/client';
+import { api, ApiError, type StudentPdfMode } from '../../api/client';
 import { useAuth } from '../../context/AuthContext';
+import { useFeatureFlags } from '../../context/FeatureFlagsContext';
 import { useToast } from '../../context/ToastContext';
 import { StudentDocumentsManager } from '../../components/documents/StudentDocumentsManager';
 import { StudentProgressView } from '../../components/student/StudentProgressView';
+import { AcademicPerformancePanel } from '../../components/academic/AcademicPerformancePanel';
+import { StudentMonthlyAttendanceCard } from '../../components/attendance/StudentMonthlyAttendanceCard';
+import { EarlyWarningDashboard } from '../../components/earlyWarning/EarlyWarningDashboard';
+import { GrowthPlanCenter } from '../../components/growthPlan/GrowthPlanCenter';
+import { PlacementReadinessView } from '../../components/placement/PlacementReadinessView';
+import { CertificateCenter } from '../../components/certificates/CertificateCenter';
+import { MentorCopilot } from '../../components/ai/MentorCopilot';
+import { EarlyWarningSummary } from '../../components/earlyWarning/EarlyWarningSummary';
+import { GrowthTimelinePanel } from '../../components/growth/GrowthTimelinePanel';
+import { LeaderboardView } from '../../components/leaderboard/LeaderboardView';
+import { ExportCentre } from '../../components/reports/ExportCentre';
+import { NotificationCentre } from '../../components/notifications/NotificationCentre';
 import { EmptyState } from '../../components/common/EmptyState';
 import { Skeleton } from '../../components/common/Skeleton';
+import { getProfileCompletion } from '../../utils/profileCompletion';
 import {
   StudentProfileSkeleton,
   CounsellingSkeleton,
@@ -16,6 +30,8 @@ import { NetworkErrorState } from '../error/NetworkErrorState';
 import { ServiceUnavailableState } from '../error/ServiceUnavailableState';
 import { ServerErrorState } from '../error/ServerErrorState';
 import { Modal } from '../../components/common/Modal';
+import { InternalMarksMentorPanel } from '../../components/mentor/InternalMarksMentorPanel';
+import { renderBloodGroupOptions, normalizeBloodGroup } from '../../utils/bloodGroup';
 import {
   GraduationCap,
   CalendarCheck2,
@@ -72,6 +88,7 @@ function getMeetingNotice(schedule: any) {
 
 export const StudentDashboard: React.FC<StudentDashboardProps> = ({ currentTab, onSelectTab, justCompleted }) => {
   const { user } = useAuth();
+  const { fiveDomainMentoringEnabled } = useFeatureFlags();
   const toast = useToast();
   const [profile, setProfile] = useState<any>(null);
   const [schedule, setSchedule] = useState<any>(null);
@@ -81,6 +98,7 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({ currentTab, 
   const [showSuccessBanner, setShowSuccessBanner] = useState<boolean>(!!justCompleted);
   const [saveSuccessMsg, setSaveSuccessMsg] = useState<string | null>(null);
   const [savingProfile, setSavingProfile] = useState(false);
+  const [growthPlanEnabled, setGrowthPlanEnabled] = useState(false);
 
   // Identity Edit Request State (for Admin Approval)
   const [showIdentityEditModal, setShowIdentityEditModal] = useState(false);
@@ -159,10 +177,14 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({ currentTab, 
     try {
       if (user?.studentId || user?.username) {
         const studentIdentifier = user.studentId || user.username;
-        const [stuRes, schedRes] = await Promise.all([
+        const [stuRes, schedRes, gpStatusRes] = await Promise.all([
           api.students.getById(studentIdentifier),
           api.meetings.getSchedule(),
+          api.growthPlans.getStatus().catch(() => ({ success: false, data: { enabled: false } })),
         ]);
+        if (gpStatusRes.success && gpStatusRes.data) {
+          setGrowthPlanEnabled(!!gpStatusRes.data.enabled);
+        }
         if (stuRes.success && stuRes.data) {
           setProfile(stuRes.data);
           const lat = stuRes.data.lateral_entry || stuRes.data.school?.lateral_entry || {};
@@ -171,7 +193,7 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({ currentTab, 
             mobileNumber: stuRes.data.mobile_number || '',
             email: stuRes.data.email || '',
             dob: stuRes.data.dob || '',
-            bloodGroup: stuRes.data.blood_group || 'B+ve',
+            bloodGroup: normalizeBloodGroup(stuRes.data.blood_group) || 'B+',
             residentialType: stuRes.data.residential_type || 'DAY_SCHOLAR',
             address: stuRes.data.address || '',
             year: Number(stuRes.data.year) || 2,
@@ -206,17 +228,35 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({ currentTab, 
   };
 
   useEffect(() => {
-    loadData();
-  }, [user]);
+    let cancelled = false;
+    const run = async () => {
+      if (cancelled) return;
+      await loadData();
+    };
+    run();
+    return () => {
+      cancelled = true;
+    };
+  }, [user?.id]);
 
-  const handleDownloadPdf = async () => {
+  // Hidden-feature route guard: the sidebar entry is already filtered, but a
+  // stale or directly entered tab must not render the mentoring history.
+  useEffect(() => {
+    if (!fiveDomainMentoringEnabled && currentTab === 'mentoring-history') {
+      onSelectTab('overview');
+    }
+  }, [fiveDomainMentoringEnabled, currentTab, onSelectTab]);
+
+  const handleDownloadPdf = async (mode: StudentPdfMode = 'full') => {
     if (!profile) return;
     setPdfDownloading(true);
     try {
-      await api.pdf.downloadStudentPdf(
-        profile.id,
-        `KSRCE_RecordBook_${profile.register_number}.pdf`
-      );
+      const filenameMap: Record<StudentPdfMode, string> = {
+        full: `KSRCE_RecordBook_${profile.register_number}.pdf`,
+        internal: `KSRCE_Internal_Assessment_${profile.register_number}.pdf`,
+        'mentor-documents': `KSRCE_Mentor_Documents_${profile.register_number}.pdf`,
+      };
+      await api.pdf.downloadStudentPdf(profile.id, filenameMap[mode], mode);
     } catch (err: any) {
       toast.error('Error downloading PDF: ' + err.message);
     } finally {
@@ -289,6 +329,55 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({ currentTab, 
     }
   };
 
+  // Early Warning System — self-loading, so it renders before the shared
+  // profile loading/error gates below. The API returns this student's own
+  // warnings only.
+  if (currentTab === 'early-warning') {
+    return <EarlyWarningDashboard />;
+  }
+
+  // Student Growth Plan (Step 10) — self-loading, rendered before the shared
+  // profile loading/error gates below. The API returns this student's OWN plan
+  // read-only; goals are set by their mentor (no self-writes, like Step 9).
+  if (currentTab === 'growth-plans') {
+    if (!growthPlanEnabled) {
+      return (
+        <div style={{ padding: '2rem', textAlign: 'center' }}>
+          <div className="card" style={{ maxWidth: '600px', margin: '0 auto', padding: '2rem' }}>
+            <h3 style={{ color: 'var(--color-slate-700)', marginBottom: '0.5rem' }}>My Growth Plan is Disabled</h3>
+            <p style={{ color: 'var(--color-slate-500)', fontSize: '0.9rem' }}>
+              The administrator has currently disabled the My Growth Plan feature across the institution.
+            </p>
+          </div>
+        </div>
+      );
+    }
+    return <GrowthPlanCenter />;
+  }
+
+  // Internal Assessment Marks — View-only display for student
+  if (currentTab === 'internal-marks') {
+    return (
+      <div style={{ maxWidth: '1000px', margin: '0 auto', padding: '1rem 0' }}>
+        <InternalMarksMentorPanel studentId={user?.studentId || 'self'} viewOnly={true} />
+      </div>
+    );
+  }
+
+  if (currentTab === 'placement-readiness') {
+    return <PlacementReadinessView />;
+  }
+
+  if (currentTab === 'certificates') {
+    return <CertificateCenter />;
+  }
+
+  // AI Mentor Copilot (Step 11) — students get their OWN record only; the
+  // server resolves the target from the token and refuses any other student.
+  if (currentTab === 'ai-copilot') {
+    return <MentorCopilot />;
+  }
+
   if (loading) {
     if (currentTab === 'counselling') return <CounsellingSkeleton />;
     if (currentTab === 'academics') return <AcademicSkeleton />;
@@ -320,8 +409,8 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({ currentTab, 
     );
   }
 
-  const activeArrears = profile?.active_arrears_count !== undefined 
-    ? Number(profile.active_arrears_count) 
+  const activeArrears = profile?.active_arrears_count !== undefined
+    ? Number(profile.active_arrears_count)
     : (profile?.total_arrears || 0);
   const historicalArrears = Number(profile?.historical_arrears_count || profile?.semesters?.reduce((a: any, c: any) => a + (Number(c.arrears_count) || 0), 0) || 0);
   const clearedArrears = Number(profile?.cleared_arrears_count || 0);
@@ -346,8 +435,8 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({ currentTab, 
   const loadIdentityRequestOptions = async () => {
     try {
       const [deptRes, batchRes] = await Promise.all([
-        api.admin.getDepartments(),
-        api.admin.getBatches(),
+        api.reference.getDepartments(),
+        api.reference.getBatches(),
       ]);
       if (deptRes.success) {
         const depts = Array.isArray(deptRes.data) ? deptRes.data : deptRes.data?.departments || [];
@@ -544,21 +633,28 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({ currentTab, 
     }
   };
 
+  // Profile completion is read from the SERVER's own fields (single source of
+  // truth: backend/src/utils/profile-completion.util.ts). The detail endpoint
+  // reports `profile_completed` (0/1) plus `profile_completion_percentage` and
+  // `profile_completion_missing` — it never returns a camelCase `profileCompleted`
+  // key, so reading that here always rendered "Incomplete" (see PROJECT_PROGRESS.md).
+  const profileCompletion = getProfileCompletion(profile);
+
   return (
     <div>
       {/* Profile Completion Success Alert Banner */}
       {showSuccessBanner && (
         <div
           style={{
-            backgroundColor: '#ECFDF5',
-            border: '1px solid #A7F3D0',
+            backgroundColor: 'var(--tone-success-bg)',
+            border: '1px solid var(--tone-success-border)',
             borderRadius: '8px',
             padding: '1rem 1.25rem',
             marginBottom: '1.5rem',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'space-between',
-            color: '#065F46',
+            color: 'var(--tone-success-fg)',
             boxShadow: '0 2px 4px rgba(0,0,0,0.05)',
           }}
         >
@@ -566,7 +662,7 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({ currentTab, 
             <CheckCircle2 size={24} color="#059669" />
             <div>
               <strong style={{ fontSize: '1rem' }}>Your profile has been successfully completed.</strong>
-              <div style={{ fontSize: '0.85rem', color: '#047857', marginTop: '2px' }}>
+              <div style={{ fontSize: '0.85rem', color: 'var(--tone-success-fg)', marginTop: '2px' }}>
                 All personal, family, and academic details have been permanently recorded in the institutional database.
               </div>
             </div>
@@ -579,7 +675,7 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({ currentTab, 
               cursor: 'pointer',
               fontWeight: 'bold',
               fontSize: '1.25rem',
-              color: '#065F46',
+              color: 'var(--tone-success-fg)',
             }}
           >
             ×
@@ -592,24 +688,25 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({ currentTab, 
         <div>
           {/* Welcome Banner */}
           <div
-            className="card"
+            className="card student-hero"
             style={{
               marginBottom: '1.5rem',
-              background: 'linear-gradient(135deg, #0B2545 0%, #13315C 100%)',
+              backgroundColor: '#0B2545',
+              backgroundImage: 'linear-gradient(135deg, #0B2545 0%, #13315C 100%)',
               color: '#ffffff',
               border: 'none',
               padding: '1.75rem',
             }}
           >
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '1rem' }}>
-              <div>
+            <div className="student-hero-row">
+              <div className="student-hero-text">
                 <span className="badge badge-warning" style={{ marginBottom: '8px' }}>
                   Permanent Institutional Record
                 </span>
                 <h2 style={{ fontSize: '1.5rem', fontWeight: 800, margin: '4px 0' }}>
                   Welcome, {profile?.full_name}
                 </h2>
-                <div style={{ fontSize: '0.875rem', color: '#CBD5E1', display: 'flex', gap: '0.75rem' }}>
+                <div style={{ fontSize: '0.875rem', color: '#CBD5E1', display: 'flex', gap: '0.75rem', flexWrap: 'wrap' }}>
                   <span>Register No: <strong>{profile?.register_number}</strong></span>
                   <span>•</span>
                   <span>{profile?.department_name}</span>
@@ -619,22 +716,41 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({ currentTab, 
               </div>
 
               {/* Prominent PDF Download */}
-              <button
-                className="btn btn-pdf"
-                onClick={handleDownloadPdf}
-                disabled={pdfDownloading}
-                style={{ padding: '0.65rem 1.5rem', fontSize: '0.9rem' }}
-              >
-                <FileText size={18} />
-                {pdfDownloading ? 'Generating...' : 'DOWNLOAD MY RECORD BOOK (PDF)'}
-              </button>
+              <div className="student-hero-actions">
+                <button
+                  className="btn btn-pdf"
+                  onClick={() => handleDownloadPdf('full')}
+                  disabled={pdfDownloading}
+                >
+                  <FileText size={18} />
+                  {pdfDownloading ? 'Generating...' : 'DOWNLOAD MY RECORD BOOK (PDF)'}
+                </button>
+                <div className="student-hero-subactions">
+                  <button
+                    className="btn btn-secondary btn-sm"
+                    onClick={() => handleDownloadPdf('internal')}
+                    disabled={pdfDownloading}
+                    title="Download the internal assessment (IA1 / IA2 / End Sem) PDF"
+                  >
+                    Internal Assessment
+                  </button>
+                  <button
+                    className="btn btn-secondary btn-sm"
+                    onClick={() => handleDownloadPdf('mentor-documents')}
+                    disabled={pdfDownloading}
+                    title="Download the mentor documents (meetings / counselling / evidence) PDF"
+                  >
+                    Mentor Documents
+                  </button>
+                </div>
+              </div>
             </div>
           </div>
 
           {/* Quick Metrics */}
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '1rem', marginBottom: '1.5rem' }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(220px, 100%), 1fr))', gap: '1rem', marginBottom: '1.5rem' }}>
             <div className="stat-card">
-              <div className="stat-icon" style={{ backgroundColor: '#EEF2F6', color: '#0B2545' }}>
+              <div className="stat-icon" style={{ backgroundColor: 'var(--surface-tint)', color: 'var(--text-primary)' }}>
                 <GraduationCap size={24} />
               </div>
               <div className="stat-info">
@@ -644,75 +760,131 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({ currentTab, 
             </div>
 
             <div className="stat-card">
-              <div className="stat-icon" style={{ backgroundColor: activeArrears > 0 ? '#FEF2F2' : '#ECFDF5', color: activeArrears > 0 ? '#DC2626' : '#059669' }}>
+              <div className="stat-icon" style={{ backgroundColor: activeArrears > 0 ? 'var(--tone-danger-bg)' : 'var(--tone-success-bg)', color: activeArrears > 0 ? 'var(--tone-danger-fg)' : 'var(--tone-success-fg)' }}>
                 <Clock size={24} />
               </div>
               <div className="stat-info">
                 <h3>Current Active Arrears</h3>
-                <div className="stat-value" style={{ color: activeArrears > 0 ? '#DC2626' : '#059669' }}>
+                <div className="stat-value" style={{ color: activeArrears > 0 ? 'var(--tone-danger-fg)' : 'var(--tone-success-fg)' }}>
                   {activeArrears}
                 </div>
-                <div style={{ fontSize: '0.72rem', color: '#64748B', marginTop: '2px' }}>
-                  {activeArrears === 0 ? '🟢 No Active Arrears' : '🔴 Uncleared Subjects'}
+                <div style={{ fontSize: '0.72rem', color: 'var(--text-tertiary)', marginTop: '2px' }}>
+                  {activeArrears === 0 ? 'No active arrears' : 'Uncleared subjects'}
                 </div>
               </div>
             </div>
 
             <div className="stat-card">
-              <div className="stat-icon" style={{ backgroundColor: '#F1F5F9', color: '#334155' }}>
+              <div className="stat-icon" style={{ backgroundColor: 'var(--surface-sunken)', color: 'var(--text-secondary)' }}>
                 <BookOpen size={24} />
               </div>
               <div className="stat-info">
                 <h3>Total Arrear History</h3>
-                <div className="stat-value" style={{ color: '#1E293B' }}>
+                <div className="stat-value" style={{ color: 'var(--text-primary)' }}>
                   {historicalArrears}
                 </div>
-                <div style={{ fontSize: '0.72rem', color: '#64748B', marginTop: '2px' }}>
+                <div style={{ fontSize: '0.72rem', color: 'var(--text-tertiary)', marginTop: '2px' }}>
                   Preserved Records
                 </div>
               </div>
             </div>
 
             <div className="stat-card">
-              <div className="stat-icon" style={{ backgroundColor: '#ECFDF5', color: '#059669' }}>
+              <div className="stat-icon" style={{ backgroundColor: 'var(--tone-success-bg)', color: 'var(--tone-success-fg)' }}>
                 <CheckCircle2 size={24} />
               </div>
               <div className="stat-info">
                 <h3>Cleared Arrears</h3>
-                <div className="stat-value" style={{ color: '#059669' }}>
+                <div className="stat-value" style={{ color: 'var(--tone-success-fg)' }}>
                   {clearedArrears}
                 </div>
-                <div style={{ fontSize: '0.72rem', color: '#64748B', marginTop: '2px' }}>
+                <div style={{ fontSize: '0.72rem', color: 'var(--text-tertiary)', marginTop: '2px' }}>
                   Successfully Cleared
                 </div>
               </div>
             </div>
 
             <div className="stat-card">
-              <div className="stat-icon" style={{ backgroundColor: '#EFF6FF', color: '#1D4ED8' }}>
+              <div
+                className="stat-icon"
+                style={{
+                  backgroundColor: profileCompletion.complete ? 'var(--tone-success-bg)' : 'var(--tone-warning-bg)',
+                  color: profileCompletion.complete ? 'var(--tone-success-fg)' : 'var(--tone-warning-fg)',
+                }}
+              >
                 <CheckCircle2 size={24} />
               </div>
               <div className="stat-info">
                 <h3>Profile Completion</h3>
-                <div className="stat-value" style={{ color: profile?.profileCompleted ? '#059669' : '#D97706' }}>
-                  {profile?.profileCompleted ? '100%' : 'Incomplete'}
+                <div
+                  className="stat-value"
+                  style={{ color: profileCompletion.complete ? 'var(--tone-success-fg)' : 'var(--tone-warning-fg)' }}
+                >
+                  {profileCompletion.complete ? 'Complete' : 'Incomplete'}
                 </div>
+                {profileCompletion.complete ? (
+                  <div style={{ fontSize: '0.72rem', color: 'var(--text-tertiary)', marginTop: '2px' }}>
+                    All required details captured
+                  </div>
+                ) : (
+                  <div style={{ fontSize: '0.72rem', color: 'var(--text-tertiary)', marginTop: '2px' }}>
+                    {profileCompletion.hasPercent
+                      ? `${profileCompletion.percent}% complete`
+                      : 'Some details missing'}
+                    {profileCompletion.missing.length > 0
+                      ? ` • Missing: ${profileCompletion.missing.join(', ')}`
+                      : ''}
+                  </div>
+                )}
+                {profileCompletion.hasPercent && (
+                  <div
+                    role="progressbar"
+                    aria-label="Profile completion"
+                    aria-valuenow={profileCompletion.percent}
+                    aria-valuemin={0}
+                    aria-valuemax={100}
+                    style={{
+                      height: 6,
+                      borderRadius: 999,
+                      background: 'var(--surface-sunken)',
+                      overflow: 'hidden',
+                      marginTop: 6,
+                    }}
+                  >
+                    <div
+                      style={{
+                        width: `${profileCompletion.percent}%`,
+                        height: '100%',
+                        background: profileCompletion.complete ? '#059669' : '#D97706',
+                        transition: 'width 0.3s ease',
+                      }}
+                    />
+                  </div>
+                )}
               </div>
             </div>
           </div>
 
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1.5rem', marginBottom: '1.5rem' }}>
-            {/* Dynamic Date-Based Meeting Notice Card */}
+          {/* Early Warning System — this student's own verified academic
+              alerts (IA1→IA2 declines and active arrears). Read-only for a
+              student; the API returns their own record only. */}
+          <EarlyWarningSummary
+            title="My academic alerts"
+            description="Verified IA1→IA2 marks declines and active arrears on your record."
+            onOpenAll={() => onSelectTab('early-warning')}
+          />
+
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(300px, 100%), 1fr))', gap: '1.5rem', marginBottom: '1.5rem' }}>
             {(() => {
               const notice = getMeetingNotice(schedule);
               if (notice.isPast) {
                 return (
-                  <div className="card" style={{ borderLeft: '4px solid #64748B' }}>
+                  <div className="card" style={{ borderLeft: '4px solid var(--text-tertiary)' }}>
                     <div className="card-header">
                       <h3 className="card-title"><CalendarCheck2 size={18} /> Meeting Schedule</h3>
                       <span className="badge badge-secondary">All Caught Up</span>
                     </div>
-                    <div style={{ padding: '0.5rem 0', color: '#64748B', fontSize: '0.85rem' }}>
+                    <div style={{ padding: '0.5rem 0', color: 'var(--text-tertiary)', fontSize: '0.85rem' }}>
                       No upcoming meetings scheduled at this time. Past meetings are archived under the Meetings tab.
                     </div>
                   </div>
@@ -725,17 +897,17 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({ currentTab, 
                     <span className="badge badge-warning">{notice.badge}</span>
                   </div>
                   <div style={{ padding: '0.5rem 0' }}>
-                    <div style={{ fontSize: '1.1rem', fontWeight: 800, color: '#0B2545', marginBottom: '4px' }}>
+                    <div style={{ fontSize: '1.1rem', fontWeight: 800, color: 'var(--text-primary)', marginBottom: '4px' }}>
                       {schedule?.day || 'Saturday'} at {schedule?.time || '10:30 AM'}
                     </div>
-                    <div style={{ fontSize: '0.85rem', color: '#475569', marginBottom: '0.75rem' }}>
+                    <div style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', marginBottom: '0.75rem' }}>
                       Location: <strong>{profile?.currentMentor?.cabin_location || schedule?.location || 'Faculty Cabin'}</strong>
                     </div>
-                    <div style={{ fontSize: '0.8rem', color: '#64748B', backgroundColor: '#F8FAFC', padding: '0.6rem 0.8rem', borderRadius: '8px' }}>
+                    <div style={{ fontSize: '0.8rem', color: 'var(--text-tertiary)', backgroundColor: 'var(--surface-hover)', padding: '0.6rem 0.8rem', borderRadius: '8px' }}>
                       Scheduled Date: <strong>{schedule?.nextSaturdayDate}</strong>. Attendance is mandatory as per college mentoring regulations.
                     </div>
                     {schedule?.meetingDescription && (
-                      <div style={{ marginTop: '0.5rem', fontSize: '0.78rem', color: '#0B2545' }}>
+                      <div style={{ marginTop: '0.5rem', fontSize: '0.78rem', color: 'var(--text-secondary)' }}>
                         {schedule.meetingDescription}
                       </div>
                     )}
@@ -752,19 +924,19 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({ currentTab, 
               </div>
               {profile?.currentMentor ? (
                 <div>
-                  <div style={{ fontSize: '1.1rem', fontWeight: 800, color: '#0B2545' }}>
+                  <div style={{ fontSize: '1.1rem', fontWeight: 800, color: 'var(--text-primary)' }}>
                     {profile.currentMentor.mentor_name}
                   </div>
-                  <div style={{ fontSize: '0.825rem', color: '#64748B', marginTop: '2px' }}>
+                  <div style={{ fontSize: '0.825rem', color: 'var(--text-tertiary)', marginTop: '2px' }}>
                     {profile.currentMentor.designation} • Cabin: {profile.currentMentor.cabin_location}
                   </div>
-                  <div style={{ marginTop: '0.75rem', fontSize: '0.85rem', color: '#334155', lineHeight: 1.6 }}>
+                  <div style={{ marginTop: '0.75rem', fontSize: '0.85rem', color: 'var(--text-secondary)', lineHeight: 1.6 }}>
                     <div><Phone size={14} style={{ verticalAlign: 'middle', marginRight: '6px' }} /> {profile.currentMentor.phone_number || 'N/A'}</div>
                     <div><Mail size={14} style={{ verticalAlign: 'middle', marginRight: '6px' }} /> {profile.currentMentor.mentor_email || 'N/A'}</div>
                   </div>
                 </div>
               ) : (
-                <div style={{ color: '#64748B', fontSize: '0.85rem' }}>Mentor allocation in progress.</div>
+                <div style={{ color: 'var(--text-tertiary)', fontSize: '0.85rem' }}>Mentor allocation in progress.</div>
               )}
             </div>
           </div>
@@ -804,7 +976,7 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({ currentTab, 
                 </table>
               </div>
             ) : (
-              <div style={{ textAlign: 'center', padding: '1.5rem', color: '#64748B', fontSize: '0.85rem' }}>
+              <div style={{ textAlign: 'center', padding: '1.5rem', color: 'var(--text-tertiary)', fontSize: '0.85rem' }}>
                 No meeting records available.
               </div>
             )}
@@ -815,16 +987,16 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({ currentTab, 
       {/* My Profile Tab */}
       {currentTab === 'profile' && (
         <div style={{ maxWidth: '900px' }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.25rem' }}>
+          <div className="student-tab-header">
             <div>
-              <h2 style={{ fontSize: '1.35rem', fontWeight: 800, color: '#0B2545', margin: 0 }}>
+              <h2 style={{ fontSize: '1.35rem', fontWeight: 800, color: 'var(--text-primary)', margin: 0 }}>
                 My Student Profile
               </h2>
-              <p style={{ margin: '4px 0 0', fontSize: '0.85rem', color: '#64748B' }}>
+              <p style={{ margin: '4px 0 0', fontSize: '0.85rem', color: 'var(--text-tertiary)' }}>
                 View and update your contact, demographic, and parental information.
               </p>
             </div>
-            <button className="btn btn-pdf btn-sm" onClick={handleDownloadPdf}>
+            <button className="btn btn-pdf btn-sm" onClick={() => handleDownloadPdf('full')}>
               <FileText size={16} /> Download Student Record PDF
             </button>
           </div>
@@ -832,12 +1004,12 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({ currentTab, 
           {saveSuccessMsg && (
             <div
               style={{
-                backgroundColor: '#ECFDF5',
-                border: '1px solid #A7F3D0',
+                backgroundColor: 'var(--tone-success-bg)',
+                border: '1px solid var(--tone-success-border)',
                 borderRadius: '8px',
                 padding: '0.85rem 1.25rem',
                 marginBottom: '1.25rem',
-                color: '#065F46',
+                color: 'var(--tone-success-fg)',
                 display: 'flex',
                 alignItems: 'center',
                 gap: '8px',
@@ -850,11 +1022,11 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({ currentTab, 
           )}
 
           {/* Section 1: Immutable Identity Information */}
-          <div className="card" style={{ marginBottom: '1.5rem', backgroundColor: '#F8FAFC', border: '1px solid #E2E8F0' }}>
-            <div className="card-header" style={{ borderBottom: '1px solid #E2E8F0', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+          <div className="card" style={{ marginBottom: '1.5rem', backgroundColor: 'var(--surface-hover)', border: '1px solid var(--border-color)' }}>
+            <div className="card-header" style={{ borderBottom: '1px solid var(--border-color)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                 <Lock size={16} color="#64748B" />
-                <h3 className="card-title" style={{ fontSize: '1rem', color: '#1E293B', margin: 0 }}>
+                <h3 className="card-title" style={{ fontSize: '1rem', color: 'var(--text-primary)', margin: 0 }}>
                   Institutional Identity (Read-Only)
                 </h3>
               </div>
@@ -870,25 +1042,25 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({ currentTab, 
                 </button>
               </div>
             </div>
-            <p style={{ fontSize: '0.8rem', color: '#64748B', margin: '0.5rem 0 1rem 0' }}>
+            <p style={{ fontSize: '0.8rem', color: 'var(--text-tertiary)', margin: '0.5rem 0 1rem 0' }}>
               Core academic identity fields are strictly managed by college administration. To request updates, click "Request Edit".
             </p>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '1rem' }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(200px, 100%), 1fr))', gap: '1rem' }}>
               <div>
                 <label className="form-label" style={{ fontSize: '0.75rem' }}>Full Name</label>
-                <input type="text" className="form-control" value={profile?.full_name || ''} disabled style={{ backgroundColor: '#EDF2F7', cursor: 'not-allowed' }} />
+                <input type="text" className="form-control" value={profile?.full_name || ''} disabled style={{ backgroundColor: 'var(--surface-sunken)', cursor: 'not-allowed' }} />
               </div>
               <div>
                 <label className="form-label" style={{ fontSize: '0.75rem' }}>Register Number</label>
-                <input type="text" className="form-control" value={profile?.register_number || ''} disabled style={{ backgroundColor: '#EDF2F7', cursor: 'not-allowed' }} />
+                <input type="text" className="form-control" value={profile?.register_number || ''} disabled style={{ backgroundColor: 'var(--surface-sunken)', cursor: 'not-allowed' }} />
               </div>
               <div>
                 <label className="form-label" style={{ fontSize: '0.75rem' }}>Department</label>
-                <input type="text" className="form-control" value={profile?.department_name || ''} disabled style={{ backgroundColor: '#EDF2F7', cursor: 'not-allowed' }} />
+                <input type="text" className="form-control" value={profile?.department_name || ''} disabled style={{ backgroundColor: 'var(--surface-sunken)', cursor: 'not-allowed' }} />
               </div>
               <div>
                 <label className="form-label" style={{ fontSize: '0.75rem' }}>Batch</label>
-                <input type="text" className="form-control" value={profile?.batch_name || ''} disabled style={{ backgroundColor: '#EDF2F7', cursor: 'not-allowed' }} />
+                <input type="text" className="form-control" value={profile?.batch_name || ''} disabled style={{ backgroundColor: 'var(--surface-sunken)', cursor: 'not-allowed' }} />
               </div>
             </div>
           </div>
@@ -940,14 +1112,7 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({ currentTab, 
                     value={editForm.bloodGroup}
                     onChange={(e) => setEditForm({ ...editForm, bloodGroup: e.target.value })}
                   >
-                    <option value="A+ve">A+ve</option>
-                    <option value="A-ve">A-ve</option>
-                    <option value="B+ve">B+ve</option>
-                    <option value="B-ve">B-ve</option>
-                    <option value="O+ve">O+ve</option>
-                    <option value="O-ve">O-ve</option>
-                    <option value="AB+ve">AB+ve</option>
-                    <option value="AB-ve">AB-ve</option>
+                    {renderBloodGroupOptions(editForm.bloodGroup)}
                   </select>
                 </div>
                 <div style={{ gridColumn: 'span 2' }}>
@@ -1066,18 +1231,18 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({ currentTab, 
                   style={{
                     marginTop: '1.25rem',
                     padding: '1.25rem',
-                    backgroundColor: '#F8FAFC',
+                    backgroundColor: 'var(--surface-hover)',
                     borderRadius: '8px',
-                    border: '1px solid #CBD5E1',
+                    border: '1px solid var(--border-color)',
                   }}
                 >
                   <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '1rem' }}>
-                    <BookOpen size={16} color="#0B2545" />
-                    <h4 style={{ fontSize: '0.9rem', fontWeight: 700, color: '#0B2545', margin: 0 }}>
+                    <BookOpen size={16} color="var(--primary)" />
+                    <h4 style={{ fontSize: '0.9rem', fontWeight: 700, color: 'var(--text-primary)', margin: 0 }}>
                       Lateral Entry Details
                     </h4>
                   </div>
-                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '1rem' }}>
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(200px, 100%), 1fr))', gap: '1rem' }}>
                     <div>
                       <label className="form-label">Previous College Name *</label>
                       <input
@@ -1245,14 +1410,35 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({ currentTab, 
       {/* Academic Ledger Tab */}
       {currentTab === 'academics' && (
         <div>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.25rem' }}>
-            <h2 style={{ fontSize: '1.25rem', fontWeight: 800, color: '#0B2545' }}>
+          <div className="student-tab-header">
+            <h2 style={{ fontSize: '1.25rem', fontWeight: 800, color: 'var(--text-primary)' }}>
               Permanent Academic Ledger (Semesters 1 to 8)
             </h2>
-            <button className="btn btn-pdf btn-sm" onClick={handleDownloadPdf}>
+            <button className="btn btn-pdf btn-sm" onClick={() => handleDownloadPdf('full')}>
               <FileText size={16} /> Download Academic Transcript PDF
             </button>
           </div>
+
+          {/* Academic Performance Intelligence — IA1 / IA2 / End Semester analysis.
+              Read-only and server-computed; the backend scopes this to the
+              student's OWN stored marks, so no other student's data can appear. */}
+          {profile?.id && (
+            <div style={{ marginBottom: '1.5rem' }}>
+              <AcademicPerformancePanel
+                studentId={profile.id}
+                registerNumber={profile.register_number}
+                variant="student"
+              />
+            </div>
+          )}
+
+          {/* Monthly Attendance History (Read-only, Month + % only) */}
+          {profile?.id && (
+            <StudentMonthlyAttendanceCard
+              studentId={profile.id}
+              isStudentView={true}
+            />
+          )}
 
           {/* Schooling */}
           <div className="card" style={{ marginBottom: '1.5rem' }}>
@@ -1274,13 +1460,13 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({ currentTab, 
                   <tr>
                     <td>
                       <div><strong>{profile?.school?.tenth_mark ? `${profile.school.tenth_mark}/500` : 'N/A'}</strong></div>
-                      <div style={{ fontSize: '0.8rem', color: '#64748b', marginTop: '0.2rem' }}>
+                      <div style={{ fontSize: '0.8rem', color: 'var(--text-tertiary)', marginTop: '0.2rem' }}>
                         {profile?.school?.tenth_school || 'N/A'}
                       </div>
                     </td>
                     <td>
                       <div><strong>{profile?.school?.twelfth_mark ? `${profile.school.twelfth_mark}/600` : 'N/A'}</strong></div>
-                      <div style={{ fontSize: '0.8rem', color: '#64748b', marginTop: '0.2rem' }}>
+                      <div style={{ fontSize: '0.8rem', color: 'var(--text-tertiary)', marginTop: '0.2rem' }}>
                         {profile?.school?.twelfth_school || 'N/A'}
                       </div>
                     </td>
@@ -1301,7 +1487,7 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({ currentTab, 
                 <span className={`badge ${activeArrears === 0 ? 'badge-success' : 'badge-danger'}`} style={{ fontSize: '0.85rem', padding: '0.35rem 0.75rem' }}>
                   {arrearStatusLabel}
                 </span>
-                <span style={{ fontSize: '0.75rem', color: '#64748B' }}>
+                <span style={{ fontSize: '0.75rem', color: 'var(--text-tertiary)' }}>
                   (Historical: {historicalArrears} • Cleared: {clearedArrears})
                 </span>
                 <button
@@ -1318,9 +1504,9 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({ currentTab, 
               style={{
                 padding: '0.6rem 1rem',
                 fontSize: '0.78rem',
-                color: '#1D4ED8',
-                background: '#EFF6FF',
-                borderBottom: '1px solid #DBEAFE',
+                color: 'var(--tone-info-fg)',
+                background: 'var(--surface-tint)',
+                borderBottom: '1px solid var(--tone-info-border)',
               }}
             >
               CGPA, SGPA and arrear records are maintained by your faculty. To correct a value,
@@ -1372,9 +1558,9 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({ currentTab, 
                         </td>
                         <td>
                           {hasActive && subjects !== '—' ? (
-                            <strong style={{ color: '#DC2626' }}>{subjects}</strong>
+                            <strong style={{ color: 'var(--tone-danger-fg)' }}>{subjects}</strong>
                           ) : (
-                            <span style={{ color: '#94A3B8' }}>—</span>
+                            <span style={{ color: 'var(--text-tertiary)' }}>—</span>
                           )}
                         </td>
                         <td>
@@ -1403,7 +1589,7 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({ currentTab, 
             <div className="card-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
                 <h3 className="card-title"><Clock size={18} /> ARREAR HISTORY (Preserved Records)</h3>
-                <span style={{ fontSize: '0.8rem', color: '#64748B' }}>
+                <span style={{ fontSize: '0.8rem', color: 'var(--text-tertiary)' }}>
                   Current Active: {activeArrears} • Total History: {historicalArrears} • Cleared: {clearedArrears}
                 </span>
               </div>
@@ -1414,9 +1600,9 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({ currentTab, 
                     alignItems: 'center',
                     gap: '6px',
                     fontSize: '0.78rem',
-                    color: '#92400E',
-                    background: '#FFFBEB',
-                    border: '1px solid #FDE68A',
+                    color: 'var(--tone-warning-fg)',
+                    background: 'var(--tone-warning-bg)',
+                    border: '1px solid var(--tone-warning-border)',
                     padding: '5px 10px',
                     borderRadius: '6px',
                     fontWeight: 600,
@@ -1428,9 +1614,9 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({ currentTab, 
               )}
             </div>
             {(!profile?.arrear_history || profile.arrear_history.length === 0) ? (
-              <div style={{ padding: '2rem', textAlign: 'center', color: '#64748B' }}>
+              <div style={{ padding: '2rem', textAlign: 'center', color: 'var(--text-tertiary)' }}>
                 <CheckCircle2 size={36} color="#10B981" style={{ margin: '0 auto 8px' }} />
-                <div style={{ fontWeight: 600, color: '#1E293B' }}>Clean Academic Record</div>
+                <div style={{ fontWeight: 600, color: 'var(--text-primary)' }}>Clean Academic Record</div>
                 <div style={{ fontSize: '0.85rem' }}>No arrears recorded across all semesters.</div>
               </div>
             ) : (
@@ -1453,7 +1639,7 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({ currentTab, 
                       return (
                         <tr key={idx}>
                           <td>
-                            <strong style={{ color: isCleared ? '#1E293B' : '#DC2626' }}>
+                            <strong style={{ color: isCleared ? 'var(--text-primary)' : 'var(--tone-danger-fg)' }}>
                               {h.subjectCode}
                             </strong>
                           </td>
@@ -1470,17 +1656,17 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({ currentTab, 
                             {isCleared && h.clearedInSemester ? (
                               <span className="badge badge-success">Semester 0{h.clearedInSemester}</span>
                             ) : (
-                              <span style={{ color: '#94A3B8' }}>—</span>
+                              <span style={{ color: 'var(--text-tertiary)' }}>—</span>
                             )}
                           </td>
                           <td>
                             {h.clearedDate ? (
                               <span style={{ fontSize: '0.85rem' }}>{h.clearedDate}</span>
                             ) : (
-                              <span style={{ color: '#94A3B8' }}>—</span>
+                              <span style={{ color: 'var(--text-tertiary)' }}>—</span>
                             )}
                           </td>
-                          <td style={{ fontSize: '0.85rem', color: '#475569' }}>
+                          <td style={{ fontSize: '0.85rem', color: 'var(--text-secondary)' }}>
                             {h.remarks || (isCleared ? 'Cleared' : 'Pending Clearance')}
                           </td>
                         </tr>
@@ -1498,7 +1684,7 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({ currentTab, 
       {currentTab === 'meetings' && (
         <div>
           <div style={{ marginBottom: '1.25rem' }}>
-            <h2 style={{ fontSize: '1.25rem', fontWeight: 800, color: '#0B2545' }}>
+            <h2 style={{ fontSize: '1.25rem', fontWeight: 800, color: 'var(--text-primary)' }}>
               My Saturday Mentor–Mentee Meeting Records
             </h2>
           </div>
@@ -1509,7 +1695,8 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({ currentTab, 
                 <thead>
                   <tr>
                     <th>Date</th>
-                    <th>Time & Venue</th>
+                    <th>Upload Time</th>
+                    <th>Venue</th>
                     <th>Attendance</th>
                     <th>Challenges Discussed</th>
                     <th>Corrective Action Taken</th>
@@ -1520,7 +1707,8 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({ currentTab, 
                   {profile?.meetings?.map((m: any) => (
                     <tr key={m.id}>
                       <td style={{ fontWeight: 700 }}>{m.meeting_date}</td>
-                      <td>{m.meeting_time} ({m.location})</td>
+                      <td style={{ fontSize: '0.82rem', color: 'var(--color-slate-600)' }}>{m.photo_upload_time || m.meeting_time || '—'}</td>
+                      <td>{m.location || 'Faculty Cabin'}</td>
                       <td>
                         <span className={`badge ${m.attendance_status === 'PRESENT' ? 'badge-success' : 'badge-danger'}`}>
                           {m.attendance_status}
@@ -1538,19 +1726,19 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({ currentTab, 
         </div>
       )}
 
-      {/* Mentoring & Counselling History Tab */}
-      {currentTab === 'mentoring-history' && (
+      {/* Mentoring History Tab */}
+      {currentTab === 'mentoring-history' && fiveDomainMentoringEnabled && (
         <div>
           <div style={{ marginBottom: '1.25rem' }}>
-            <h2 style={{ fontSize: '1.25rem', fontWeight: 800, color: '#0B2545' }}>
-              5-Domain Counselling & Mentoring History
+            <h2 style={{ fontSize: '1.25rem', fontWeight: 800, color: 'var(--text-primary)' }}>
+              5-Domain Mentoring History
             </h2>
           </div>
 
-          {/* Counselling Table */}
+          {/* Mentoring Table */}
           <div className="card" style={{ marginBottom: '1.5rem' }}>
             <div className="card-header">
-              <h3 className="card-title"><BookOpen size={18} /> Counselling Sessions Recorded</h3>
+              <h3 className="card-title"><BookOpen size={18} /> Mentoring Sessions Recorded</h3>
             </div>
             {profile?.counsellingRecords && profile.counsellingRecords.length > 0 ? (
               <div className="table-responsive">
@@ -1578,8 +1766,8 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({ currentTab, 
                 </table>
               </div>
             ) : (
-              <div style={{ textAlign: 'center', padding: '1.5rem', color: '#64748B', fontSize: '0.85rem' }}>
-                No counselling records available.
+              <div style={{ textAlign: 'center', padding: '1.5rem', color: 'var(--text-tertiary)', fontSize: '0.85rem' }}>
+                No mentoring records available.
               </div>
             )}
           </div>
@@ -1622,6 +1810,25 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({ currentTab, 
         <StudentProgressView />
       )}
 
+      {/* Achievement Leaderboard Tab */}
+      {currentTab === 'leaderboard' && <LeaderboardView />}
+
+      {/* Growth Timeline Tab — unified, record-backed history of THIS student */}
+      {currentTab === 'timeline' && profile && (
+        <GrowthTimelinePanel
+          studentId={profile.id || profile._id}
+          studentName={profile.full_name}
+          tabMap={{
+            academic: 'academics',
+            counselling: fiveDomainMentoringEnabled ? 'mentoring-history' : 'overview',
+            progress: 'my-progress',
+            documents: 'documents',
+            'early-warning': 'early-warning',
+          }}
+          onOpenRecord={(tab) => onSelectTab(tab)}
+        />
+      )}
+
       {/* Documents / Certificates Tab */}
       {currentTab === 'documents' && profile && (
         <div>
@@ -1641,7 +1848,7 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({ currentTab, 
               style={{
                 width: '72px',
                 height: '72px',
-                backgroundColor: '#FFFBEB',
+                backgroundColor: 'var(--tone-warning-bg)',
                 color: '#B8860B',
                 borderRadius: '50%',
                 margin: '0 auto 1.25rem',
@@ -1652,16 +1859,15 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({ currentTab, 
             >
               <FileText size={36} />
             </div>
-            <h3 style={{ fontSize: '1.35rem', fontWeight: 800, color: '#0B2545', marginBottom: '0.5rem' }}>
+            <h3 style={{ fontSize: '1.35rem', fontWeight: 800, color: 'var(--text-primary)', marginBottom: '0.5rem' }}>
               Official Institutional Record Book (PDF)
             </h3>
-            <p style={{ fontSize: '0.9rem', color: '#64748B', marginBottom: '1.75rem', lineHeight: 1.6 }}>
-              Download your complete verified academic dossier containing demographics, parents information, schooling, semesters 1 to 8 CGPA/arrears, mentor assignment lineage, and all Saturday meeting & counselling logs.
+            <p style={{ fontSize: '0.9rem', color: 'var(--text-tertiary)', marginBottom: '1.75rem', lineHeight: 1.6 }}>
+              Download your complete verified academic dossier containing demographics, parents information, schooling, semesters 1 to 8 CGPA/arrears, mentor assignment lineage, and all Saturday meeting & mentoring logs.
             </p>
             <button
-              className="btn btn-pdf"
-              style={{ padding: '0.85rem 2.25rem', fontSize: '1rem' }}
-              onClick={handleDownloadPdf}
+              className="btn btn-pdf student-pdf-hero"
+              onClick={() => handleDownloadPdf('full')}
               disabled={pdfDownloading}
             >
               <FileText size={20} />
@@ -1669,6 +1875,24 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({ currentTab, 
             </button>
           </div>
         </div>
+      )}
+
+      {/* Universal Reports & Exports Tab */}
+      {currentTab === 'exports' && (
+        <div>
+          <ExportCentre
+            eyebrow="My Records"
+            title="Reports & Exports"
+            subtitle="Export your official academic records, achievements and placement readiness reports in Excel, CSV, or PDF."
+          />
+        </div>
+      )}
+
+      {/* Notices addressed to this student — mentor changes, meeting updates,
+          counselling entries and academic-request outcomes. The server scopes
+          every row to the signed-in student. */}
+      {currentTab === 'notifications' && (
+        <NotificationCentre eyebrow="My activity" title="My Notifications" />
       )}
 
       {/* MODAL: Record Arrear Clearance with Validation */}
@@ -1679,13 +1903,13 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({ currentTab, 
         maxWidth="560px"
       >
         <form onSubmit={handleClearArrearSubmit}>
-          <div style={{ backgroundColor: '#F0FDF4', border: '1px solid #BBF7D0', padding: '0.85rem 1rem', borderRadius: '8px', marginBottom: '1rem', fontSize: '0.85rem', color: '#166534' }}>
+          <div style={{ backgroundColor: 'var(--tone-success-bg)', border: '1px solid var(--tone-success-border)', padding: '0.85rem 1rem', borderRadius: '8px', marginBottom: '1rem', fontSize: '0.85rem', color: 'var(--tone-success-fg)' }}>
             <strong>Academic History Integrity:</strong><br />
             Original semester records are permanently preserved. Clearing an arrear updates the latest status to CLEARED, sets the current semester arrears to 0, and records clearance details.
           </div>
 
           {clearArrearError && (
-            <div style={{ backgroundColor: '#FEF2F2', border: '1px solid #FECACA', padding: '0.75rem', borderRadius: '6px', marginBottom: '1rem', color: '#DC2626', fontSize: '0.85rem' }}>
+            <div style={{ backgroundColor: 'var(--tone-danger-bg)', border: '1px solid var(--tone-danger-border)', padding: '0.75rem', borderRadius: '6px', marginBottom: '1rem', color: 'var(--tone-danger-fg)', fontSize: '0.85rem' }}>
               {clearArrearError}
             </div>
           )}
@@ -1702,7 +1926,7 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({ currentTab, 
               style={{ textTransform: 'uppercase', fontWeight: 600 }}
             />
             {profile?.active_arrear_subjects && profile.active_arrear_subjects.length > 0 && (
-              <div style={{ marginTop: '6px', fontSize: '0.8rem', color: '#64748B' }}>
+              <div style={{ marginTop: '6px', fontSize: '0.8rem', color: 'var(--text-tertiary)' }}>
                 Active uncleared subjects detected:{' '}
                 {profile.active_arrear_subjects.map((sub: string) => (
                   <button
@@ -1816,11 +2040,11 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({ currentTab, 
                   gap: '8px',
                   marginBottom: '1rem',
                   padding: '10px 12px',
-                  background: '#EFF6FF',
-                  border: '1px solid #DBEAFE',
+                  background: 'var(--surface-tint)',
+                  border: '1px solid var(--tone-info-border)',
                   borderRadius: '6px',
                   fontSize: '0.8rem',
-                  color: '#1E3A8A',
+                  color: 'var(--tone-info-fg)',
                   lineHeight: 1.45,
                 }}
               >
@@ -1837,10 +2061,10 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({ currentTab, 
                   style={{
                     marginBottom: '1rem',
                     padding: '9px 12px',
-                    background: '#FEF2F2',
-                    border: '1px solid #FECACA',
+                    background: 'var(--tone-danger-bg)',
+                    border: '1px solid var(--tone-danger-border)',
                     borderRadius: '6px',
-                    color: '#B91C1C',
+                    color: 'var(--tone-danger-fg)',
                     fontSize: '0.8rem',
                     display: 'flex',
                     alignItems: 'flex-start',
@@ -1960,7 +2184,7 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({ currentTab, 
                     </option>
                   ))}
                 </select>
-                <p style={{ fontSize: '0.72rem', color: '#64748B', margin: '0.35rem 0 0' }}>
+                <p style={{ fontSize: '0.72rem', color: 'var(--text-tertiary)', margin: '0.35rem 0 0' }}>
                   Only your own uploaded documents can be attached. Upload the marksheet first if
                   nothing suitable is listed.
                 </p>
@@ -2011,7 +2235,15 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({ currentTab, 
                 {myAcademicRequests.map((r: any) => (
                   <tr key={r.requestId || r._id || r.id}>
                     <td style={{ fontWeight: 600 }}>Semester 0{r.semesterNumber}</td>
-                    <td>CGPA {Number(r.currentCgpa || 0).toFixed(2)}</td>
+                    <td>
+                      {/* A semester with no recorded CGPA is ABSENT, not 0.00 —
+                          the honest label never fabricates a grade point. */}
+                      {r.currentCgpa !== null && r.currentCgpa !== undefined && r.currentCgpa !== '' ? (
+                        <>CGPA {Number(r.currentCgpa).toFixed(2)}</>
+                      ) : (
+                        <span className="value-missing">Not recorded</span>
+                      )}
+                    </td>
                     <td>
                       CGPA {Number(r.requestedCgpa || 0).toFixed(2)}
                       {r.requestedSgpa !== null && r.requestedSgpa !== undefined
@@ -2021,13 +2253,12 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({ currentTab, 
                     <td style={{ maxWidth: '220px', fontSize: '0.8rem' }}>{r.reason}</td>
                     <td>
                       <span
-                        className={`badge ${
-                          r.status === 'APPROVED'
+                        className={`badge ${r.status === 'APPROVED'
                             ? 'badge-success'
                             : r.status === 'REJECTED'
                               ? 'badge-danger'
                               : 'badge-warning'
-                        }`}
+                          }`}
                       >
                         {r.status}
                       </span>
@@ -2055,9 +2286,9 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({ currentTab, 
         >
           <form onSubmit={handleSubmitIdentityEditRequest}>
             <div style={{ padding: '0.5rem 0' }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '1rem', color: '#1E293B' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '1rem', color: 'var(--text-primary)' }}>
                 <Lock size={18} color="#C59B27" />
-                <p style={{ margin: 0, fontSize: '0.85rem', color: '#64748B', lineHeight: 1.4 }}>
+                <p style={{ margin: 0, fontSize: '0.85rem', color: 'var(--text-tertiary)', lineHeight: 1.4 }}>
                   Institutional identity fields are locked to preserve institutional records. Any changes requested below will be forwarded to the College Administrator for review and verification before being applied.
                 </p>
               </div>
@@ -2100,7 +2331,7 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({ currentTab, 
                     ))}
                   </select>
                   {departmentOptions.length === 0 && (
-                    <p style={{ fontSize: '0.72rem', color: '#64748B', margin: '0.3rem 0 0' }}>
+                    <p style={{ fontSize: '0.72rem', color: 'var(--text-tertiary)', margin: '0.3rem 0 0' }}>
                       Loading departments…
                     </p>
                   )}
@@ -2121,7 +2352,7 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({ currentTab, 
                     ))}
                   </select>
                   {batchOptions.length === 0 && (
-                    <p style={{ fontSize: '0.72rem', color: '#64748B', margin: '0.3rem 0 0' }}>
+                    <p style={{ fontSize: '0.72rem', color: 'var(--text-tertiary)', margin: '0.3rem 0 0' }}>
                       Loading batches…
                     </p>
                   )}
@@ -2130,7 +2361,7 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({ currentTab, 
 
               <div style={{ marginBottom: '1.25rem' }}>
                 <label className="form-label">
-                  Reason for Request <span style={{ color: '#DC2626' }}>*</span>
+                  Reason for Request <span style={{ color: 'var(--tone-danger-fg)' }}>*</span>
                 </label>
                 <textarea
                   className="form-control"

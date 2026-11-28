@@ -1,6 +1,5 @@
 import { Response } from 'express';
 import bcrypt from 'bcryptjs';
-import mongoose from 'mongoose';
 import {
   Student,
   User,
@@ -14,6 +13,7 @@ import {
   MonthlyProgress,
   School,
   StudentDocument,
+  MonthlyAttendance,
 } from '../../models/index.js';
 import { sendSuccess, sendError } from '../../utils/response.js';
 import { AuthRequest } from '../../middleware/auth.middleware.js';
@@ -32,6 +32,16 @@ import {
   joinErrors,
 } from '../../utils/validation.util.js';
 import { syncStudentDetailsPdf } from '../documents/student-details-pdf.service.js';
+import { isValidId, toLocalId, type LocalId } from '../../services/localId.js';
+
+/** User input is matched literally: a stray `(` must not become a 500 or a regex bomb. */
+function escapeSearchTerm(value: string): string {
+  return value.slice(0, 100).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+import { buildEvidenceViews, normaliseEvidenceRefs } from '../counselling/evidence.service.js';
+import { calculateProfileCompletion } from '../../utils/profile-completion.util.js';
+import { parseBloodGroup } from '../../utils/bloodGroup.util.js';
+import { resolveTemporaryPassword } from '../../utils/temporary-password.util.js';
 
 /**
  * SINGLE SOURCE OF TRUTH for a student's institutional email.
@@ -71,7 +81,7 @@ function normaliseArrearSubjects(input: any): { codes: string[]; details: { subj
 
 // Helper: Resolve student from id, registerNumber, or user ID
 async function findStudentByIdOrReg(idOrReg: string) {
-  if (mongoose.Types.ObjectId.isValid(idOrReg)) {
+  if (isValidId(idOrReg)) {
     const byId = await Student.findById(idOrReg).populate('department batch user school.tenthSchoolId school.twelfthSchoolId');
     if (byId) return byId;
     const byUser = await Student.findOne({ user: idOrReg }).populate('department batch user school.tenthSchoolId school.twelfthSchoolId');
@@ -107,7 +117,7 @@ export async function getStudents(req: AuthRequest, res: Response) {
     if (req.user?.role === ROLES.HOD && req.user.departmentId) {
       filter.department = req.user.departmentId;
     } else if (departmentId) {
-      if (mongoose.Types.ObjectId.isValid(departmentId)) {
+      if (isValidId(departmentId)) {
         filter.department = departmentId;
       } else {
         const d = await Department.findOne({ $or: [{ code: departmentId.toUpperCase() }, { _id: departmentId }] });
@@ -116,7 +126,7 @@ export async function getStudents(req: AuthRequest, res: Response) {
     }
 
     if (batchId) {
-      if (mongoose.Types.ObjectId.isValid(batchId)) {
+      if (isValidId(batchId)) {
         filter.batch = batchId;
       } else {
         const b = await Batch.findOne({ name: batchId });
@@ -129,7 +139,7 @@ export async function getStudents(req: AuthRequest, res: Response) {
     }
 
     if (search && search.trim() !== '') {
-      const regex = new RegExp(search.trim(), 'i');
+      const regex = new RegExp(escapeSearchTerm(search.trim()), 'i');
       filter.$or = [{ fullName: regex }, { registerNumber: regex }, { email: regex }];
     }
 
@@ -148,6 +158,15 @@ export async function getStudents(req: AuthRequest, res: Response) {
       }).select('student');
       const studentIds = activeAssignments.map((a) => a.student);
       filter._id = { $in: studentIds };
+    } else if (assignmentStatus === 'assigned' || assignmentStatus === 'unassigned') {
+      // Mentoring-coverage filter. Applied at the QUERY level (not to the page
+      // after it is fetched) so `total` and the pager are correct: filtering the
+      // returned page would report the unfiltered total and hide reachable rows.
+      const activeAssignments = await MentorAssignment.find({ status: 'ACTIVE' }).select(
+        'student'
+      );
+      const assignedIds = activeAssignments.map((a) => a.student);
+      filter._id = assignmentStatus === 'assigned' ? { $in: assignedIds } : { $nin: assignedIds };
     }
 
     // ---- Pagination -------------------------------------------------------
@@ -276,16 +295,8 @@ export async function getStudents(req: AuthRequest, res: Response) {
       const latestWithCgpa = records.find((r: any) => (r.cgpa || 0) > 0);
       const currentCgpa = latestWithCgpa ? latestWithCgpa.cgpa : 0.0;
 
-      // Profile completion percentage calculation
-      let completionPercent = 0;
-      if (s.profileCompleted) {
-        completionPercent = 100;
-      } else {
-        if (s.fullName && s.registerNumber) completionPercent += 25;
-        if (s.mobileNumber && s.email && s.dob) completionPercent += 25;
-        if (s.parent?.fatherName || s.parent?.motherName) completionPercent += 25;
-        if (s.school?.tenthMark || s.school?.twelfthMark) completionPercent += 25;
-      }
+      // Profile completion percentage calculation (shared with getStudentById).
+      const completionPercent = calculateProfileCompletion(s).percentage;
 
       const dept = s.department as any;
       const batch = s.batch as any;
@@ -312,6 +323,11 @@ export async function getStudents(req: AuthRequest, res: Response) {
         profile_completion_percentage: completionPercent,
         profile_completed_at: s.profileCompletedAt || null,
         current_mentor_name: mentorUser?.fullName || 'Not Assigned',
+        // Mentor employee ID travels with the mentor name so the Admin
+        // Mentoring Records directory can display and search by it without a
+        // second round trip. '' means "no active mentor", exactly like
+        // assignment_status === 'UNASSIGNED'.
+        mentor_employee_id: activeMentor?.employeeId || '',
         mentor_cabin: activeMentor?.cabinLocation || null,
         assignment_id: activeAsg?._id?.toString() || null,
         assignment_status: activeAsg?.status || 'UNASSIGNED',
@@ -368,6 +384,9 @@ export async function getStudentById(req: AuthRequest, res: Response) {
 
     const dept = student.department as any;
     const batch = student.batch as any;
+
+    // Same definition the directory uses — see profile-completion.util.ts.
+    const profileCompletion = calculateProfileCompletion(student);
 
     // Fetch related records in parallel
     const [semesters, activeAsg, allAsgs, meetings, counsellingRecords, monthlyProgress] =
@@ -429,28 +448,74 @@ export async function getStudentById(req: AuthRequest, res: Response) {
     );
     const formattedSemesters = arrearStats.formattedSemesters;
 
-    const formattedMeetings = meetings.map((m) => ({
-      id: m._id.toString(),
-      meeting_date: m.meetingDate,
-      meeting_time: m.meetingTime,
-      location: m.location,
-      attendance_status: m.attendanceStatus,
-      meeting_status: m.meetingStatus,
-      challenges_discussed: m.challengesDiscussed,
-      corrective_action: m.correctiveAction,
-      student_feedback: m.studentFeedback,
-      mentor_remarks: m.mentorRemarks,
-    }));
+    const formattedMeetings = meetings.map((m: any) => {
+      let photoUploadTime = '';
+      let photoUploadDate = '';
+      if (Array.isArray(m.evidence) && m.evidence.length > 0 && m.evidence[0]?.addedAt) {
+        const d = new Date(m.evidence[0].addedAt);
+        if (!isNaN(d.getTime())) {
+          photoUploadDate = `${String(d.getDate()).padStart(2, '0')}-${String(d.getMonth() + 1).padStart(2, '0')}-${d.getFullYear()}`;
+          photoUploadTime = d.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hour12: true });
+        }
+      }
+      if (!photoUploadTime && m.createdAt) {
+        const d = new Date(m.createdAt);
+        if (!isNaN(d.getTime())) {
+          photoUploadDate = `${String(d.getDate()).padStart(2, '0')}-${String(d.getMonth() + 1).padStart(2, '0')}-${d.getFullYear()}`;
+          photoUploadTime = d.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hour12: true });
+        }
+      }
+      return {
+        id: m._id.toString(),
+        meeting_date: m.meetingDate,
+        meeting_time: m.meetingTime,
+        photo_upload_time: photoUploadTime || m.meetingTime || '10:30 AM',
+        photo_upload_date: photoUploadDate || m.meetingDate,
+        location: m.location,
+        attendance_status: m.attendanceStatus,
+        meeting_status: m.meetingStatus,
+        challenges_discussed: m.challengesDiscussed,
+        corrective_action: m.correctiveAction,
+        student_feedback: m.studentFeedback,
+        mentor_remarks: m.mentorRemarks,
+      };
+    });
 
-    const formattedCounselling = counsellingRecords.map((c) => ({
-      id: c._id.toString(),
-      session_date: c.sessionDate,
-      category: c.category,
-      challenge_observed: c.challengeObserved,
-      corrective_action: c.correctiveAction,
-      student_feedback: c.studentFeedback,
-      mentor_remarks: c.mentorRemarks,
-    }));
+
+
+    const discussionLabel = (participants: unknown): string => {
+      const list = Array.isArray(participants) ? participants : [];
+      const hasStudent = list.includes('student');
+      const hasParent = list.includes('parent');
+      if (hasStudent && hasParent) return 'Student & Parent';
+      if (hasStudent) return 'Student';
+      if (hasParent) return 'Parent';
+      return 'Not recorded';
+    };
+
+    const formattedCounselling = await Promise.all(
+      counsellingRecords.map(async (c: any) => ({
+        id: c._id.toString(),
+        session_date: c.sessionDate,
+        category: c.category,
+        categories: Array.isArray(c.categories) ? c.categories : [],
+        challenge_observed: c.challengeObserved,
+        corrective_action: c.correctiveAction,
+        student_feedback: c.studentFeedback,
+        mentor_remarks: c.mentorRemarks,
+        // Who the mentor held this discussion with. Reported exactly as stored;
+        // an older record that predates the field reads "Not recorded".
+        discussion_with: Array.isArray(c.discussionWith) ? c.discussionWith : [],
+        discussionWith: Array.isArray(c.discussionWith) ? c.discussionWith : [],
+        discussion_with_label: discussionLabel(c.discussionWith),
+        record_kind: c.recordKind || 'INDIVIDUAL',
+        recordKind: c.recordKind || 'INDIVIDUAL',
+        evidence: await buildEvidenceViews(
+          normaliseEvidenceRefs(c.evidence).map((ref: any) => ref.evidenceId)
+        ),
+        evidence_count: normaliseEvidenceRefs(c.evidence).length,
+      }))
+    );
 
     const formattedProgress = monthlyProgress.map((p) => ({
       id: p._id.toString(),
@@ -492,6 +557,11 @@ export async function getStudentById(req: AuthRequest, res: Response) {
       address: student.address || null,
       profile_completed: student.profileCompleted ? 1 : 0,
       profile_completed_at: student.profileCompletedAt || null,
+      // Real, server-derived values. `profile_completion_percentage` matches the
+      // directory listing; `profile_completion_missing` names the buckets still
+      // outstanding so the dashboard can explain "Incomplete" without guessing.
+      profile_completion_percentage: profileCompletion.percentage,
+      profile_completion_missing: profileCompletion.missing,
       is_active: student.isActive ? 1 : 0,
       created_at: student.createdAt,
       parent: {
@@ -550,7 +620,7 @@ export async function createStudent(req: AuthRequest, res: Response) {
     departmentId,
     batchId,
     username,
-    temporaryPassword = 'Password@123',
+    temporaryPassword,
     isActive = 1,
   } = req.body;
 
@@ -589,7 +659,9 @@ export async function createStudent(req: AuthRequest, res: Response) {
       batchDoc = await Batch.findOne();
     }
 
-    const passwordHash = await bcrypt.hash(temporaryPassword.trim(), 10);
+    const { password: effectivePassword, generated: mustChangePassword } =
+      resolveTemporaryPassword(temporaryPassword);
+    const passwordHash = await bcrypt.hash(effectivePassword, 10);
 
     // Single source of truth: computed ONCE and written identically to both
     // Student.email and the mirrored User.email.
@@ -603,6 +675,7 @@ export async function createStudent(req: AuthRequest, res: Response) {
       fullName: fullName.trim(),
       department: deptDoc?._id,
       isActive: isActive === 1 || isActive === true,
+      mustChangePassword,
     });
 
     const newStudent = await Student.create({
@@ -651,7 +724,7 @@ export async function createStudent(req: AuthRequest, res: Response) {
         userId: newUser._id.toString(),
         registerNumber: newStudent.registerNumber,
         username: effectiveUsername,
-        temporaryPassword: temporaryPassword.trim(),
+        temporaryPassword: effectivePassword,
         fullName: newStudent.fullName,
         departmentName: deptDoc?.name,
         batchName: batchDoc?.name,
@@ -852,7 +925,7 @@ export async function submitStudentProfile(req: AuthRequest, res: Response) {
 
     // Validate school selection: accept selected school from database OR entered school name
     let tenthSchoolDoc = null;
-    if (tenthSchoolId && mongoose.Types.ObjectId.isValid(tenthSchoolId)) {
+    if (tenthSchoolId && isValidId(tenthSchoolId)) {
       tenthSchoolDoc = await School.findById(tenthSchoolId);
     }
     const finalTenthSchoolName = tenthSchoolDoc?.displayName || tenthSchool?.trim() || student.school?.tenthSchool || '';
@@ -861,7 +934,7 @@ export async function submitStudentProfile(req: AuthRequest, res: Response) {
     }
 
     let twelfthSchoolDoc = null;
-    if (twelfthSchoolId && mongoose.Types.ObjectId.isValid(twelfthSchoolId)) {
+    if (twelfthSchoolId && isValidId(twelfthSchoolId)) {
       twelfthSchoolDoc = await School.findById(twelfthSchoolId);
     }
     const finalTwelfthSchoolName = twelfthSchoolDoc?.displayName || twelfthSchool?.trim() || student.school?.twelfthSchool || '';
@@ -930,7 +1003,10 @@ export async function submitStudentProfile(req: AuthRequest, res: Response) {
       student.email = emailResult.value as string;
     }
     student.dob = dob || student.dob;
-    student.bloodGroup = bloodGroup || student.bloodGroup;
+    if (bloodGroup !== undefined) {
+      const parsed = parseBloodGroup(bloodGroup);
+      student.bloodGroup = parsed || (typeof bloodGroup === 'string' ? bloodGroup.trim() : student.bloodGroup);
+    }
     student.residentialType = residentialType || student.residentialType;
     student.address = address || student.address;
     if (yearResult.value !== undefined) {
@@ -964,10 +1040,10 @@ export async function submitStudentProfile(req: AuthRequest, res: Response) {
     student.school = {
       tenthMark: tenthMarkResult.value ?? student.school?.tenthMark ?? 0,
       tenthSchool: finalTenthSchoolName,
-      tenthSchoolId: tenthSchoolDoc?._id || (mongoose.Types.ObjectId.isValid(tenthSchoolId) ? tenthSchoolId : null) || student.school?.tenthSchoolId || null,
+      tenthSchoolId: tenthSchoolDoc?._id || (isValidId(tenthSchoolId) ? tenthSchoolId : null) || student.school?.tenthSchoolId || null,
       twelfthMark: twelfthMarkResult.value ?? student.school?.twelfthMark ?? 0,
       twelfthSchool: finalTwelfthSchoolName,
-      twelfthSchoolId: twelfthSchoolDoc?._id || (mongoose.Types.ObjectId.isValid(twelfthSchoolId) ? twelfthSchoolId : null) || student.school?.twelfthSchoolId || null,
+      twelfthSchoolId: twelfthSchoolDoc?._id || (isValidId(twelfthSchoolId) ? twelfthSchoolId : null) || student.school?.twelfthSchoolId || null,
       cutoffMark: cutoffResult.value ?? student.school?.cutoffMark ?? 0,
       admissionType: effectiveAdmissionType,
       scholarshipDetails: (scholarshipDetails || student.school?.scholarshipDetails || 'Nil').trim(),
@@ -1067,7 +1143,7 @@ export async function submitStudentProfile(req: AuthRequest, res: Response) {
 // Admin resets student password
 export async function resetStudentPassword(req: AuthRequest, res: Response) {
   const id = req.params.id as string;
-  const { newPassword = 'Password@123' } = req.body;
+  const { newPassword } = req.body;
 
   try {
     const student = await findStudentByIdOrReg(id);
@@ -1075,8 +1151,10 @@ export async function resetStudentPassword(req: AuthRequest, res: Response) {
       return sendError(res, 'Student not found.', 404);
     }
 
-    const passwordHash = await bcrypt.hash(newPassword.trim(), 10);
-    await User.findByIdAndUpdate(student.user, { passwordHash });
+    const { password: effectivePassword, generated: mustChangePassword } =
+      resolveTemporaryPassword(newPassword);
+    const passwordHash = await bcrypt.hash(effectivePassword, 10);
+    await User.findByIdAndUpdate(student.user, { passwordHash, mustChangePassword });
 
     await logAudit({
       userId: req.user!.id,
@@ -1089,7 +1167,7 @@ export async function resetStudentPassword(req: AuthRequest, res: Response) {
 
     return sendSuccess(
       res,
-      { registerNumber: student.registerNumber, newPassword: newPassword.trim() },
+      { registerNumber: student.registerNumber, newPassword: effectivePassword },
       'Student password reset successfully.'
     );
   } catch (err: any) {
@@ -1239,7 +1317,10 @@ export async function updateStudent(req: AuthRequest, res: Response) {
 
     // ---- ALL VALID: apply ---------------------------------------------------
     if (dob) student.dob = dob;
-    if (bloodGroup) student.bloodGroup = bloodGroup;
+    if (bloodGroup !== undefined) {
+      const parsed = parseBloodGroup(bloodGroup);
+      student.bloodGroup = parsed || (typeof bloodGroup === 'string' ? bloodGroup.trim() : student.bloodGroup);
+    }
     if (residentialType) student.residentialType = residentialType;
     if (mobileNumber !== undefined) {
       student.mobileNumber = mobileResult.value as string;
@@ -1569,11 +1650,11 @@ export async function updateStudentAcademics(req: AuthRequest, res: Response) {
     let tenthSchoolDoc: any = null;
     let twelfthSchoolDoc: any = null;
     if (tenthSchoolId) {
-      if (!mongoose.Types.ObjectId.isValid(String(tenthSchoolId))) errors.push('Invalid 10th standard school reference.');
+      if (!isValidId(String(tenthSchoolId))) errors.push('Invalid 10th standard school reference.');
       else tenthSchoolDoc = await School.findById(tenthSchoolId);
     }
     if (twelfthSchoolId) {
-      if (!mongoose.Types.ObjectId.isValid(String(twelfthSchoolId))) errors.push('Invalid 12th standard school reference.');
+      if (!isValidId(String(twelfthSchoolId))) errors.push('Invalid 12th standard school reference.');
       else twelfthSchoolDoc = await School.findById(twelfthSchoolId);
     }
 
@@ -1937,6 +2018,48 @@ export async function clearArrear(req: AuthRequest, res: Response) {
   }
 }
 
+/**
+ * Remove a student and every associated institutional record.
+ *
+ * Single-record delete (`deleteStudent`) and the bulk-delete endpoint BOTH call
+ * this, so the two paths can never diverge. It deletes the metadata rows only:
+ * uploaded files on disk are intentionally left untouched, exactly as the
+ * original single-record delete always did (the files are not exposed once the
+ * owning records are gone, and preserving them avoids destroying evidence).
+ *
+ * Returns the identifiers needed for an audit entry.
+ */
+export async function cascadeDeleteStudent(student: any): Promise<{
+  studentId: any;
+  userId: any;
+  registerNumber: string;
+  fullName: string;
+}> {
+  const studentId = student._id;
+  const userId = student.user;
+
+  await Promise.all([
+    Student.deleteOne({ _id: studentId }),
+    User.deleteOne({ _id: userId }),
+    AcademicRecord.deleteMany({ student: studentId }),
+    MentorAssignment.deleteMany({ student: studentId }),
+    Meeting.deleteMany({ student: studentId }),
+    CounsellingRecord.deleteMany({ student: studentId }),
+    MonthlyProgress.deleteMany({ student: studentId }),
+    // StudentDocument keys its owner as `studentId` (not `student`); the old
+    // single-record delete filtered on the wrong field, so document metadata
+    // rows were silently orphaned. Deleted correctly here for both paths.
+    StudentDocument.deleteMany({ studentId: studentId }),
+  ]);
+
+  return {
+    studentId,
+    userId,
+    registerNumber: student.registerNumber,
+    fullName: student.fullName,
+  };
+}
+
 // Admin permanently deletes student account and associated data
 export async function deleteStudent(req: AuthRequest, res: Response) {
   const id = req.params.id as string;
@@ -1947,22 +2070,7 @@ export async function deleteStudent(req: AuthRequest, res: Response) {
       return sendError(res, 'Student profile not found.', 404);
     }
 
-    const studentId = student._id;
-    const userId = student.user;
-    const regNo = student.registerNumber;
-    const fullName = student.fullName;
-
-    // Delete associated institutional records
-    await Promise.all([
-      Student.deleteOne({ _id: studentId }),
-      User.deleteOne({ _id: userId }),
-      AcademicRecord.deleteMany({ student: studentId }),
-      MentorAssignment.deleteMany({ student: studentId }),
-      Meeting.deleteMany({ student: studentId }),
-      CounsellingRecord.deleteMany({ student: studentId }),
-      MonthlyProgress.deleteMany({ student: studentId }),
-      StudentDocument.deleteMany({ student: studentId }),
-    ]);
+    const { studentId, registerNumber: regNo, fullName } = await cascadeDeleteStudent(student);
 
     await logAudit({
       userId: req.user!.id,
@@ -1981,5 +2089,49 @@ export async function deleteStudent(req: AuthRequest, res: Response) {
   } catch (err: any) {
     console.error('deleteStudent error:', err);
     return sendError(res, 'Failed to delete student.', 500);
+  }
+}
+
+
+/**
+ * GET /api/students/:id/monthly-attendance
+ * Retrieve monthly attendance records for a student.
+ */
+export async function getStudentMonthlyAttendance(req: AuthRequest, res: Response): Promise<any> {
+  const id = req.params.id as string;
+  try {
+    const student = await findStudentByIdOrReg(id);
+    if (!student) {
+      return sendError(res, 'Student not found.', 404);
+    }
+
+    if (req.user?.role !== ROLES.PRINCIPAL) {
+      const access = await checkStudentAccess(req.user, student);
+      if (!access.allowed) {
+        return sendError(res, access.message, access.status);
+      }
+    }
+
+    const records = await MonthlyAttendance.find({
+      student: toLocalId(student._id),
+    }).sort({ month: -1 }).lean<any[]>();
+
+    // CRITICAL: Strip day counts for STUDENT callers
+    if (req.user?.role === ROLES.STUDENT) {
+      const safeRecords = records.map((r) => ({
+        _id: r._id,
+        id: r._id,
+        month: r.month,
+        academicYear: r.academicYear || '',
+        attendancePercentage: r.attendancePercentage,
+        isLowAttendance: r.isLowAttendance,
+      }));
+      return sendSuccess(res, { records: safeRecords });
+    }
+
+    return sendSuccess(res, { records });
+  } catch (err: any) {
+    console.error('getStudentMonthlyAttendance error:', err);
+    return sendError(res, 'Failed to retrieve monthly attendance records.', 500);
   }
 }

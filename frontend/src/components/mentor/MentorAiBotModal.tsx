@@ -31,7 +31,7 @@ const SAMPLE_QUESTIONS = [
   "How can I improve a student's communication skills?",
   "What activities can help improve presentation skills?",
   "How should I guide a student with repeated arrears?",
-  "Give me counselling discussion points for poor attendance.",
+  "Give me mentoring discussion points for poor attendance.",
   "Suggest questions to ask during a mentor meeting.",
 ];
 
@@ -49,7 +49,7 @@ Ask me about student mentorship, study strategies, communication improvement act
 
 Every response includes a Copy button so you can reuse the advice anywhere.
 
-Important: answers are for your reference only and are never written to a student counselling record automatically.`,
+Important: answers are for your reference only and are never written to a student mentoring record automatically.`,
       timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
     },
   ]);
@@ -64,11 +64,14 @@ Important: answers are for your reference only and are never written to a studen
       if (event.key === 'Escape') onClose();
     };
     document.addEventListener('keydown', handleKeyDown);
+    // Lock background scroll while open, then restore the previous value so
+    // closing never leaves a stale inline overflow on <body>.
+    const previousOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
     inputRef.current?.focus();
     return () => {
       document.removeEventListener('keydown', handleKeyDown);
-      document.body.style.overflow = 'auto';
+      document.body.style.overflow = previousOverflow;
     };
   }, [isOpen, onClose]);
 
@@ -259,10 +262,10 @@ Important: answers are for your reference only and are never written to a studen
         <div
           style={{
             padding: 'var(--space-3) var(--space-6)',
-            backgroundColor: 'var(--gold-50)',
-            borderBottom: '1px solid var(--gold-100)',
+            backgroundColor: 'var(--tone-warning-bg)',
+            borderBottom: '1px solid var(--tone-warning-border)',
             fontSize: 'var(--text-sm)',
-            color: '#92400E',
+            color: 'var(--tone-warning-fg)',
             display: 'flex',
             alignItems: 'flex-start',
             gap: 'var(--space-2)',
@@ -279,7 +282,7 @@ Important: answers are for your reference only and are never written to a studen
         <div
           style={{
             padding: 'var(--space-3) var(--space-6)',
-            backgroundColor: '#ffffff',
+            backgroundColor: 'var(--surface)',
             borderBottom: '1px solid var(--slate-200)',
             overflowX: 'auto',
             display: 'flex',
@@ -297,7 +300,7 @@ Important: answers are for your reference only and are never written to a studen
               className="btn btn-sm"
               style={{
                 whiteSpace: 'nowrap',
-                backgroundColor: '#ffffff',
+                backgroundColor: 'var(--surface)',
                 border: '1px solid var(--slate-300)',
                 borderRadius: '9999px',
                 padding: '0.35rem 0.85rem',
@@ -398,7 +401,7 @@ Important: answers are for your reference only and are never written to a studen
                         )}
                       </button>
 
-                      <span style={{ fontSize: 'var(--text-xs)', color: 'var(--slate-400)' }}>{m.timestamp}</span>
+                      <span style={{ fontSize: 'var(--text-xs)', color: 'var(--text-tertiary)' }}>{m.timestamp}</span>
                     </div>
                   )}
                 </div>
@@ -422,7 +425,7 @@ Important: answers are for your reference only and are never written to a studen
           }}
           style={{
             padding: 'var(--space-4) var(--space-6)',
-            backgroundColor: '#ffffff',
+            backgroundColor: 'var(--surface)',
             borderTop: '1px solid var(--slate-200)',
             display: 'flex',
             gap: 'var(--space-3)',

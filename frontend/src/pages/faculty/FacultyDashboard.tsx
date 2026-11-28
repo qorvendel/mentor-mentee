@@ -1,16 +1,36 @@
 import React, { useState, useEffect } from 'react';
-import { api, ApiError } from '../../api/client';
+import { api, ApiError, type SentFacultyNotification, type MentorDashboardResponse, type MentorMenteeRow } from '../../api/client';
 import { useAuth } from '../../context/AuthContext';
+import { useFeatureFlags } from '../../context/FeatureFlagsContext';
 import { MentorStudentProfileView } from '../mentor/MentorStudentProfileView';
 import { StudentDetailsTab } from '../common/StudentDetailsView';
 import { EmptyState } from '../../components/common/EmptyState';
+import { PageHeader } from '../../components/common/PageHeader';
+import { LeaderboardView } from '../../components/leaderboard/LeaderboardView';
 import { Skeleton } from '../../components/common/Skeleton';
 import { DashboardSkeleton, StudentsSkeleton } from '../../components/common/SkeletonLoader';
+import { EarlyWarningDashboard } from '../../components/earlyWarning/EarlyWarningDashboard';
+import { EarlyWarningSummary } from '../../components/earlyWarning/EarlyWarningSummary';
+import { FollowUpCenter } from '../../components/followUps/FollowUpCenter';
+import { GrowthPlanCenter } from '../../components/growthPlan/GrowthPlanCenter';
+import { PlacementReadinessView } from '../../components/placement/PlacementReadinessView';
+import { CertificateCenter } from '../../components/certificates/CertificateCenter';
+import { NotificationCentre } from '../../components/notifications/NotificationCentre';
+import { ExportCentre } from '../../components/reports/ExportCentre';
+import { ExportDropdown } from '../../components/common/ExportDropdown';
+import { MentorCopilot } from '../../components/ai/MentorCopilot';
+import {
+  MentorSmartOverview,
+  MenteeInsightIndicators,
+  MenteeWarningBadge,
+} from '../../components/mentor/MentorSmartOverview';
+import { getProfileCompletion } from '../../utils/profileCompletion';
 import { NetworkErrorState } from '../error/NetworkErrorState';
 import { ServiceUnavailableState } from '../error/ServiceUnavailableState';
 import { ServerErrorState } from '../error/ServerErrorState';
 import { MentorAiBotModal } from '../../components/mentor/MentorAiBotModal';
 import { Modal } from '../../components/common/Modal';
+import { SaturdayEvidenceModal } from '../../components/mentor/SaturdayEvidenceModal';
 import {
   Users,
   CalendarCheck2,
@@ -31,6 +51,8 @@ import {
   Plus,
   Folder,
   FileSpreadsheet,
+  Bell,
+  UserCheck,
 } from 'lucide-react';
 import { useToast } from '../../context/ToastContext';
 
@@ -41,11 +63,19 @@ interface FacultyDashboardProps {
 
 export const FacultyDashboard: React.FC<FacultyDashboardProps> = ({ currentTab, onSelectTab }) => {
   const { user } = useAuth();
+  const { fiveDomainMentoringEnabled } = useFeatureFlags();
   const [mentees, setMentees] = useState<any[]>([]);
   const [meetings, setMeetings] = useState<any[]>([]);
   const [schedule, setSchedule] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<ApiError | null>(null);
+
+  // Smart Mentor Dashboard (Step 3) — one mentor-scoped aggregate from
+  // `GET /api/mentorship/dashboard`. Loaded separately from the roster so a
+  // failure here degrades only the new panel, never the whole dashboard.
+  const [mentorDashboard, setMentorDashboard] = useState<MentorDashboardResponse | null>(null);
+  const [mentorDashboardLoading, setMentorDashboardLoading] = useState(true);
+  const [mentorDashboardError, setMentorDashboardError] = useState<string | null>(null);
 
   // Search & Filter states (Section 8)
   const [searchQuery, setSearchQuery] = useState('');
@@ -65,13 +95,30 @@ export const FacultyDashboard: React.FC<FacultyDashboardProps> = ({ currentTab, 
   const [selectedStudentId, setSelectedStudentId] = useState<string | null>(null);
   const [studentInitialTab, setStudentInitialTab] = useState<StudentDetailsTab>('overview');
 
+  // Saturday Common Meeting states (Requirement 1 & 2)
+  const [showSaturdayModal, setShowSaturdayModal] = useState(false);
+  const [saturdayHistory, setSaturdayHistory] = useState<any[]>([]);
+  const [saturdayPendingStudents, setSaturdayPendingStudents] = useState<any[]>([]);
+  const [growthPlanEnabled, setGrowthPlanEnabled] = useState(false);
+  const [selectedSaturdayMeeting, setSelectedSaturdayMeeting] = useState<any | null>(null);
+  const [showSaturdayDetailsModal, setShowSaturdayDetailsModal] = useState(false);
+
+  // Department notification composer + the notices this faculty member sent.
+  const [sentNotes, setSentNotes] = useState<SentFacultyNotification[]>([]);
+  const [sentTotal, setSentTotal] = useState(0);
+  const [sentNotesLoading, setSentNotesLoading] = useState(false);
+  const [noteDetail, setNoteDetail] = useState<SentFacultyNotification | null>(null);
+  const [composeTitle, setComposeTitle] = useState('');
+  const [composeMessage, setComposeMessage] = useState('');
+  const [sending, setSending] = useState(false);
+
   const toast = useToast();
   // Download Overall Mentee Data (Excel) state (Requirements 10 & 14)
   const [downloadExcelState, setDownloadExcelState] = useState<'idle' | 'generating' | 'downloading' | 'complete' | 'error'>('idle');
   const [showExportModal, setShowExportModal] = useState(false);
   const [exportAcademicYear, setExportAcademicYear] = useState('');
 
-  const handleDownloadOverallExcel = async (customYear?: string) => {
+  const handleDownloadOverallExcel = async (customYear?: string, format: 'xlsx' | 'csv' | 'pdf' = 'xlsx') => {
     if (downloadExcelState === 'generating' || downloadExcelState === 'downloading') return;
 
     if (!mentees || mentees.length === 0) {
@@ -81,20 +128,20 @@ export const FacultyDashboard: React.FC<FacultyDashboardProps> = ({ currentTab, 
 
     try {
       setDownloadExcelState('generating');
-      // Smooth visual progression: Generating Excel... -> Downloading... -> Download Complete
       const timer = setTimeout(() => {
         setDownloadExcelState((prev) => (prev === 'generating' ? 'downloading' : prev));
       }, 600);
 
-      const res = await api.mentorship.downloadOverallMenteesExcel({
+      const filename = await api.mentorship.downloadOverallMenteesUniversal({
         mentorId: user?.facultyId || '',
         academicYear: customYear || exportAcademicYear || undefined,
+        format,
       });
 
       clearTimeout(timer);
       setDownloadExcelState('complete');
       toast.success(
-        `Overall mentee dataset successfully generated & downloaded (${res.filename}).`,
+        `Overall mentee dataset successfully generated & downloaded (${filename}).`,
         'Download Complete'
       );
       setShowExportModal(false);
@@ -104,7 +151,7 @@ export const FacultyDashboard: React.FC<FacultyDashboardProps> = ({ currentTab, 
       }, 2500);
     } catch (err: any) {
       setDownloadExcelState('error');
-      console.error('Error downloading overall mentee excel:', err);
+      console.error('Error downloading overall mentee data:', err);
       const safeMsg = err?.message || 'Unable to generate the report. Please try again.';
       toast.error(safeMsg, 'Export Error');
       setTimeout(() => {
@@ -130,15 +177,33 @@ export const FacultyDashboard: React.FC<FacultyDashboardProps> = ({ currentTab, 
     setLoading(true);
     setLoadError(null);
     try {
-      const [menteesRes, meetingsRes, scheduleRes] = await Promise.all([
+      const [menteesRes, meetingsRes, scheduleRes, satHistRes, satPendRes, gpStatusRes] = await Promise.all([
         api.students.list({ mentorId: user?.facultyId || '' }),
         api.meetings.list({ mentorId: user?.facultyId || '' }),
         api.meetings.getSchedule(),
+        api.meetings.getSaturdayHistory({ mentorId: user?.facultyId || '' }).catch(() => ({ success: false, data: [] })),
+        api.meetings.getSaturdayPending({ mentorId: user?.facultyId || '' }).catch(() => ({ success: false, data: [] })),
+        api.growthPlans.getStatus().catch(() => ({ success: false, data: { enabled: false } })),
       ]);
 
       if (menteesRes.success) setMentees(menteesRes.data?.students || []);
       if (meetingsRes.success) setMeetings(meetingsRes.data);
       if (scheduleRes.success) setSchedule(scheduleRes.data);
+      if (satHistRes.success && Array.isArray(satHistRes.data)) setSaturdayHistory(satHistRes.data);
+      if (satPendRes.success) {
+        const pendingData: unknown = satPendRes.data;
+        // /meetings/saturday/pending returns { pendingStudents, count, totalAssigned };
+        // the bare-array fallback keeps older cached responses working.
+        setSaturdayPendingStudents(
+          Array.isArray(pendingData)
+            ? pendingData
+            : pendingData && typeof pendingData === 'object' && 'pendingStudents' in pendingData &&
+                Array.isArray(pendingData.pendingStudents)
+              ? pendingData.pendingStudents
+              : []
+        );
+      }
+      if (gpStatusRes.success && gpStatusRes.data) setGrowthPlanEnabled(!!gpStatusRes.data.enabled);
     } catch (err: any) {
       console.error('Failed to load faculty data:', err);
       setLoadError(err instanceof ApiError ? err : new ApiError(500, err?.message));
@@ -147,14 +212,80 @@ export const FacultyDashboard: React.FC<FacultyDashboardProps> = ({ currentTab, 
     }
   };
 
+  // Loads the Step-3 mentor aggregate independently. A failure is surfaced in
+  // the panel itself and never blocks the roster/counselling surfaces.
+  const loadMentorDashboard = async () => {
+    setMentorDashboardLoading(true);
+    setMentorDashboardError(null);
+    try {
+      const res = await api.mentorship.getDashboard();
+      setMentorDashboard(res.data);
+    } catch (err: any) {
+      setMentorDashboardError(
+        err instanceof ApiError ? err.message : err?.message || 'Could not load the academic overview.'
+      );
+    } finally {
+      setMentorDashboardLoading(false);
+    }
+  };
+
   useEffect(() => {
     loadData();
-  }, [user]);
+    loadMentorDashboard();
+    // Only identity changes should reload the portal. Rebuilding preferences or
+    // other user fields must not trigger six fresh API calls.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user?.id, user?.facultyId]);
+
+  const loadSentNotes = async () => {
+    setSentNotesLoading(true);
+    try {
+      const res = await api.notifications.sent();
+      setSentNotes(res.data?.notifications || []);
+      setSentTotal(res.data?.totalCount ?? res.data?.notifications?.length ?? 0);
+    } catch (err: any) {
+      toast.error(err?.message || 'Could not load your sent notifications.', 'Load Failed');
+    } finally {
+      setSentNotesLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    if (currentTab === 'notifications') loadSentNotes();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [currentTab]);
+
+  const sendDepartmentNotification = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const title = composeTitle.trim();
+    const message = composeMessage.trim();
+    if (!title || !message) {
+      toast.error('Both a title and a message are required.', 'Cannot Send');
+      return;
+    }
+    setSending(true);
+    try {
+      // The department is chosen by the server from this account's own faculty
+      // record, so the form never asks for one.
+      const res = await api.notifications.sendFaculty({ title, message });
+      setComposeTitle('');
+      setComposeMessage('');
+      toast.success(
+        `Delivered to the ${res.data.department_name} HOD (${res.data.hod_recipients} recipient, ${res.data.admin_recipients} admin copy).`,
+        'Notification Sent'
+      );
+      await loadSentNotes();
+    } catch (err: any) {
+      toast.error(err?.message || 'Could not send the notification.', 'Send Failed');
+    } finally {
+      setSending(false);
+    }
+  };
 
   // Sync sidebar tab navigation with student view tabs or return to list
   useEffect(() => {
     if (selectedStudentId) {
-      if (currentTab === 'counselling') {
+      if (currentTab === 'counselling' && fiveDomainMentoringEnabled) {
         setStudentInitialTab('counselling');
       } else if (currentTab === 'meetings') {
         setStudentInitialTab('meeting');
@@ -165,7 +296,15 @@ export const FacultyDashboard: React.FC<FacultyDashboardProps> = ({ currentTab, 
         setStudentInitialTab('overview');
       }
     }
-  }, [currentTab]);
+  }, [currentTab, fiveDomainMentoringEnabled]);
+
+  // A direct frontend navigation to the hidden tab is normalised here too, in
+  // case the app shell has not applied its own redirect yet.
+  useEffect(() => {
+    if (!fiveDomainMentoringEnabled && currentTab === 'counselling') {
+      onSelectTab('overview');
+    }
+  }, [fiveDomainMentoringEnabled, currentTab, onSelectTab]);
 
   if (selectedStudentId) {
     return (
@@ -178,6 +317,53 @@ export const FacultyDashboard: React.FC<FacultyDashboardProps> = ({ currentTab, 
         }}
       />
     );
+  }
+
+  // Early Warning System — self-loading, so it renders before the shared
+  // mentor loading/error gates below. The API restricts a mentor to their own
+  // assigned mentees.
+  if (currentTab === 'early-warning') {
+    return <EarlyWarningDashboard />;
+  }
+
+  // Smart Follow-up & Reminder (Step 9) — self-loading, rendered before the
+  // shared mentor loading/error gates below. The API restricts a mentor to
+  // follow-ups for their own assigned mentees.
+  if (currentTab === 'follow-ups') {
+    return <FollowUpCenter />;
+  }
+
+  // Student Growth Plan (Step 10) — self-loading, rendered before the shared
+  // mentor loading/error gates below. The API restricts a mentor to growth-plan
+  // goals for their own assigned mentees.
+  if (currentTab === 'growth-plans') {
+    if (!growthPlanEnabled) {
+      return (
+        <div style={{ padding: '2rem', textAlign: 'center' }}>
+          <div className="card" style={{ maxWidth: '600px', margin: '0 auto', padding: '2rem' }}>
+            <h3 style={{ color: 'var(--color-slate-700)', marginBottom: '0.5rem' }}>My Growth Plan is Disabled</h3>
+            <p style={{ color: 'var(--color-slate-500)', fontSize: '0.9rem' }}>
+              The administrator has currently disabled the My Growth Plan feature across the institution.
+            </p>
+          </div>
+        </div>
+      );
+    }
+    return <GrowthPlanCenter />;
+  }
+
+  if (currentTab === 'placement-readiness') {
+    return <PlacementReadinessView />;
+  }
+
+  if (currentTab === 'certificates') {
+    return <CertificateCenter />;
+  }
+
+  // AI Mentor Copilot (Step 11) — the server re-checks that every requested
+  // student is one of this mentor's assigned mentees.
+  if (currentTab === 'ai-copilot') {
+    return <MentorCopilot />;
   }
 
   if (loading) {
@@ -230,7 +416,7 @@ export const FacultyDashboard: React.FC<FacultyDashboardProps> = ({ currentTab, 
       (selectedArrearFilter === 'ARREARS' && (m.total_arrears || 0) > 0) ||
       (selectedArrearFilter === 'CLEAR' && (!m.total_arrears || m.total_arrears === 0));
 
-    const comp = m.profile_completion_percentage ?? (m.profile_completed ? 100 : 40);
+    const comp = getProfileCompletion(m).percent;
     const matchesCompletion =
       selectedCompletionFilter === 'ALL' ||
       (selectedCompletionFilter === 'COMPLETED' && comp >= 100) ||
@@ -248,12 +434,58 @@ export const FacultyDashboard: React.FC<FacultyDashboardProps> = ({ currentTab, 
   ).length;
   const totalUploadedDocuments = mentees.reduce((acc, m) => acc + (m.document_count || 0), 0);
   const monthlyImprovementCount = mentees.filter((m) => (m.completed_meetings_count || 0) > 0).length;
+  const mentoringPendingList = mentees.filter((m) => {
+    const sessions = m.counselling_count || 0;
+    const arrears = m.total_arrears || 0;
+    return sessions === 0 || (arrears > 0 && sessions === 0);
+  });
+
+  // Per-mentee Step-3 insight rows, keyed by student id, for the directory
+  // indicators. Server-computed; the client only looks them up.
+  const mentorInsightById = new Map<string, MentorMenteeRow>(
+    (mentorDashboard?.mentees || []).map((row) => [row.studentId, row])
+  );
+
+  // Opens a mentee's existing Record Book, optionally on a specific tab.
+  const openMenteeProfile = (studentId: string, tab: StudentDetailsTab = 'overview') => {
+    setStudentInitialTab(!fiveDomainMentoringEnabled && tab === 'counselling' ? 'overview' : tab);
+    setSelectedStudentId(studentId);
+  };
 
   return (
     <div>
       {/* Overview Tab */}
       {currentTab === 'overview' && (
         <div>
+          <PageHeader
+            eyebrow="Mentor"
+            title="Mentor Dashboard"
+            subtitle="Your assigned mentee roster, weekly Saturday meeting rhythm, and key mentoring metrics at a glance."
+          />
+
+          {/* Early Warning System — a compact at-risk digest for this mentor's
+              own mentees, with a shortcut to the full dashboard. The API scopes
+              this to assigned mentees only. */}
+          <EarlyWarningSummary
+            title="My Slow Learners"
+            description="Verified IA1→IA2 marks declines and active arrears among your assigned mentees."
+            onOpenAll={() => onSelectTab('early-warning')}
+          />
+
+          {/* Smart Mentor Dashboard (Step 3): academic overview, pending
+              follow-ups and recent counselling — all mentor-scoped. */}
+          <MentorSmartOverview
+            dashboard={mentorDashboard}
+            loading={mentorDashboardLoading}
+            error={mentorDashboardError}
+            onRetry={() => void loadMentorDashboard()}
+            onOpenMentee={(id) => openMenteeProfile(id, 'overview')}
+            onOpenEarlyWarning={() => onSelectTab('early-warning')}
+            onOpenCounselling={
+              fiveDomainMentoringEnabled ? (id) => openMenteeProfile(id, 'counselling') : undefined
+            }
+          />
+
           {/* Quick Actions Bar (Section 7) */}
           <div
             style={{
@@ -261,15 +493,15 @@ export const FacultyDashboard: React.FC<FacultyDashboardProps> = ({ currentTab, 
               flexWrap: 'wrap',
               gap: '0.65rem',
               marginBottom: '1.5rem',
-              background: '#ffffff',
+              background: 'var(--surface)',
               padding: '0.85rem 1.25rem',
               borderRadius: '12px',
-              border: '1px solid #E2E8F0',
+              border: '1px solid var(--color-slate-200)',
               boxShadow: '0 2px 6px rgba(0,0,0,0.03)',
               alignItems: 'center',
             }}
           >
-            <span style={{ fontSize: '0.8rem', fontWeight: 800, color: '#0B2545', textTransform: 'uppercase', letterSpacing: '0.5px', marginRight: '0.35rem' }}>
+            <span style={{ fontSize: '0.8rem', fontWeight: 800, color: 'var(--heading)', textTransform: 'uppercase', letterSpacing: '0.5px', marginRight: '0.35rem' }}>
               Quick Actions:
             </span>
             <button
@@ -279,13 +511,15 @@ export const FacultyDashboard: React.FC<FacultyDashboardProps> = ({ currentTab, 
             >
               <Users size={14} /> View Mentees
             </button>
-            <button
-              className="btn btn-outline btn-sm"
-              onClick={() => setShowQuickCounsellingModal(true)}
-              style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}
-            >
-              <BookOpen size={14} /> Add Counselling
-            </button>
+            {fiveDomainMentoringEnabled && (
+              <button
+                className="btn btn-outline btn-sm"
+                onClick={() => setShowQuickCounsellingModal(true)}
+                style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}
+              >
+                <BookOpen size={14} /> Add Mentoring
+              </button>
+            )}
             <button
               className="btn btn-outline btn-sm"
               onClick={() => onSelectTab('meetings')}
@@ -325,8 +559,8 @@ export const FacultyDashboard: React.FC<FacultyDashboardProps> = ({ currentTab, 
                   alignItems: 'center',
                   gap: '0.4rem',
                   fontWeight: 600,
-                  backgroundColor: downloadExcelState === 'complete' ? '#059669' : '#0B2545',
-                  borderColor: downloadExcelState === 'complete' ? '#059669' : '#0B2545',
+                  backgroundColor: downloadExcelState === 'complete' ? 'var(--color-success-600)' : 'var(--color-navy-800)',
+                  borderColor: downloadExcelState === 'complete' ? 'var(--color-success-600)' : 'var(--color-navy-800)',
                   color: '#ffffff',
                   borderTopRightRadius: 0,
                   borderBottomRightRadius: 0,
@@ -358,7 +592,7 @@ export const FacultyDashboard: React.FC<FacultyDashboardProps> = ({ currentTab, 
                 disabled={downloadExcelState === 'generating' || downloadExcelState === 'downloading'}
                 style={{
                   backgroundColor: '#071A30',
-                  borderColor: '#0B2545',
+                  borderColor: 'var(--color-navy-800)',
                   color: '#ffffff',
                   borderTopLeftRadius: 0,
                   borderBottomLeftRadius: 0,
@@ -374,9 +608,9 @@ export const FacultyDashboard: React.FC<FacultyDashboardProps> = ({ currentTab, 
           </div>
 
           {/* Stat Cards - 7 Key Mentor Metrics (Section 7) */}
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '1.25rem', marginBottom: '1.5rem' }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(200px, 100%), 1fr))', gap: '1.25rem', marginBottom: '1.5rem' }}>
             <div className="stat-card">
-              <div className="stat-icon" style={{ backgroundColor: '#EEF2F6', color: '#0B2545' }}>
+              <div className="stat-icon" style={{ backgroundColor: 'var(--color-navy-50)', color: 'var(--heading)' }}>
                 <Users size={22} />
               </div>
               <div className="stat-info">
@@ -386,7 +620,7 @@ export const FacultyDashboard: React.FC<FacultyDashboardProps> = ({ currentTab, 
             </div>
 
             <div className="stat-card">
-              <div className="stat-icon" style={{ backgroundColor: '#EFF6FF', color: '#1D4ED8' }}>
+              <div className="stat-icon" style={{ backgroundColor: 'var(--surface-tint)', color: 'var(--color-navy-500)' }}>
                 <CalendarCheck2 size={22} />
               </div>
               <div className="stat-info">
@@ -398,27 +632,27 @@ export const FacultyDashboard: React.FC<FacultyDashboardProps> = ({ currentTab, 
             </div>
 
             <div className="stat-card">
-              <div className="stat-icon" style={{ backgroundColor: '#FFFBEB', color: '#D97706' }}>
+              <div className="stat-icon" style={{ backgroundColor: 'var(--color-gold-50)', color: 'var(--color-warning-600)' }}>
                 <AlertTriangle size={22} />
               </div>
               <div className="stat-info">
-                <h3>Pending Counselling</h3>
+                <h3>Pending Mentoring</h3>
                 <div className="stat-value">{pendingCounsellingCount}</div>
               </div>
             </div>
 
             <div className="stat-card">
-              <div className="stat-icon" style={{ backgroundColor: '#F5F3FF', color: '#7C3AED' }}>
-                <BookOpen size={22} />
+              <div className="stat-icon" style={{ backgroundColor: 'var(--tone-warning-bg)', color: 'var(--tone-warning-fg)' }}>
+                <UserCheck size={22} />
               </div>
               <div className="stat-info">
-                <h3>Recent Counselling</h3>
-                <div className="stat-value">{totalCounsellingSessions}</div>
+                <h3>Pending Students</h3>
+                <div className="stat-value">{saturdayPendingStudents.length}</div>
               </div>
             </div>
 
             <div className="stat-card">
-              <div className="stat-icon" style={{ backgroundColor: '#FEF2F2', color: '#DC2626' }}>
+              <div className="stat-icon" style={{ backgroundColor: 'var(--tone-danger-bg)', color: 'var(--color-danger-600)' }}>
                 <AlertCircle size={22} />
               </div>
               <div className="stat-info">
@@ -428,7 +662,7 @@ export const FacultyDashboard: React.FC<FacultyDashboardProps> = ({ currentTab, 
             </div>
 
             <div className="stat-card">
-              <div className="stat-icon" style={{ backgroundColor: '#FEF3C7', color: '#B45309' }}>
+              <div className="stat-icon" style={{ backgroundColor: 'var(--tone-warning-bg)', color: 'var(--tone-warning-fg)' }}>
                 <FileText size={22} />
               </div>
               <div className="stat-info">
@@ -438,7 +672,7 @@ export const FacultyDashboard: React.FC<FacultyDashboardProps> = ({ currentTab, 
             </div>
 
             <div className="stat-card">
-              <div className="stat-icon" style={{ backgroundColor: '#ECFDF5', color: '#059669' }}>
+              <div className="stat-icon" style={{ backgroundColor: 'var(--tone-success-bg)', color: 'var(--color-success-600)' }}>
                 <Award size={22} />
               </div>
               <div className="stat-info">
@@ -453,7 +687,7 @@ export const FacultyDashboard: React.FC<FacultyDashboardProps> = ({ currentTab, 
             className="card"
             style={{
               marginBottom: '1.5rem',
-              background: 'linear-gradient(135deg, #0B2545 0%, #134074 100%)',
+              background: 'linear-gradient(135deg, var(--color-navy-800) 0%, var(--color-navy-600) 100%)',
               color: '#ffffff',
               border: 'none',
             }}
@@ -481,12 +715,94 @@ export const FacultyDashboard: React.FC<FacultyDashboardProps> = ({ currentTab, 
             </div>
           </div>
 
+          {/* Mentoring Pending Students Section (Requirement 4) — part of the
+              5-domain switch; Saturday Meetings are unaffected. */}
+          {fiveDomainMentoringEnabled && (
+          <div className="card" style={{ marginBottom: '1.5rem', borderLeft: '4px solid var(--color-warning-500)' }}>
+            <div className="card-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <div>
+                <h3 className="card-title" style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', color: 'var(--heading)' }}>
+                  <AlertTriangle size={18} style={{ color: 'var(--color-warning-500)' }} />
+                  Mentoring Pending Students ({mentoringPendingList.length})
+                </h3>
+                <p style={{ margin: 0, fontSize: '0.8rem', color: 'var(--color-slate-500)' }}>
+                  Assigned mentees who have never attended a mentoring session or have active standing arrears without recent mentoring.
+                </p>
+              </div>
+            </div>
+
+            {mentoringPendingList.length === 0 ? (
+              <div style={{ padding: '1.75rem', textAlign: 'center', color: 'var(--color-slate-500)', fontSize: '0.875rem' }}>
+                Great job! All assigned mentees are up-to-date with their mentoring requirements.
+              </div>
+            ) : (
+              <div className="table-responsive">
+                <table className="table" style={{ margin: 0 }}>
+                  <thead>
+                    <tr>
+                      <th>Register No</th>
+                      <th>Mentee Name</th>
+                      <th>Class / Year</th>
+                      <th>Standing Arrears</th>
+                      <th>Mentoring Sessions</th>
+                      <th>Status / Priority</th>
+                      <th>Action</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {mentoringPendingList.map((m) => (
+                      <tr key={m.id}>
+                        <td style={{ fontWeight: 700 }}>{m.register_number}</td>
+                        <td style={{ fontWeight: 600 }}>{m.full_name}</td>
+                        <td>Year {m.year} • Sec {m.section || 'A'}</td>
+                        <td>
+                          {m.total_arrears > 0 ? (
+                            <span className="badge badge-danger">{m.total_arrears} Arrears</span>
+                          ) : (
+                            <span className="badge badge-success">All Clear</span>
+                          )}
+                        </td>
+                        <td>
+                          <span className="badge badge-neutral">{m.counselling_count || 0} Sessions</span>
+                        </td>
+                        <td>
+                          {m.total_arrears > 0 ? (
+                            <span className="badge badge-danger" style={{ fontWeight: 700 }}>High Priority</span>
+                          ) : (
+                            <span className="badge badge-warning">Needs Mentoring</span>
+                          )}
+                        </td>
+                        <td>
+                          {fiveDomainMentoringEnabled ? (
+                            <button
+                              type="button"
+                              className="btn btn-primary btn-sm"
+                              style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}
+                              onClick={() => {
+                                openMenteeProfile(m.id, 'counselling');
+                              }}
+                            >
+                              <BookOpen size={13} /> Initiate Mentoring
+                            </button>
+                          ) : (
+                            <span style={{ color: 'var(--color-slate-400)' }}>—</span>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+          )}
+
           {/* Mentee List Quick View */}
           <div className="card">
             <div className="card-header">
               <h3 className="card-title"><Users size={18} /> My Assigned Mentees ({mentees.length})</h3>
               <div style={{ position: 'relative', width: '260px' }}>
-                <Search size={14} style={{ position: 'absolute', left: '10px', top: '10px', color: '#94A3B8' }} />
+                <Search size={14} style={{ position: 'absolute', left: '10px', top: '10px', color: 'var(--color-slate-400)' }} />
                 <input
                   type="text"
                   className="form-control"
@@ -508,6 +824,8 @@ export const FacultyDashboard: React.FC<FacultyDashboardProps> = ({ currentTab, 
                     <th>Batch</th>
                     <th>Residential</th>
                     <th>Arrears</th>
+                    <th>Internals</th>
+                    <th>Warnings</th>
                     <th>Meetings</th>
                     <th>Actions</th>
                   </tr>
@@ -515,17 +833,19 @@ export const FacultyDashboard: React.FC<FacultyDashboardProps> = ({ currentTab, 
                 <tbody>
                   {filteredMentees.length === 0 ? (
                     <tr>
-                      <td colSpan={7} style={{ textAlign: 'center', padding: '2.5rem 1rem', color: '#64748B' }}>
+                      <td colSpan={9} style={{ textAlign: 'center', padding: '2.5rem 1rem', color: 'var(--color-slate-500)' }}>
                         No students have been assigned yet.
                       </td>
                     </tr>
                   ) : (
-                    filteredMentees.map((m) => (
+                    filteredMentees.map((m) => {
+                      const insight = mentorInsightById.get(m.id || m._id);
+                      return (
                       <tr key={m.id}>
-                        <td style={{ fontWeight: 700, color: '#0B2545' }}>{m.register_number}</td>
+                        <td style={{ fontWeight: 700, color: 'var(--heading)' }}>{m.register_number}</td>
                         <td>
                           <strong>{m.full_name}</strong>
-                          <div style={{ fontSize: '0.72rem', color: '#64748B' }}>{m.mobile_number || 'No phone'}</div>
+                          <div style={{ fontSize: '0.72rem', color: 'var(--color-slate-500)' }}>{m.mobile_number || 'No phone'}</div>
                         </td>
                         <td>{m.batch_name}</td>
                         <td>
@@ -538,14 +858,19 @@ export const FacultyDashboard: React.FC<FacultyDashboardProps> = ({ currentTab, 
                             {m.total_arrears || 0}
                           </span>
                         </td>
+                        <td>
+                          {insight && insight.academic.hasMarks
+                            ? `${insight.academic.internalAveragePercentage ?? '—'}%`
+                            : <span style={{ color: 'var(--color-slate-500)' }}>No marks</span>}
+                        </td>
+                        <td><MenteeWarningBadge row={insight} /></td>
                         <td>{m.completed_meetings_count || 0}</td>
                         <td>
                           <div style={{ display: 'flex', gap: '0.4rem' }}>
                             <button
                               className="btn btn-primary btn-sm"
                               onClick={() => {
-                                setStudentInitialTab('overview');
-                                setSelectedStudentId(m.id);
+                                openMenteeProfile(m.id, 'overview');
                               }}
                             >
                               Open Record Book <ArrowRight size={13} />
@@ -553,14 +878,15 @@ export const FacultyDashboard: React.FC<FacultyDashboardProps> = ({ currentTab, 
                             <button
                               className="btn btn-pdf btn-sm"
                               title="Download PDF Dossier"
-                              onClick={() => api.pdf.downloadStudentPdf(m.id, `KSRCE_Mentee_${m.register_number}_Dossier.pdf`)}
+                              onClick={() => api.pdf.downloadStudentPdf(m.id, `KSRCE_Mentee_${m.register_number}_Dossier.pdf`).catch((err) => toast.error(`Could not download the dossier: ${err?.message || 'Unknown error.'}`))}
                             >
                               <FileText size={14} /> PDF
                             </button>
                           </div>
                         </td>
                       </tr>
-                    ))
+                      );
+                    })
                   )}
                 </tbody>
               </table>
@@ -569,7 +895,7 @@ export const FacultyDashboard: React.FC<FacultyDashboardProps> = ({ currentTab, 
             {/* Mobile Cards View */}
             <div className="mobile-only" style={{ flexDirection: 'column', gap: '0.85rem', padding: '0.85rem' }}>
               {filteredMentees.length === 0 ? (
-                <div style={{ textAlign: 'center', padding: '2rem 1rem', color: '#64748B' }}>
+                <div style={{ textAlign: 'center', padding: '2rem 1rem', color: 'var(--color-slate-500)' }}>
                   No students have been assigned yet.
                 </div>
               ) : (
@@ -580,20 +906,20 @@ export const FacultyDashboard: React.FC<FacultyDashboardProps> = ({ currentTab, 
                     style={{
                       padding: '1rem',
                       borderRadius: '12px',
-                      border: '1px solid #E2E8F0',
+                      border: '1px solid var(--color-slate-200)',
                       boxShadow: '0 2px 6px rgba(0,0,0,0.04)',
-                      background: '#ffffff',
+                      background: 'var(--surface)',
                     }}
                   >
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '0.5rem' }}>
                       <div>
-                        <div style={{ fontSize: '0.82rem', fontWeight: 800, color: '#0B2545', letterSpacing: '0.5px' }}>
+                        <div style={{ fontSize: '0.82rem', fontWeight: 800, color: 'var(--heading)', letterSpacing: '0.5px' }}>
                           {m.register_number}
                         </div>
-                        <div style={{ fontSize: '1.05rem', fontWeight: 700, color: '#1E293B', marginTop: '1px' }}>
+                        <div style={{ fontSize: '1.05rem', fontWeight: 700, color: 'var(--color-slate-800)', marginTop: '1px' }}>
                           {m.full_name}
                         </div>
-                        <div style={{ fontSize: '0.78rem', color: '#64748B' }}>
+                        <div style={{ fontSize: '0.78rem', color: 'var(--color-slate-500)' }}>
                           {m.batch_name} • {m.residential_type?.replace('_', ' ') || 'DAY SCHOLAR'}
                         </div>
                       </div>
@@ -615,7 +941,7 @@ export const FacultyDashboard: React.FC<FacultyDashboardProps> = ({ currentTab, 
                       </button>
                       <button
                         className="btn btn-pdf btn-sm"
-                        onClick={() => api.pdf.downloadStudentPdf(m.id, `KSRCE_Mentee_${m.register_number}_Dossier.pdf`)}
+                        onClick={() => api.pdf.downloadStudentPdf(m.id, `KSRCE_Mentee_${m.register_number}_Dossier.pdf`).catch((err) => toast.error(`Could not download the dossier: ${err?.message || 'Unknown error.'}`))}
                         style={{ minHeight: '44px', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.35rem', fontWeight: 600 }}
                       >
                         <FileText size={14} /> PDF
@@ -632,23 +958,20 @@ export const FacultyDashboard: React.FC<FacultyDashboardProps> = ({ currentTab, 
       {/* Mentees Full Directory Tab (Section 8) */}
       {currentTab === 'mentees' && (
         <div>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.25rem', flexWrap: 'wrap', gap: '0.75rem' }}>
-            <div>
-              <h2 style={{ fontSize: '1.25rem', fontWeight: 800, color: '#0B2545', margin: 0 }}>
-                My Assigned Mentees Directory
-              </h2>
-              <div style={{ fontSize: '0.825rem', color: '#64748B', marginTop: '2px' }}>
-                Showing {filteredMentees.length} of {mentees.length} assigned students
-              </div>
-            </div>
-
+          <PageHeader
+            eyebrow="Mentor"
+            title="My Mentees"
+            subtitle={`Showing ${filteredMentees.length} of ${mentees.length} assigned students`}
+            actions={
             <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap', alignItems: 'center' }}>
-              <button
-                className="btn btn-outline btn-sm"
-                onClick={() => setShowQuickCounsellingModal(true)}
-              >
-                <BookOpen size={14} /> Add Counselling
-              </button>
+              {fiveDomainMentoringEnabled && (
+                <button
+                  className="btn btn-outline btn-sm"
+                  onClick={() => setShowQuickCounsellingModal(true)}
+                >
+                  <BookOpen size={14} /> Add Mentoring
+                </button>
+              )}
               <button
                 className="btn btn-pdf btn-sm"
                 onClick={() => setShowQuickPdfModal(true)}
@@ -667,8 +990,8 @@ export const FacultyDashboard: React.FC<FacultyDashboardProps> = ({ currentTab, 
                     alignItems: 'center',
                     gap: '0.4rem',
                     fontWeight: 600,
-                    backgroundColor: downloadExcelState === 'complete' ? '#059669' : '#0B2545',
-                    borderColor: downloadExcelState === 'complete' ? '#059669' : '#0B2545',
+                    backgroundColor: downloadExcelState === 'complete' ? 'var(--color-success-600)' : 'var(--color-navy-800)',
+                    borderColor: downloadExcelState === 'complete' ? 'var(--color-success-600)' : 'var(--color-navy-800)',
                     color: '#ffffff',
                     borderTopRightRadius: 0,
                     borderBottomRightRadius: 0,
@@ -700,7 +1023,7 @@ export const FacultyDashboard: React.FC<FacultyDashboardProps> = ({ currentTab, 
                   disabled={downloadExcelState === 'generating' || downloadExcelState === 'downloading'}
                   style={{
                     backgroundColor: '#071A30',
-                    borderColor: '#0B2545',
+                    borderColor: 'var(--color-navy-800)',
                     color: '#ffffff',
                     borderTopLeftRadius: 0,
                     borderBottomLeftRadius: 0,
@@ -714,7 +1037,8 @@ export const FacultyDashboard: React.FC<FacultyDashboardProps> = ({ currentTab, 
                 </button>
               </div>
             </div>
-          </div>
+            }
+          />
 
           {/* Section 8 Search & Multi-criteria Filter Bar */}
           <div
@@ -722,15 +1046,15 @@ export const FacultyDashboard: React.FC<FacultyDashboardProps> = ({ currentTab, 
             style={{
               padding: '1rem',
               marginBottom: '1.25rem',
-              background: '#ffffff',
+              background: 'var(--surface)',
               borderRadius: '12px',
-              border: '1px solid #E2E8F0',
+              border: '1px solid var(--color-slate-200)',
             }}
           >
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '0.75rem', alignItems: 'center' }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(180px, 100%), 1fr))', gap: '0.75rem', alignItems: 'center' }}>
               {/* Search */}
               <div style={{ position: 'relative' }}>
-                <Search size={15} style={{ position: 'absolute', left: '10px', top: '10px', color: '#94A3B8' }} />
+                <Search size={15} style={{ position: 'absolute', left: '10px', top: '10px', color: 'var(--color-slate-400)' }} />
                 <input
                   type="text"
                   className="form-control"
@@ -819,7 +1143,7 @@ export const FacultyDashboard: React.FC<FacultyDashboardProps> = ({ currentTab, 
             {/* Active Filters Reset Row */}
             {(searchQuery || selectedDeptFilter || selectedYearFilter || selectedSectionFilter || selectedArrearFilter !== 'ALL' || selectedCompletionFilter !== 'ALL') && (
               <div style={{ marginTop: '0.75rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                <span style={{ fontSize: '0.78rem', color: '#64748B' }}>
+                <span style={{ fontSize: '0.78rem', color: 'var(--color-slate-500)' }}>
                   Showing <strong>{filteredMentees.length}</strong> matching students
                 </span>
                 <button
@@ -852,7 +1176,7 @@ export const FacultyDashboard: React.FC<FacultyDashboardProps> = ({ currentTab, 
               const studentInitials = m.full_name
                 ? m.full_name.split(' ').map((n: string) => n[0]).slice(0, 2).join('').toUpperCase()
                 : 'ST';
-              const completion = m.profile_completion_percentage ?? (m.profile_completed ? 100 : 40);
+              const completion = getProfileCompletion(m).percent;
               const arrears = m.total_arrears ?? 0;
               const cgpaVal = m.cgpa ? Number(m.cgpa).toFixed(2) : (m.latest_cgpa ? Number(m.latest_cgpa).toFixed(2) : 'N/A');
               const studentYear = m.year ? `${m.year === 1 ? 'I' : m.year === 2 ? 'II' : m.year === 3 ? 'III' : 'IV'} Year` : 'II Year';
@@ -868,7 +1192,7 @@ export const FacultyDashboard: React.FC<FacultyDashboardProps> = ({ currentTab, 
                     justifyContent: 'space-between',
                     padding: '1.25rem',
                     borderRadius: '12px',
-                    border: '1px solid #E2E8F0',
+                    border: '1px solid var(--color-slate-200)',
                     boxShadow: '0 2px 8px rgba(11, 37, 69, 0.04)',
                     position: 'relative',
                   }}
@@ -882,14 +1206,14 @@ export const FacultyDashboard: React.FC<FacultyDashboardProps> = ({ currentTab, 
                           height: '50px',
                           minWidth: '50px',
                           borderRadius: '50%',
-                          background: 'linear-gradient(135deg, #0B2545 0%, #134074 100%)',
-                          color: '#C59B27',
+                          background: 'linear-gradient(135deg, var(--color-navy-800) 0%, var(--color-navy-600) 100%)',
+                          color: 'var(--color-gold-500)',
                           display: 'flex',
                           alignItems: 'center',
                           justifyContent: 'center',
                           fontWeight: 800,
                           fontSize: '1.15rem',
-                          border: '2px solid #C59B27',
+                          border: '2px solid var(--color-gold-500)',
                           boxShadow: '0 2px 6px rgba(0,0,0,0.08)',
                           overflow: 'hidden',
                         }}
@@ -910,7 +1234,7 @@ export const FacultyDashboard: React.FC<FacultyDashboardProps> = ({ currentTab, 
                           style={{
                             fontSize: '1.05rem',
                             fontWeight: 800,
-                            color: '#0B2545',
+                            color: 'var(--heading)',
                             margin: 0,
                             whiteSpace: 'nowrap',
                             overflow: 'hidden',
@@ -925,8 +1249,8 @@ export const FacultyDashboard: React.FC<FacultyDashboardProps> = ({ currentTab, 
                             style={{
                               fontSize: '0.78rem',
                               fontWeight: 700,
-                              color: '#B45309',
-                              backgroundColor: '#FEF3C7',
+                              color: 'var(--tone-warning-fg)',
+                              backgroundColor: 'var(--tone-warning-bg)',
                               padding: '1px 6px',
                               borderRadius: '4px',
                             }}
@@ -955,23 +1279,23 @@ export const FacultyDashboard: React.FC<FacultyDashboardProps> = ({ currentTab, 
                         gridTemplateColumns: '1fr 1fr',
                         gap: '0.5rem',
                         padding: '0.65rem',
-                        backgroundColor: '#F8FAFC',
+                        backgroundColor: 'var(--color-slate-50)',
                         borderRadius: '8px',
                         marginBottom: '0.85rem',
                         border: '1px solid #EDF2F7',
                       }}
                     >
                       <div>
-                        <div style={{ fontSize: '0.68rem', color: '#64748B', fontWeight: 600, textTransform: 'uppercase' }}>
+                        <div style={{ fontSize: '0.68rem', color: 'var(--color-slate-500)', fontWeight: 600, textTransform: 'uppercase' }}>
                           Current CGPA
                         </div>
-                        <div style={{ fontSize: '1.05rem', fontWeight: 800, color: '#0B2545', marginTop: '2px' }}>
+                        <div style={{ fontSize: '1.05rem', fontWeight: 800, color: 'var(--heading)', marginTop: '2px' }}>
                           {cgpaVal}
                         </div>
                       </div>
 
                       <div>
-                        <div style={{ fontSize: '0.68rem', color: '#64748B', fontWeight: 600, textTransform: 'uppercase' }}>
+                        <div style={{ fontSize: '0.68rem', color: 'var(--color-slate-500)', fontWeight: 600, textTransform: 'uppercase' }}>
                           Active Arrears
                         </div>
                         <div style={{ marginTop: '2px' }}>
@@ -984,37 +1308,42 @@ export const FacultyDashboard: React.FC<FacultyDashboardProps> = ({ currentTab, 
                         </div>
                       </div>
 
-                      <div>
-                        <div style={{ fontSize: '0.68rem', color: '#64748B', fontWeight: 600, textTransform: 'uppercase' }}>
-                          Counselling
+                      {fiveDomainMentoringEnabled && (
+                        <div>
+                          <div style={{ fontSize: '0.68rem', color: 'var(--color-slate-500)', fontWeight: 600, textTransform: 'uppercase' }}>
+                            Mentoring
+                          </div>
+                          <div style={{ fontSize: '0.85rem', fontWeight: 700, color: 'var(--color-slate-800)', marginTop: '2px' }}>
+                            {m.counselling_count || 0} Sessions
+                          </div>
                         </div>
-                        <div style={{ fontSize: '0.85rem', fontWeight: 700, color: '#1E293B', marginTop: '2px' }}>
-                          {m.counselling_count || 0} Sessions
-                        </div>
-                      </div>
+                      )}
 
                       <div>
-                        <div style={{ fontSize: '0.68rem', color: '#64748B', fontWeight: 600, textTransform: 'uppercase' }}>
+                        <div style={{ fontSize: '0.68rem', color: 'var(--color-slate-500)', fontWeight: 600, textTransform: 'uppercase' }}>
                           Documents
                         </div>
-                        <div style={{ fontSize: '0.85rem', fontWeight: 700, color: '#1E293B', marginTop: '2px' }}>
+                        <div style={{ fontSize: '0.85rem', fontWeight: 700, color: 'var(--color-slate-800)', marginTop: '2px' }}>
                           {m.document_count || 0} Uploaded
                         </div>
                       </div>
                     </div>
 
+                    {/* Step-3 server-computed academic + warning indicators. */}
+                    <MenteeInsightIndicators row={mentorInsightById.get(m.id || m._id)} />
+
                     {/* Profile Completion Progress */}
                     <div style={{ marginBottom: '0.85rem' }}>
-                      <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.72rem', fontWeight: 600, color: '#475569', marginBottom: '3px' }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.72rem', fontWeight: 600, color: 'var(--color-slate-600)', marginBottom: '3px' }}>
                         <span>Profile Completion</span>
-                        <span style={{ color: completion >= 100 ? '#059669' : '#D97706' }}>{completion}%</span>
+                        <span style={{ color: completion >= 100 ? 'var(--color-success-600)' : 'var(--color-warning-600)' }}>{completion}%</span>
                       </div>
-                      <div style={{ width: '100%', height: '5px', backgroundColor: '#E2E8F0', borderRadius: '4px', overflow: 'hidden' }}>
+                      <div style={{ width: '100%', height: '5px', backgroundColor: 'var(--color-slate-200)', borderRadius: '4px', overflow: 'hidden' }}>
                         <div
                           style={{
                             width: `${Math.min(100, completion)}%`,
                             height: '100%',
-                            backgroundColor: completion >= 100 ? '#059669' : '#C59B27',
+                            backgroundColor: completion >= 100 ? 'var(--color-success-600)' : 'var(--color-gold-500)',
                             borderRadius: '4px',
                             transition: 'width 0.3s ease',
                           }}
@@ -1024,7 +1353,7 @@ export const FacultyDashboard: React.FC<FacultyDashboardProps> = ({ currentTab, 
                   </div>
 
                   {/* Section 8 Actions Footer (4 Required Buttons) */}
-                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.45rem', marginTop: '0.5rem', paddingTop: '0.65rem', borderTop: '1px solid #F1F5F9' }}>
+                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.45rem', marginTop: '0.5rem', paddingTop: '0.65rem', borderTop: '1px solid var(--color-slate-100)' }}>
                     <button
                       className="btn btn-primary btn-sm"
                       style={{ fontSize: '0.78rem', padding: '0.45rem 0.5rem', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.3rem' }}
@@ -1035,16 +1364,18 @@ export const FacultyDashboard: React.FC<FacultyDashboardProps> = ({ currentTab, 
                     >
                       View Details
                     </button>
-                    <button
-                      className="btn btn-outline btn-sm"
-                      style={{ fontSize: '0.78rem', padding: '0.45rem 0.5rem', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.3rem' }}
-                      onClick={() => {
-                        setStudentInitialTab('counselling');
-                        setSelectedStudentId(m.id || m._id);
-                      }}
-                    >
-                      <BookOpen size={13} /> Counselling
-                    </button>
+                    {fiveDomainMentoringEnabled && (
+                      <button
+                        className="btn btn-outline btn-sm"
+                        style={{ fontSize: '0.78rem', padding: '0.45rem 0.5rem', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.3rem' }}
+                        onClick={() => {
+                          setStudentInitialTab('counselling');
+                          setSelectedStudentId(m.id || m._id);
+                        }}
+                      >
+                        <BookOpen size={13} /> Mentoring
+                      </button>
+                    )}
                     <button
                       className="btn btn-outline btn-sm"
                       style={{ fontSize: '0.78rem', padding: '0.45rem 0.5rem', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.3rem' }}
@@ -1059,7 +1390,7 @@ export const FacultyDashboard: React.FC<FacultyDashboardProps> = ({ currentTab, 
                       className="btn btn-pdf btn-sm"
                       style={{ fontSize: '0.78rem', padding: '0.45rem 0.5rem', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.3rem' }}
                       title="Download Student Dossier PDF"
-                      onClick={() => api.pdf.downloadStudentPdf(m.id || m._id, `KSRCE_Mentee_${m.register_number}_Dossier.pdf`)}
+                      onClick={() => api.pdf.downloadStudentPdf(m.id || m._id, `KSRCE_Mentee_${m.register_number}_Dossier.pdf`).catch((err) => toast.error(`Could not download the dossier: ${err?.message || 'Unknown error.'}`))}
                     >
                       <Download size={13} /> Download PDF
                     </button>
@@ -1075,42 +1406,148 @@ export const FacultyDashboard: React.FC<FacultyDashboardProps> = ({ currentTab, 
       {/* Saturday Meetings Tab */}
       {currentTab === 'meetings' && (
         <div>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.25rem' }}>
-            <div>
-              <h2 style={{ fontSize: '1.25rem', fontWeight: 800, color: '#0B2545', margin: 0 }}>
-                Saturday Mentor–Mentee Meetings Log
-              </h2>
-              <div style={{ fontSize: '0.8rem', color: '#64748B' }}>
-                Next Meeting: {schedule?.nextSaturdayDate} • {schedule?.time}
+          <PageHeader
+            eyebrow="Mentor"
+            title="Saturday Meetings"
+            subtitle={`Next Meeting: ${schedule?.nextSaturdayDate} • ${schedule?.time}`}
+            actions={
+              <button
+                type="button"
+                className="btn btn-primary"
+                onClick={() => setShowSaturdayModal(true)}
+                style={{ display: 'inline-flex', alignItems: 'center', gap: '0.45rem', fontWeight: 600 }}
+              >
+                <CalendarCheck2 size={16} /> Log Saturday Meeting
+              </button>
+            }
+          />
+
+          {/* Dedicated Saturday Common Meeting Log History (Requirement 1 & 2) */}
+          <div className="card" style={{ marginBottom: '1.5rem' }}>
+            <div className="card-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <div>
+                <h3 className="card-title" style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                  <CalendarCheck2 size={18} style={{ color: 'var(--color-navy-600)' }} />
+                  Saturday Common Meeting Log History ({saturdayHistory.length})
+                </h3>
+                <p style={{ margin: 0, fontSize: '0.8rem', color: 'var(--color-slate-500)' }}>
+                  Common session records with mutually-exclusive attendance roster, photo evidence, and +2 achievement point awards.
+                </p>
               </div>
             </div>
+
+            {saturdayHistory.length === 0 ? (
+              <div style={{ textAlign: 'center', padding: '2.5rem 1rem', color: 'var(--color-slate-500)', fontSize: '0.875rem' }}>
+                No Saturday common meeting logs recorded yet. Click "Log Saturday Meeting" above to record your session.
+              </div>
+            ) : (
+              <div className="table-responsive">
+                <table className="table" style={{ margin: 0 }}>
+                  <thead>
+                    <tr>
+                      <th>Meeting ID</th>
+                      <th>Meeting Date</th>
+                      <th>Upload Time</th>
+                      <th>Assigned Mentees</th>
+                      <th>Present (+2 pts)</th>
+                      <th>Absent (0 pts)</th>
+                      <th>Total Points</th>
+                      <th>Evidence Photo</th>
+                      <th>Action</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {saturdayHistory.map((sh) => (
+                      <tr key={sh.id}>
+                        <td style={{ fontFamily: 'monospace', fontSize: '0.78rem', color: 'var(--color-slate-500)' }}>
+                          {sh.id ? sh.id.substring(0, 10) : '—'}
+                        </td>
+                        <td style={{ fontWeight: 700 }}>
+                          {sh.meetingDate ? new Date(sh.meetingDate).toLocaleDateString() : 'Saturday'}
+                        </td>
+                        <td style={{ fontSize: '0.82rem', color: 'var(--color-slate-600)' }}>
+                          {sh.photo_upload_time || '—'}
+                        </td>
+                        <td>
+                          <span className="badge badge-info">{sh.totalMentees || (sh.attendanceList || []).length} Mentees</span>
+                        </td>
+                        <td>
+                          <span className="badge badge-success" style={{ fontWeight: 700 }}>
+                            {sh.presentCount || (sh.presentStudentIds || []).length} Present
+                          </span>
+                        </td>
+                        <td>
+                          <span className={`badge ${(sh.absentCount || (sh.absentStudentIds || []).length) > 0 ? 'badge-danger' : 'badge-neutral'}`}>
+                            {sh.absentCount || (sh.absentStudentIds || []).length} Absent
+                          </span>
+                        </td>
+                        <td>
+                          <span className="badge badge-warning" style={{ fontWeight: 700 }}>
+                            +{sh.totalPointsAwarded || 0} pts
+                          </span>
+                        </td>
+                        <td>
+                          {sh.evidence && sh.evidence.length > 0 ? (
+                            <img
+                              src={sh.evidence[0].file_path}
+                              alt="Meeting evidence"
+                              style={{ width: '42px', height: '42px', objectFit: 'cover', borderRadius: '6px', border: '1px solid var(--color-slate-200)' }}
+                            />
+                          ) : (
+                            <span style={{ fontSize: '0.78rem', color: 'var(--text-tertiary)' }}>No photo</span>
+                          )}
+                        </td>
+                        <td>
+                          <button
+                            type="button"
+                            className="btn btn-secondary btn-sm"
+                            onClick={() => {
+                              setSelectedSaturdayMeeting(sh);
+                              setShowSaturdayDetailsModal(true);
+                            }}
+                          >
+                            View Details
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
           </div>
 
-          {meetings.length === 0 ? (
-            <div
-              className="card"
-              style={{
-                textAlign: 'center',
-                padding: '3.5rem 1.5rem',
-                backgroundColor: '#F8FAFC',
-                border: '2px dashed #CBD5E1',
-              }}
-            >
-              <CalendarCheck2 size={48} style={{ color: '#94A3B8', margin: '0 auto 1rem' }} />
-              <h3 style={{ fontSize: '1.1rem', fontWeight: 700, color: '#1E293B', marginBottom: '0.25rem' }}>
-                No meeting records available.
-              </h3>
-              <p style={{ fontSize: '0.85rem', color: '#64748B', maxWidth: '420px', margin: '0 auto' }}>
-                Saturday mentor-mentee interaction logs will appear here once logged.
-              </p>
+          {/* Individual Student Meeting Records */}
+          <div className="card">
+            <div className="card-header">
+              <h3 className="card-title">Individual Mentee Meeting Records ({meetings.length})</h3>
             </div>
-          ) : (
-            <div className="card">
+            {meetings.length === 0 ? (
+              <div
+                style={{
+                  textAlign: 'center',
+                  padding: '3rem 1.5rem',
+                  backgroundColor: 'var(--color-slate-50)',
+                  border: '2px dashed var(--color-slate-300)',
+                  margin: '1rem',
+                  borderRadius: '8px',
+                }}
+              >
+                <CalendarCheck2 size={40} style={{ color: 'var(--color-slate-400)', margin: '0 auto 0.75rem' }} />
+                <h3 style={{ fontSize: '1.05rem', fontWeight: 700, color: 'var(--color-slate-800)', marginBottom: '0.25rem' }}>
+                  No meeting records available.
+                </h3>
+                <p style={{ fontSize: '0.85rem', color: 'var(--color-slate-500)', maxWidth: '420px', margin: '0 auto' }}>
+                  Saturday mentor-mentee interaction logs will appear here once logged.
+                </p>
+              </div>
+            ) : (
               <div className="table-responsive">
-                <table className="table">
+                <table className="table" style={{ margin: 0 }}>
                   <thead>
                     <tr>
                       <th>Meeting Date</th>
+                      <th>Upload Time</th>
                       <th>Mentee Name & Reg No</th>
                       <th>Venue & Time</th>
                       <th>Attendance</th>
@@ -1123,13 +1560,14 @@ export const FacultyDashboard: React.FC<FacultyDashboardProps> = ({ currentTab, 
                     {meetings.map((meet) => (
                       <tr key={meet.id}>
                         <td style={{ fontWeight: 700 }}>{meet.meeting_date}</td>
+                        <td style={{ fontSize: '0.82rem', color: 'var(--color-slate-600)' }}>{meet.photo_upload_time || meet.meeting_time || '—'}</td>
                         <td>
                           <strong>{meet.student_name}</strong>
-                          <div style={{ fontSize: '0.75rem', color: '#64748B' }}>{meet.register_number}</div>
+                          <div style={{ fontSize: '0.75rem', color: 'var(--color-slate-500)' }}>{meet.register_number}</div>
                         </td>
                         <td>
                           {meet.meeting_time}
-                          <div style={{ fontSize: '0.75rem', color: '#64748B' }}>{meet.location}</div>
+                          <div style={{ fontSize: '0.75rem', color: 'var(--color-slate-500)' }}>{meet.location}</div>
                         </td>
                         <td>
                           <span className={`badge ${meet.attendance_status === 'PRESENT' ? 'badge-success' : 'badge-danger'}`}>
@@ -1154,22 +1592,19 @@ export const FacultyDashboard: React.FC<FacultyDashboardProps> = ({ currentTab, 
                   </tbody>
                 </table>
               </div>
-            </div>
-          )}
+            )}
+          </div>
         </div>
       )}
 
       {/* 5-Domain Counselling Tab */}
-      {currentTab === 'counselling' && (
+      {currentTab === 'counselling' && fiveDomainMentoringEnabled && (
         <div>
-          <div style={{ marginBottom: '1.25rem' }}>
-            <h2 style={{ fontSize: '1.25rem', fontWeight: 800, color: '#0B2545', margin: 0 }}>
-              5-Domain Counselling & Specialized Interventions
-            </h2>
-            <p style={{ fontSize: '0.85rem', color: '#64748B' }}>
-              Select any mentee from your roster to record interventions across Academic, Training & Placement, Extra-Curricular, Innovation, and Skill Development.
-            </p>
-          </div>
+          <PageHeader
+            eyebrow="Mentor"
+            title="5-Domain Mentoring"
+            subtitle="Select any mentee from your roster to record interventions across Academic, Training & Placement, Extra-Curricular, Innovation, and Skill Development."
+          />
 
           {mentees.length === 0 ? (
             <div
@@ -1177,16 +1612,16 @@ export const FacultyDashboard: React.FC<FacultyDashboardProps> = ({ currentTab, 
               style={{
                 textAlign: 'center',
                 padding: '3.5rem 1.5rem',
-                backgroundColor: '#F8FAFC',
-                border: '2px dashed #CBD5E1',
+                backgroundColor: 'var(--color-slate-50)',
+                border: '2px dashed var(--color-slate-300)',
               }}
             >
-              <BookOpen size={48} style={{ color: '#94A3B8', margin: '0 auto 1rem' }} />
-              <h3 style={{ fontSize: '1.1rem', fontWeight: 700, color: '#1E293B', marginBottom: '0.25rem' }}>
-                No counselling records available.
+              <BookOpen size={48} style={{ color: 'var(--color-slate-400)', margin: '0 auto 1rem' }} />
+              <h3 style={{ fontSize: '1.1rem', fontWeight: 700, color: 'var(--color-slate-800)', marginBottom: '0.25rem' }}>
+                No mentoring records available.
               </h3>
-              <p style={{ fontSize: '0.85rem', color: '#64748B', maxWidth: '420px', margin: '0 auto' }}>
-                Counselling records will be listed once students are assigned and sessions are conducted.
+              <p style={{ fontSize: '0.85rem', color: 'var(--color-slate-500)', maxWidth: '420px', margin: '0 auto' }}>
+                Mentoring records will be listed once students are assigned and sessions are conducted.
               </p>
             </div>
           ) : (
@@ -1198,7 +1633,7 @@ export const FacultyDashboard: React.FC<FacultyDashboardProps> = ({ currentTab, 
                       <th>Register Number</th>
                       <th>Mentee Name</th>
                       <th>Batch</th>
-                      <th>Total Counselling Sessions</th>
+                      <th>Total Mentoring Sessions</th>
                       <th>Action</th>
                     </tr>
                   </thead>
@@ -1219,7 +1654,7 @@ export const FacultyDashboard: React.FC<FacultyDashboardProps> = ({ currentTab, 
                               setSelectedStudentId(m.id);
                             }}
                           >
-                            Open Counselling Desk
+                            Open Mentoring Desk
                           </button>
                         </td>
                       </tr>
@@ -1235,14 +1670,11 @@ export const FacultyDashboard: React.FC<FacultyDashboardProps> = ({ currentTab, 
       {/* Monthly Progress Tab */}
       {currentTab === 'progress' && (
         <div>
-          <div style={{ marginBottom: '1.25rem' }}>
-            <h2 style={{ fontSize: '1.25rem', fontWeight: 800, color: '#0B2545', margin: 0 }}>
-              Monthly Mentoring Improvement Progress
-            </h2>
-            <p style={{ fontSize: '0.85rem', color: '#64748B' }}>
-              Continuous evaluation across End of Month 1, Month 2, Month 3, and End of Semester milestones.
-            </p>
-          </div>
+          <PageHeader
+            eyebrow="Mentor"
+            title="Monthly Improvement"
+            subtitle="Continuous evaluation across End of Month 1, Month 2, Month 3, and End of Semester milestones."
+          />
 
           {mentees.length === 0 ? (
             <div
@@ -1250,15 +1682,15 @@ export const FacultyDashboard: React.FC<FacultyDashboardProps> = ({ currentTab, 
               style={{
                 textAlign: 'center',
                 padding: '3.5rem 1.5rem',
-                backgroundColor: '#F8FAFC',
-                border: '2px dashed #CBD5E1',
+                backgroundColor: 'var(--color-slate-50)',
+                border: '2px dashed var(--color-slate-300)',
               }}
             >
-              <Award size={48} style={{ color: '#94A3B8', margin: '0 auto 1rem' }} />
-              <h3 style={{ fontSize: '1.1rem', fontWeight: 700, color: '#1E293B', marginBottom: '0.25rem' }}>
+              <Award size={48} style={{ color: 'var(--color-slate-400)', margin: '0 auto 1rem' }} />
+              <h3 style={{ fontSize: '1.1rem', fontWeight: 700, color: 'var(--color-slate-800)', marginBottom: '0.25rem' }}>
                 No progress records available.
               </h3>
-              <p style={{ fontSize: '0.85rem', color: '#64748B', maxWidth: '420px', margin: '0 auto' }}>
+              <p style={{ fontSize: '0.85rem', color: 'var(--color-slate-500)', maxWidth: '420px', margin: '0 auto' }}>
                 Monthly progress ratings and evaluations will appear here once recorded.
               </p>
             </div>
@@ -1310,22 +1742,19 @@ export const FacultyDashboard: React.FC<FacultyDashboardProps> = ({ currentTab, 
       {/* Student Documents Tab (Section 14 & Quick Action) */}
       {currentTab === 'documents' && (
         <div>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.25rem', flexWrap: 'wrap', gap: '0.75rem' }}>
-            <div>
-              <h2 style={{ fontSize: '1.25rem', fontWeight: 800, color: '#0B2545', margin: 0 }}>
-                Mentee Documents & Institutional Portfolios
-              </h2>
-              <p style={{ fontSize: '0.85rem', color: '#64748B', marginTop: '2px' }}>
-                View uploaded certificates, Student Details Form PDFs, and document archives for all assigned mentees.
-              </p>
-            </div>
-            <button
-              className="btn btn-pdf btn-sm"
-              onClick={() => setShowQuickPdfModal(true)}
-            >
-              <Download size={14} /> Download Student PDF
-            </button>
-          </div>
+          <PageHeader
+            eyebrow="Mentor"
+            title="Student Documents"
+            subtitle="View uploaded certificates, Student Details Form PDFs, and document archives for all assigned mentees."
+            actions={
+              <button
+                className="btn btn-pdf btn-sm"
+                onClick={() => setShowQuickPdfModal(true)}
+              >
+                <Download size={14} /> Download Student PDF
+              </button>
+            }
+          />
 
           {mentees.length === 0 ? (
             <EmptyState
@@ -1350,10 +1779,10 @@ export const FacultyDashboard: React.FC<FacultyDashboardProps> = ({ currentTab, 
                   <tbody>
                     {mentees.map((m) => (
                       <tr key={m.id || m._id}>
-                        <td style={{ fontWeight: 700, color: '#0B2545' }}>{m.register_number}</td>
+                        <td style={{ fontWeight: 700, color: 'var(--heading)' }}>{m.register_number}</td>
                         <td>
                           <strong>{m.full_name}</strong>
-                          <div style={{ fontSize: '0.75rem', color: '#64748B' }}>{m.email}</div>
+                          <div style={{ fontSize: '0.75rem', color: 'var(--color-slate-500)' }}>{m.email}</div>
                         </td>
                         <td>
                           {m.department_code || m.department_name} • {m.year || 2} Year
@@ -1381,7 +1810,7 @@ export const FacultyDashboard: React.FC<FacultyDashboardProps> = ({ currentTab, 
                             </button>
                             <button
                               className="btn btn-pdf btn-sm"
-                              onClick={() => api.pdf.downloadStudentPdf(m.id || m._id, `KSRCE_Mentee_${m.register_number}_Dossier.pdf`)}
+                              onClick={() => api.pdf.downloadStudentPdf(m.id || m._id, `KSRCE_Mentee_${m.register_number}_Dossier.pdf`).catch((err) => toast.error(`Could not download the dossier: ${err?.message || 'Unknown error.'}`))}
                             >
                               <Download size={13} /> PDF
                             </button>
@@ -1405,7 +1834,7 @@ export const FacultyDashboard: React.FC<FacultyDashboardProps> = ({ currentTab, 
             style={{
               padding: '2rem',
               borderRadius: '16px',
-              background: 'linear-gradient(135deg, #0B2545 0%, #134074 100%)',
+              background: 'linear-gradient(135deg, var(--color-navy-800) 0%, var(--color-navy-600) 100%)',
               color: '#ffffff',
               marginBottom: '1.5rem',
             }}
@@ -1420,7 +1849,7 @@ export const FacultyDashboard: React.FC<FacultyDashboardProps> = ({ currentTab, 
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'center',
-                  color: '#C59B27',
+                  color: 'var(--color-gold-500)',
                 }}
               >
                 <Sparkles size={24} />
@@ -1429,13 +1858,13 @@ export const FacultyDashboard: React.FC<FacultyDashboardProps> = ({ currentTab, 
                 <h2 style={{ fontSize: '1.4rem', fontWeight: 800, margin: 0, color: '#ffffff' }}>
                   Faculty Mentorship AI Advisory Assistant
                 </h2>
-                <div style={{ fontSize: '0.85rem', color: '#CBD5E1' }}>
+                <div style={{ fontSize: '0.85rem', color: 'var(--color-slate-300)' }}>
                   Institutional Guidance • Communication Coaching • Arrear Remediation Strategies
                 </div>
               </div>
             </div>
 
-            <p style={{ color: '#E2E8F0', fontSize: '0.925rem', maxWidth: '720px', lineHeight: 1.6 }}>
+            <p style={{ color: 'var(--color-slate-200)', fontSize: '0.925rem', maxWidth: '720px', lineHeight: 1.6 }}>
               A specialized consultative assistant for mentors. Formulate discussion agendas, design remedial action plans, and prepare personalized intervention strategies for your mentees.
             </p>
 
@@ -1452,15 +1881,15 @@ export const FacultyDashboard: React.FC<FacultyDashboardProps> = ({ currentTab, 
 
           {/* Sample Prompts Grid */}
           <div className="card" style={{ padding: '1.5rem' }}>
-            <h3 style={{ fontSize: '1rem', fontWeight: 700, color: '#0B2545', marginBottom: '1rem' }}>
+            <h3 style={{ fontSize: '1rem', fontWeight: 700, color: 'var(--heading)', marginBottom: '1rem' }}>
               Frequently Asked Guidance Prompts
             </h3>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '0.75rem' }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(280px, 100%), 1fr))', gap: '0.75rem' }}>
               {[
                 "How can I improve a student's communication skills?",
                 "What activities can help improve presentation skills?",
                 "How should I guide a student with repeated arrears?",
-                "Give me counselling discussion points for poor attendance.",
+                "Give me mentoring discussion points for poor attendance.",
                 "Suggest questions to ask during a mentor meeting.",
                 "How to motivate a student with semester 1 and 2 standing arrears?",
               ].map((prompt, idx) => (
@@ -1469,10 +1898,10 @@ export const FacultyDashboard: React.FC<FacultyDashboardProps> = ({ currentTab, 
                   style={{
                     padding: '0.85rem 1rem',
                     borderRadius: '8px',
-                    backgroundColor: '#F8FAFC',
-                    border: '1px solid #E2E8F0',
+                    backgroundColor: 'var(--color-slate-50)',
+                    border: '1px solid var(--color-slate-200)',
                     fontSize: '0.875rem',
-                    color: '#334155',
+                    color: 'var(--color-slate-700)',
                     display: 'flex',
                     justifyContent: 'space-between',
                     alignItems: 'center',
@@ -1481,13 +1910,177 @@ export const FacultyDashboard: React.FC<FacultyDashboardProps> = ({ currentTab, 
                   onClick={() => setIsAiBotOpen(true)}
                 >
                   <span>"{prompt}"</span>
-                  <ArrowRight size={14} style={{ color: '#0B2545', flexShrink: 0, marginLeft: '0.5rem' }} />
+                  <ArrowRight size={14} style={{ color: 'var(--heading)', flexShrink: 0, marginLeft: '0.5rem' }} />
                 </div>
               ))}
             </div>
           </div>
         </div>
       )}
+
+      {/* Achievement Leaderboard Tab */}
+      {currentTab === 'leaderboard' && (
+        <LeaderboardView onViewStudent={(id) => openMenteeProfile(id, 'overview')} />
+      )}
+
+      {/* Reports & Exports Tab */}
+      {currentTab === 'reports' && (
+        <div>
+          <PageHeader
+            eyebrow="Faculty"
+            title="Reports & Exports"
+            subtitle="Download your assigned mentees' readiness, certificates and counselling actions."
+          />
+          <ExportCentre
+            eyebrow="Mentee scope"
+            title="Export Centre"
+            subtitle="Every figure is generated server-side from the same services the dashboards read, and is limited to the mentees assigned to you."
+          />
+        </div>
+      )}
+
+      {/* Department Notifications Tab */}
+      {currentTab === 'notifications' && (
+        <div>
+          <PageHeader
+            eyebrow="Faculty"
+            title="Notifications"
+            subtitle="The notice goes to your own department's Head of Department. You cannot address another department."
+          />
+
+          {/* Step 16: the shared in-app inbox (the caller's OWN notifications). */}
+          <NotificationCentre eyebrow="Faculty" title="Notification Centre" />
+
+          <div className="card" style={{ marginBottom: '1.5rem' }}>
+            <div className="card-header">
+              <h3 className="card-title">
+                <Bell size={18} /> New Notification
+              </h3>
+              <span className="badge badge-neutral">To: My Department HOD</span>
+            </div>
+            <form onSubmit={sendDepartmentNotification}>
+              <div className="form-group">
+                <label className="form-label">Title *</label>
+                <input
+                  className="form-control"
+                  maxLength={150}
+                  value={composeTitle}
+                  onChange={(e) => setComposeTitle(e.target.value)}
+                  placeholder="e.g. Lab session rescheduled this week"
+                  required
+                />
+                <div style={{ fontSize: '0.75rem', color: 'var(--color-slate-500)', marginTop: '0.25rem' }}>
+                  {composeTitle.length}/150
+                </div>
+              </div>
+              <div className="form-group">
+                <label className="form-label">Message *</label>
+                <textarea
+                  className="form-control"
+                  rows={5}
+                  maxLength={2000}
+                  value={composeMessage}
+                  onChange={(e) => setComposeMessage(e.target.value)}
+                  placeholder="Describe what your HOD needs to know."
+                  required
+                />
+                <div style={{ fontSize: '0.75rem', color: 'var(--color-slate-500)', marginTop: '0.25rem' }}>
+                  {composeMessage.length}/2000
+                </div>
+              </div>
+              <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+                <button type="submit" className="btn btn-gold" disabled={sending}>
+                  {sending ? 'Sending…' : 'Send to Department HOD'}
+                </button>
+              </div>
+            </form>
+          </div>
+
+          <div className="card">
+            <div className="card-header">
+              <h3 className="card-title">
+                <FileText size={18} /> Notices You Have Sent
+              </h3>
+              <span className="badge badge-secondary">{sentTotal} sent</span>
+            </div>
+            {sentNotesLoading && sentNotes.length === 0 ? (
+              <p style={{ fontSize: '0.85rem', color: 'var(--color-slate-500)', padding: '1.5rem' }}>
+                Loading your sent notices…
+              </p>
+            ) : sentNotes.length === 0 ? (
+              <EmptyState
+                icon={<Bell size={28} />}
+                title="Nothing sent yet"
+                description="Notices you send to your department HOD are listed here with their read receipt."
+              />
+            ) : (
+              <div className="table-responsive">
+                <table className="table">
+                  <thead>
+                    <tr>
+                      <th>Title</th>
+                      <th>Department</th>
+                      <th>Sent</th>
+                      <th>HOD Status</th>
+                      <th>Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {sentNotes.map((n) => (
+                      <tr key={n.id}>
+                        <td style={{ fontWeight: 700 }}>{n.title}</td>
+                        <td>{n.department_name || '—'}</td>
+                        <td>{n.created_at ? new Date(n.created_at).toLocaleString() : '—'}</td>
+                        <td>
+                          <span className={`badge ${n.is_read ? 'badge-success' : 'badge-warning'}`}>
+                            {n.is_read ? 'Read by HOD' : 'Unread'}
+                          </span>
+                        </td>
+                        <td>
+                          <button className="btn btn-secondary btn-sm" onClick={() => setNoteDetail(n)}>
+                            View
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Modal: sent notification detail */}
+      <Modal
+        isOpen={Boolean(noteDetail)}
+        onClose={() => setNoteDetail(null)}
+        title={noteDetail ? noteDetail.title : 'Notification'}
+      >
+        {noteDetail ? (
+          <>
+            <div style={{ display: 'grid', gap: '0.5rem', fontSize: '0.875rem', color: 'var(--color-slate-600)' }}>
+              <div><strong>Department:</strong> {noteDetail.department_name || '—'}</div>
+              <div><strong>Sent:</strong> {noteDetail.created_at ? new Date(noteDetail.created_at).toLocaleString() : '—'}</div>
+              <div>
+                <strong>HOD status:</strong>{' '}
+                <span className={`badge ${noteDetail.is_read ? 'badge-success' : 'badge-warning'}`}>
+                  {noteDetail.is_read ? 'Read by HOD' : 'Unread'}
+                </span>
+              </div>
+            </div>
+            <div className="section-heading" style={{ marginTop: '1rem' }}>Message</div>
+            <p style={{ fontSize: '0.95rem', lineHeight: 1.7, color: 'var(--color-slate-700)', whiteSpace: 'pre-wrap' }}>
+              {noteDetail.message}
+            </p>
+            <div className="modal-footer">
+              <button className="btn btn-secondary" onClick={() => setNoteDetail(null)}>
+                Close
+              </button>
+            </div>
+          </>
+        ) : null}
+      </Modal>
 
       {/* Separate AI Advisory Assistant Modal (Section 13) */}
       <MentorAiBotModal isOpen={isAiBotOpen} onClose={() => setIsAiBotOpen(false)} />
@@ -1499,8 +2092,8 @@ export const FacultyDashboard: React.FC<FacultyDashboardProps> = ({ currentTab, 
         title="Download Student Dossier PDF"
       >
         <div style={{ padding: '0.5rem 0' }}>
-          <p style={{ fontSize: '0.875rem', color: '#64748B', marginBottom: '1rem' }}>
-            Select any assigned mentee to download their complete institutional dossier PDF including profile, academic history, arrears, and counselling records.
+          <p style={{ fontSize: '0.875rem', color: 'var(--color-slate-500)', marginBottom: '1rem' }}>
+            Select any assigned mentee to download their complete institutional dossier PDF including profile, academic history, arrears, and mentoring records.
           </p>
 
           <div className="form-group" style={{ marginBottom: '1.5rem' }}>
@@ -1532,7 +2125,9 @@ export const FacultyDashboard: React.FC<FacultyDashboardProps> = ({ currentTab, 
               onClick={() => {
                 const target = mentees.find((m) => (m.id || m._id) === quickPdfStudentId);
                 const regNo = target?.register_number || 'Mentee';
-                api.pdf.downloadStudentPdf(quickPdfStudentId, `KSRCE_Mentee_${regNo}_Dossier.pdf`);
+                api.pdf
+                  .downloadStudentPdf(quickPdfStudentId, `KSRCE_Mentee_${regNo}_Dossier.pdf`)
+                  .catch((err) => toast.error(`Could not download the dossier: ${err?.message || 'Unknown error.'}`));
                 setShowQuickPdfModal(false);
               }}
             >
@@ -1543,14 +2138,15 @@ export const FacultyDashboard: React.FC<FacultyDashboardProps> = ({ currentTab, 
       </Modal>
 
       {/* Quick Add Counselling Modal */}
+      {fiveDomainMentoringEnabled && (
       <Modal
         isOpen={showQuickCounsellingModal}
         onClose={() => setShowQuickCounsellingModal(false)}
-        title="Add Mentee Counselling Session"
+        title="Add Mentee Mentoring Session"
       >
         <div style={{ padding: '0.5rem 0' }}>
-          <p style={{ fontSize: '0.875rem', color: '#64748B', marginBottom: '1rem' }}>
-            Select an assigned mentee to open their counselling record book and add an intervention record with multi-category classification and grammar assistance.
+          <p style={{ fontSize: '0.875rem', color: 'var(--color-slate-500)', marginBottom: '1rem' }}>
+            Select an assigned mentee to open their mentoring record book and add an intervention record with multi-category classification and grammar assistance.
           </p>
 
           <div className="form-group" style={{ marginBottom: '1.5rem' }}>
@@ -1586,11 +2182,12 @@ export const FacultyDashboard: React.FC<FacultyDashboardProps> = ({ currentTab, 
                 setSelectedStudentId(id);
               }}
             >
-              <BookOpen size={15} /> Open Counselling Desk
+              <BookOpen size={15} /> Open Mentoring Desk
             </button>
           </div>
         </div>
       </Modal>
+      )}
 
       {/* Download Overall Mentee Data (Excel .xlsx) Modal (Requirements 1, 8, 9, 10, 13, 14) */}
       {showExportModal && (
@@ -1607,8 +2204,8 @@ export const FacultyDashboard: React.FC<FacultyDashboardProps> = ({ currentTab, 
                 alignItems: 'flex-start',
                 gap: '1rem',
                 padding: '1rem',
-                background: '#F0FDF4',
-                border: '1px solid #BBF7D0',
+                background: 'var(--tone-success-bg)',
+                border: '1px solid var(--tone-success-border)',
                 borderRadius: '8px',
                 marginBottom: '1.25rem',
               }}
@@ -1618,7 +2215,7 @@ export const FacultyDashboard: React.FC<FacultyDashboardProps> = ({ currentTab, 
                   width: '40px',
                   height: '40px',
                   borderRadius: '8px',
-                  backgroundColor: '#059669',
+                  backgroundColor: 'var(--color-success-600)',
                   color: '#ffffff',
                   display: 'flex',
                   alignItems: 'center',
@@ -1629,10 +2226,10 @@ export const FacultyDashboard: React.FC<FacultyDashboardProps> = ({ currentTab, 
                 <FileSpreadsheet size={22} />
               </div>
               <div>
-                <h4 style={{ margin: '0 0 4px', fontSize: '0.95rem', fontWeight: 700, color: '#065F46' }}>
+                <h4 style={{ margin: '0 0 4px', fontSize: '0.95rem', fontWeight: 700, color: 'var(--tone-success-fg)' }}>
                   K.S.R. College of Engineering — Domain-Wise Mentee Ledger
                 </h4>
-                <p style={{ margin: 0, fontSize: '0.825rem', color: '#047857', lineHeight: 1.4 }}>
+                <p style={{ margin: 0, fontSize: '0.825rem', color: 'var(--tone-success-fg)', lineHeight: 1.4 }}>
                   Generates an institutional spreadsheet (.xlsx) for all <strong>{mentees.length}</strong> assigned mentees formatted to exact reference specifications.
                 </p>
               </div>
@@ -1644,7 +2241,7 @@ export const FacultyDashboard: React.FC<FacultyDashboardProps> = ({ currentTab, 
                   display: 'block',
                   fontSize: '0.85rem',
                   fontWeight: 600,
-                  color: '#1E293B',
+                  color: 'var(--color-slate-800)',
                   marginBottom: '0.4rem',
                 }}
               >
@@ -1658,23 +2255,23 @@ export const FacultyDashboard: React.FC<FacultyDashboardProps> = ({ currentTab, 
                 onChange={(e) => setExportAcademicYear(e.target.value)}
                 style={{ fontSize: '0.85rem' }}
               />
-              <span style={{ fontSize: '0.75rem', color: '#64748B', display: 'block', marginTop: '4px' }}>
+              <span style={{ fontSize: '0.75rem', color: 'var(--color-slate-500)', display: 'block', marginTop: '4px' }}>
                 Default automatically detects the current autonomous collegiate academic cycle.
               </span>
             </div>
 
             <div
               style={{
-                background: '#F8FAFC',
-                border: '1px solid #E2E8F0',
+                background: 'var(--color-slate-50)',
+                border: '1px solid var(--color-slate-200)',
                 borderRadius: '8px',
                 padding: '0.85rem 1rem',
                 marginBottom: '1.5rem',
                 fontSize: '0.8rem',
-                color: '#475569',
+                color: 'var(--color-slate-600)',
               }}
             >
-              <div style={{ fontWeight: 600, color: '#0B2545', marginBottom: '6px' }}>
+              <div style={{ fontWeight: 600, color: 'var(--heading)', marginBottom: '6px' }}>
                 16 Institutional Columns Included:
               </div>
               <ol style={{ margin: 0, paddingLeft: '1.25rem', lineHeight: 1.5 }}>
@@ -1685,7 +2282,7 @@ export const FacultyDashboard: React.FC<FacultyDashboardProps> = ({ currentTab, 
               </ol>
             </div>
 
-            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.75rem' }}>
+            <div style={{ display: 'flex', justifyContent: 'flex-end', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
               <button
                 type="button"
                 className="btn btn-secondary btn-sm"
@@ -1694,36 +2291,154 @@ export const FacultyDashboard: React.FC<FacultyDashboardProps> = ({ currentTab, 
               >
                 Cancel
               </button>
+              <ExportDropdown
+                onExport={(format) => handleDownloadOverallExcel(undefined, format)}
+                label={getDownloadButtonLabel()}
+                disabled={downloadExcelState === 'generating' || downloadExcelState === 'downloading'}
+                size="md"
+                variant="navy"
+                align="right"
+              />
+            </div>
+          </div>
+        </Modal>
+      )}
+
+      {/* Saturday Evidence Modal */}
+      <SaturdayEvidenceModal
+        isOpen={showSaturdayModal}
+        onClose={() => setShowSaturdayModal(false)}
+        onSaved={loadData}
+      />
+
+      {/* Saturday Meeting Details Modal */}
+      {showSaturdayDetailsModal && selectedSaturdayMeeting && (
+        <Modal
+          isOpen={showSaturdayDetailsModal}
+          onClose={() => {
+            setShowSaturdayDetailsModal(false);
+            setSelectedSaturdayMeeting(null);
+          }}
+          title={`Saturday Common Meeting — ${selectedSaturdayMeeting.meetingDate ? new Date(selectedSaturdayMeeting.meetingDate).toLocaleDateString() : 'Saturday'}`}
+          maxWidth="700px"
+        >
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem', padding: '0.5rem 0' }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(180px, 100%), 1fr))', gap: '0.75rem' }}>
+              <div className="card" style={{ padding: '0.75rem', backgroundColor: 'var(--surface-subtle)' }}>
+                <div style={{ fontSize: '0.75rem', color: 'var(--text-tertiary)' }}>Meeting Date</div>
+                <div style={{ fontWeight: 700, color: 'var(--text-primary)' }}>
+                  {selectedSaturdayMeeting.meetingDate ? new Date(selectedSaturdayMeeting.meetingDate).toLocaleDateString() : 'Saturday'}
+                </div>
+              </div>
+              <div className="card" style={{ padding: '0.75rem', backgroundColor: 'var(--surface-subtle)' }}>
+                <div style={{ fontSize: '0.75rem', color: 'var(--text-tertiary)' }}>Upload Date & Time</div>
+                <div style={{ fontWeight: 700, color: 'var(--text-primary)' }}>
+                  {selectedSaturdayMeeting.photo_upload_date || '—'} · {selectedSaturdayMeeting.photo_upload_time || '—'}
+                </div>
+              </div>
+              <div className="card" style={{ padding: '0.75rem', backgroundColor: 'var(--surface-subtle)' }}>
+                <div style={{ fontSize: '0.75rem', color: 'var(--text-tertiary)' }}>Points Awarded</div>
+                <div style={{ fontWeight: 700, color: 'var(--accent-text)' }}>
+                  +{selectedSaturdayMeeting.totalPointsAwarded || 0} pts (+2 per present mentee)
+                </div>
+              </div>
+            </div>
+
+            {selectedSaturdayMeeting.discussionObservation && (
+              <div>
+                <div style={{ fontSize: '0.78rem', fontWeight: 700, color: 'var(--text-secondary)', textTransform: 'uppercase', marginBottom: '0.25rem' }}>
+                  Discussion & Observation
+                </div>
+                <div style={{ padding: '0.65rem 0.85rem', backgroundColor: 'var(--surface-subtle)', borderRadius: '6px', fontSize: '0.875rem', color: 'var(--text-primary)' }}>
+                  {selectedSaturdayMeeting.discussionObservation}
+                </div>
+              </div>
+            )}
+
+            {selectedSaturdayMeeting.actionPlan && (
+              <div>
+                <div style={{ fontSize: '0.78rem', fontWeight: 700, color: 'var(--text-secondary)', textTransform: 'uppercase', marginBottom: '0.25rem' }}>
+                  Action Plan Agreed Upon
+                </div>
+                <div style={{ padding: '0.65rem 0.85rem', backgroundColor: 'var(--surface-subtle)', borderRadius: '6px', fontSize: '0.875rem', color: 'var(--text-primary)' }}>
+                  {selectedSaturdayMeeting.actionPlan}
+                </div>
+              </div>
+            )}
+
+            {/* Evidence photos */}
+            {selectedSaturdayMeeting.evidence && selectedSaturdayMeeting.evidence.length > 0 && (
+              <div>
+                <div style={{ fontSize: '0.78rem', fontWeight: 700, color: 'var(--text-secondary)', textTransform: 'uppercase', marginBottom: '0.4rem' }}>
+                  Uploaded Geo-Tagged Photo Evidence (Compressed &le; 200 KB)
+                </div>
+                <div style={{ display: 'flex', gap: '0.75rem', flexWrap: 'wrap' }}>
+                  {selectedSaturdayMeeting.evidence.map((ev: any, idx: number) => (
+                    <div key={idx} style={{ border: '1px solid var(--border-color)', borderRadius: '8px', padding: '0.5rem', backgroundColor: 'var(--surface-subtle)' }}>
+                      <img
+                        src={ev.file_path}
+                        alt="Saturday session"
+                        style={{ width: '160px', height: '120px', objectFit: 'cover', borderRadius: '6px' }}
+                      />
+                      <div style={{ fontSize: '0.72rem', color: 'var(--text-secondary)', marginTop: '0.35rem', textAlign: 'center' }}>
+                        <div>Uploaded: {selectedSaturdayMeeting.photo_upload_date || '—'}</div>
+                        <div>Time: {selectedSaturdayMeeting.photo_upload_time || '—'}</div>
+                        {ev.file_size_kb && <div>Size: {ev.file_size_kb} KB</div>}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* Attendance Roster Table */}
+            <div>
+              <div style={{ fontSize: '0.78rem', fontWeight: 700, color: 'var(--text-secondary)', textTransform: 'uppercase', marginBottom: '0.4rem' }}>
+                Attendance Roster ({selectedSaturdayMeeting.attendanceList?.length || 0} Assigned Mentees)
+              </div>
+              <div className="table-responsive" style={{ maxHeight: '240px', overflowY: 'auto' }}>
+                <table className="table" style={{ margin: 0 }}>
+                  <thead>
+                    <tr>
+                      <th>Register No</th>
+                      <th>Mentee Name</th>
+                      <th>Status</th>
+                      <th>Points</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {(selectedSaturdayMeeting.attendanceList || []).map((att: any, idx: number) => {
+                      const isPresent = att.attendanceStatus === 'PRESENT';
+                      return (
+                        <tr key={idx}>
+                          <td style={{ fontWeight: 700 }}>{att.registerNumber}</td>
+                          <td>{att.studentName || 'Mentee'}</td>
+                          <td>
+                            <span className={`badge ${isPresent ? 'badge-success' : 'badge-danger'}`}>
+                              {att.attendanceStatus}
+                            </span>
+                          </td>
+                          <td style={{ fontWeight: 700, color: isPresent ? 'var(--tone-success-fg)' : 'var(--text-tertiary)' }}>
+                            {isPresent ? '+2 pts' : '0 pts'}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: '0.5rem' }}>
               <button
                 type="button"
-                className="btn btn-primary btn-sm"
-                onClick={() => handleDownloadOverallExcel()}
-                disabled={downloadExcelState === 'generating' || downloadExcelState === 'downloading'}
-                style={{
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: '0.45rem',
-                  backgroundColor: downloadExcelState === 'complete' ? '#059669' : '#0B2545',
-                  borderColor: downloadExcelState === 'complete' ? '#059669' : '#0B2545',
-                  fontWeight: 600,
+                className="btn btn-secondary"
+                onClick={() => {
+                  setShowSaturdayDetailsModal(false);
+                  setSelectedSaturdayMeeting(null);
                 }}
               >
-                {downloadExcelState === 'generating' || downloadExcelState === 'downloading' ? (
-                  <>
-                    <span className="spinner-border spinner-border-sm" style={{ width: 14, height: 14 }} />
-                    <span>{getDownloadButtonLabel()}</span>
-                  </>
-                ) : downloadExcelState === 'complete' ? (
-                  <>
-                    <CheckCircle2 size={16} />
-                    <span>Download Complete</span>
-                  </>
-                ) : (
-                  <>
-                    <Download size={16} />
-                    <span>Download Excel (.xlsx)</span>
-                  </>
-                )}
+                Close
               </button>
             </div>
           </div>

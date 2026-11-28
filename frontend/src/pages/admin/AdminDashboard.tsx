@@ -1,11 +1,42 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { api, ApiError, STUDENT_PAGE_SIZES } from '../../api/client';
 import { useToast } from '../../context/ToastContext';
 import { useAuth } from '../../context/AuthContext';
+import { useFeatureFlags } from '../../context/FeatureFlagsContext';
 import { Modal } from '../../components/common/Modal';
 import { EmptyState } from '../../components/common/EmptyState';
 import { Skeleton } from '../../components/common/Skeleton';
 import { StudentDetailsView } from '../common/StudentDetailsView';
+import { PageHeader } from '../../components/common/PageHeader';
+import { StatDetailsModal, type StatCardKey } from '../../components/admin/StatDetailsModal';
+import { AdminMentoringDashboard } from './AdminMentoringDashboard';
+import { AdminHodManagement } from './AdminHodManagement';
+import { AdminInternalMarks } from './AdminInternalMarks';
+import { AdminSubjectManagement } from './AdminSubjectManagement';
+import { AdminStudentDocuments } from './AdminStudentDocuments';
+import { AdminBulkUpload } from './AdminBulkUpload';
+import { EarlyWarningDashboard } from '../../components/earlyWarning/EarlyWarningDashboard';
+import { FollowUpCenter } from '../../components/followUps/FollowUpCenter';
+import { GrowthPlanCenter } from '../../components/growthPlan/GrowthPlanCenter';
+import { PlacementReadinessView } from '../../components/placement/PlacementReadinessView';
+import { CertificateCenter } from '../../components/certificates/CertificateCenter';
+import { NotificationCentre } from '../../components/notifications/NotificationCentre';
+import './SystemNotifications.css';
+import { ExportCentre } from '../../components/reports/ExportCentre';
+import { ExportDropdown } from '../../components/common/ExportDropdown';
+import { MentorCopilot } from '../../components/ai/MentorCopilot';
+import { BulkAssignMentees } from '../../components/mentorship/BulkAssignMentees';
+import { SnhDashboard } from '../../components/snh/SnhDashboard';
+import { AcademicYearPromotionCard } from './AcademicYearPromotionCard';
+import { useRowSelection } from '../../hooks/useRowSelection';
+import { BulkActionBar, type BulkBusyAction } from '../../components/bulk/BulkActionBar';
+import { BulkDeleteModal } from '../../components/bulk/BulkDeleteModal';
+import { SelectionCheckbox } from '../../components/bulk/SelectionCheckbox';
+import { facultyMatchesQuery } from '../../utils/facultySearch';
+import { studentMatchesQuery } from '../../utils/studentSearch';
+import { hasActiveMentor, mentorLabel } from '../../utils/studentMentor';
+import { renderBloodGroupOptions, normalizeBloodGroup } from '../../utils/bloodGroup';
 import {
   DashboardSkeleton,
   StudentsSkeleton,
@@ -51,6 +82,7 @@ import {
   ChevronLeft,
   ChevronRight,
   AlertTriangle,
+  ArrowRightLeft,
 } from 'lucide-react';
 
 interface AdminDashboardProps {
@@ -60,10 +92,17 @@ interface AdminDashboardProps {
 
 export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSelectTab }) => {
   const toast = useToast();
+  const navigate = useNavigate();
   const { user } = useAuth();
+  const { fiveDomainMentoringEnabled, refreshFeatureFlags } = useFeatureFlags();
   // Server-side authorisation is the real gate (the endpoint returns 403 for any
   // non-admin). This flag only keeps the control out of the UI for other roles.
   const isAdmin = user?.role === 'ADMIN';
+  // Mirrors `currentTab` for use inside `loadData` without adding it to that
+  // callback's dependency list (which would re-fetch the whole admin shell on
+  // every tab change). The mentoring dashboard loads its own college-wide data.
+  const currentTabRef = useRef(currentTab);
+  currentTabRef.current = currentTab;
   const [stats, setStats] = useState<any>(null);
   const [students, setStudents] = useState<any[]>([]);
   const [faculty, setFaculty] = useState<any[]>([]);
@@ -89,6 +128,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
 
   // Selected student for details view
   const [selectedStudentId, setSelectedStudentId] = useState<string | null>(null);
+  // Selected student for the Student Documents tab's dedicated viewer. Kept
+  // separate from `selectedStudentId` so the documents flow never redirects to
+  // the full Student Profile.
+  const [documentsStudent, setDocumentsStudent] = useState<any | null>(null);
 
   // Search & Filter
   const [searchQuery, setSearchQuery] = useState('');
@@ -111,6 +154,40 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
   const [directoryBatch, setDirectoryBatch] = useState('');
   const [directoryLoading, setDirectoryLoading] = useState(false);
   const [directoryError, setDirectoryError] = useState<string | null>(null);
+
+  // ── Faculty / Mentors + Mentor Assignment Desk search ──────────────────────
+  // Client-side over the already-loaded, role-scoped `faculty` list (the API
+  // returns only what this account may see). Kept separate from the Student
+  // Master directory search above. Neither screen paginates: the whole eligible
+  // set arrives in one request, so there is no page to reset on a query change.
+  const [facultySearch, setFacultySearch] = useState('');
+  const [mentorSearch, setMentorSearch] = useState('');
+
+  // ── Mentoring Records (counselling tab) search + pagination ────────────────
+  // Client-side over the already-loaded, role-scoped roster: the whole eligible
+  // set arrives in ONE request when the dashboard loads, so a keystroke never
+  // refetches the directory. The applied query is debounced (250 ms) so the
+  // table, the "Showing X of Y students" count and the pager all settle once
+  // typing stops, and the page snaps back to 1 whenever the query changes so a
+  // narrowed search can never land on an empty later page.
+  const [mentoringSearchInput, setMentoringSearchInput] = useState('');
+  const [mentoringSearch, setMentoringSearch] = useState('');
+  const [mentoringPage, setMentoringPage] = useState(1);
+  const [mentoringLimit, setMentoringLimit] = useState<number>(25);
+
+  useEffect(() => {
+    const handler = setTimeout(() => {
+      setMentoringSearch((prev) => (prev === mentoringSearchInput ? prev : mentoringSearchInput));
+      setMentoringPage(1);
+    }, 250);
+    return () => clearTimeout(handler);
+  }, [mentoringSearchInput]);
+
+  const clearMentoringSearch = useCallback(() => {
+    setMentoringSearchInput('');
+    setMentoringSearch('');
+    setMentoringPage(1);
+  }, []);
 
   // Search and the department/batch filters are resolved by the API so that they
   // cover the whole dataset, not just the rows already on screen. The backend
@@ -192,6 +269,15 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
   const [assignMenteesTarget, setAssignMenteesTarget] = useState<any | null>(null);
   // View Mentees modal state
   const [viewMenteesTarget, setViewMenteesTarget] = useState<any | null>(null);
+  // Bulk Upload & Assign Mentees modal state
+  const [showBulkAssign, setShowBulkAssign] = useState(false);
+  // Overview statistics-card drill-down: which card's records are open (null = closed).
+  const [statCard, setStatCard] = useState<StatCardKey | null>(null);
+
+  // A drill-down already open when Admin disables the feature must close too.
+  useEffect(() => {
+    if (!fiveDomainMentoringEnabled && statCard === 'mentoringSessions') setStatCard(null);
+  }, [fiveDomainMentoringEnabled, statCard]);
 
   // Form states
   const [newStudentForm, setNewStudentForm] = useState({
@@ -200,7 +286,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
     departmentId: '',
     batchId: '',
     username: '',
-    temporaryPassword: 'Password@123',
+    temporaryPassword: '',
     isActive: 1,
   });
 
@@ -211,7 +297,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
 
   // Reset password dialog state
   const [resetPasswordModalData, setResetPasswordModalData] = useState<{ studentId: string; registerNumber: string; studentName: string } | null>(null);
-  const [tempNewPassword, setTempNewPassword] = useState('Password@123');
+  const [tempNewPassword, setTempNewPassword] = useState('');
   const [showResetPasswordModal, setShowResetPasswordModal] = useState(false);
 
   // Edit Student Modal state
@@ -241,6 +327,28 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
   const [deletingStudent, setDeletingStudent] = useState(false);
   const [deleteFacultyTarget, setDeleteFacultyTarget] = useState<any | null>(null);
   const [deletingFaculty, setDeletingFaculty] = useState(false);
+
+  // ── Bulk selection (Student Master + Faculty / Mentors) ────────────────────
+  // Selection is keyed by record id (see useRowSelection), so it survives
+  // pagination and a data refresh and never "jumps" to a different record when
+  // row positions change. It is cleared whenever the eligible population
+  // changes (a filter is applied, or the tab is switched).
+  const studentSelection = useRowSelection();
+  const facultySelection = useRowSelection();
+  const [bulkBusy, setBulkBusy] = useState<BulkBusyAction>(null);
+  const [bulkDeleteScope, setBulkDeleteScope] = useState<'students' | 'faculty' | null>(null);
+  // Total eligible records for the current student filter (from the API), so
+  // "Select all" can offer the whole set rather than only the visible page.
+  const [studentEligibleTotal, setStudentEligibleTotal] = useState<number | null>(null);
+
+  // Faculty Department Reassignment — ADMIN only. The two-step dialog picks a
+  // new department, then shows an explicit confirmation. The backend keeps
+  // every existing mentee assignment intact; this admin later reassigns those
+  // mentees through the Mentor Reassignment desk.
+  const [reassignDeptTarget, setReassignDeptTarget] = useState<any | null>(null);
+  const [reassignDeptNewId, setReassignDeptNewId] = useState('');
+  const [reassignDeptStep, setReassignDeptStep] = useState<'select' | 'confirm'>('select');
+  const [savingReassignDept, setSavingReassignDept] = useState(false);
 
   const [newFacultyForm, setNewFacultyForm] = useState({
     username: '',
@@ -310,6 +418,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
   };
 
   const loadData = async () => {
+    // The college-wide mentoring dashboard is a self-contained screen with its
+    // own endpoints and loaders. Skip the admin shell fetch while it is active.
+    if (currentTabRef.current.startsWith('mentoring-')) {
+      setLoading(false);
+      return;
+    }
     setLoading(true);
     try {
       const [statsRes, studentsRes, facultyRes, deptsRes, batchesRes, auditRes, settingsRes, meetingsRes, notifsRes, schoolsRes, editReqsRes] =
@@ -447,7 +561,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
           departmentId: itDept?.id || '',
           batchId: batches[0]?.id || '',
           username: '',
-          temporaryPassword: 'Password@123',
+          temporaryPassword: '',
           isActive: 1,
         });
       } else {
@@ -465,7 +579,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
     try {
       const res = await api.students.resetPassword(resetPasswordModalData.studentId, tempNewPassword);
       if (res.success) {
-        toast.success(`Password for student ${resetPasswordModalData.registerNumber} (${resetPasswordModalData.studentName}) reset to: ${tempNewPassword}`);
+        const oneTimePassword =
+          (res.data as { newPassword?: string } | undefined)?.newPassword || tempNewPassword;
+        toast.success(`Password for student ${resetPasswordModalData.registerNumber} (${resetPasswordModalData.studentName}) reset to: ${oneTimePassword}`);
         setShowResetPasswordModal(false);
       } else {
         toast.error(res.message || 'Failed to reset password.');
@@ -536,10 +652,15 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
   const handleAddFaculty = async (e: React.FormEvent) => {
     e.preventDefault();
     try {
-      await api.admin.createFaculty(newFacultyForm);
+      const res = await api.admin.createFaculty(newFacultyForm);
       setShowAddFacultyModal(false);
       loadData();
-      toast.success('Faculty registered successfully.');
+      const temp = (res.data as { temporaryPassword?: string } | undefined)?.temporaryPassword;
+      toast.success(
+        temp
+          ? `Faculty registered successfully. One-time password: ${temp}`
+          : 'Faculty registered successfully.'
+      );
     } catch (err: any) {
       toast.error('Error creating faculty: ' + err.message);
     }
@@ -568,6 +689,38 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
       toast.success('Institutional Saturday meeting schedule updated.');
     } catch (err: any) {
       toast.error('Failed to update settings: ' + err.message);
+    }
+  };
+
+  // Handle Toggle Growth Plan
+  const handleToggleGrowthPlan = async () => {
+    const currentVal = settings.my_growth_plan_enabled || 'DISABLED';
+    const nextVal = currentVal === 'ENABLED' ? 'DISABLED' : 'ENABLED';
+    try {
+      await api.admin.updateSettings({ ...settingsForm, growthPlanSetting: nextVal });
+      setSettings((prev) => ({ ...prev, my_growth_plan_enabled: nextVal }));
+      toast.success(`My Growth Plan has been ${nextVal.toLowerCase()}.`);
+      loadData();
+    } catch (err: any) {
+      toast.error('Failed to update Growth Plan status: ' + err.message);
+    }
+  };
+
+  // Handle Toggle 5-Domain Mentoring (admin-only setting, JSON-backed)
+  const handleToggleFiveDomainMentoring = async () => {
+    const currentVal = settings.five_domain_mentoring_enabled || 'DISABLED';
+    const nextVal = currentVal === 'ENABLED' ? 'DISABLED' : 'ENABLED';
+    try {
+      await api.admin.updateSettings({
+        ...settingsForm,
+        fiveDomainMentoringEnabled: nextVal,
+      });
+      setSettings((prev) => ({ ...prev, five_domain_mentoring_enabled: nextVal }));
+      await refreshFeatureFlags();
+      toast.success(`5-Domain Mentoring has been ${nextVal.toLowerCase()}.`);
+      loadData();
+    } catch (err: any) {
+      toast.error('Failed to update 5-Domain Mentoring status: ' + err.message);
     }
   };
 
@@ -643,9 +796,198 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
     );
   };
 
-  // Reset student details view when sidebar tab changes
+  // ── Bulk action handlers (Student Master + Faculty / Mentors) ──────────────
+
+  /** Current student filter as query params, matching the directory request. */
+  const currentStudentFilterParams = (): Record<string, string> => ({
+    ...(directorySearch ? { search: directorySearch } : {}),
+    ...(directoryDept ? { departmentId: directoryDept } : {}),
+    ...(directoryBatch ? { batchId: directoryBatch } : {}),
+  });
+
+  /**
+   * "Select all": ask the server for every id matching the current filter within
+   * this user's scope, so the whole eligible set is selected — not just the
+   * rows on the visible page.
+   */
+  const handleSelectAllStudents = async () => {
+    setBulkBusy('select-all');
+    try {
+      const res = await api.students.selectionIds(currentStudentFilterParams());
+      if (res.success) {
+        studentSelection.replaceWith(res.data.ids);
+        setStudentEligibleTotal(res.data.total);
+        if (res.data.ids.length === 0) toast.info('No students match the current filters.');
+      } else {
+        toast.error(res.message || 'Could not select all students.');
+      }
+    } catch (err: any) {
+      toast.error(err.message || 'Could not select all students.');
+    } finally {
+      setBulkBusy(null);
+    }
+  };
+
+  const closeBulkDelete = () => {
+    if (bulkBusy === 'delete') return;
+    setBulkDeleteScope(null);
+  };
+
+  /** Confirm and run a bulk delete for whichever scope the dialog is showing. */
+  const handleConfirmBulkDelete = async () => {
+    if (!bulkDeleteScope) return;
+    const deletingStudents = bulkDeleteScope === 'students';
+    const ids = deletingStudents
+      ? Array.from(studentSelection.selected)
+      : Array.from(facultySelection.selected);
+    if (ids.length === 0) {
+      setBulkDeleteScope(null);
+      return;
+    }
+
+    setBulkBusy('delete');
+    try {
+      const res = deletingStudents
+        ? await api.students.bulkDelete(ids)
+        : await api.admin.bulkDeleteFaculty(ids);
+
+      if (res.success) {
+        const { summary, failed, deleted } = res.data;
+        if (summary.failed === 0) {
+          toast.success(res.message || `${summary.deleted} record(s) deleted permanently.`);
+        } else if (summary.deleted === 0) {
+          toast.error(res.message || 'No records could be deleted.', 'Bulk delete failed');
+        } else {
+          toast.warning(
+            res.message || `${summary.deleted} deleted, ${summary.failed} failed.`,
+            'Partial delete'
+          );
+        }
+        // Refresh the affected lists and drop exactly the records that were
+        // deleted; any that failed stay selected so they can be retried.
+        if (deletingStudents) {
+          await loadDirectory();
+          await loadData();
+          studentSelection.removeMany(deleted.map((d) => d.id));
+        } else {
+          await loadData();
+          facultySelection.removeMany(deleted.map((d) => d.id));
+        }
+      } else {
+        toast.error(res.message || 'Bulk delete failed.');
+      }
+    } catch (err: any) {
+      toast.error(err.message || 'Bulk delete failed.');
+    } finally {
+      setBulkBusy(null);
+      setBulkDeleteScope(null);
+    }
+  };
+
+  /** Download the selected records' documents as a single ZIP. */
+  const handleBulkDownloadDocuments = async () => {
+    const onFacultyTab = currentTab === 'faculty';
+    const ids = onFacultyTab
+      ? Array.from(facultySelection.selected)
+      : Array.from(studentSelection.selected);
+    if (ids.length === 0) return;
+
+    setBulkBusy('download');
+    try {
+      const result = onFacultyTab
+        ? await api.admin.bulkDownloadFacultyDocuments(ids)
+        : await api.students.bulkDownloadDocuments(ids);
+      if (result.hasDocuments) {
+        toast.success(result.message || 'Documents downloaded.');
+      } else {
+        // No archive was produced; explain why rather than offering an empty ZIP.
+        toast.info(result.message, 'Nothing to download');
+      }
+    } catch (err: any) {
+      toast.error(err.message || 'Bulk download failed.');
+    } finally {
+      setBulkBusy(null);
+    }
+  };
+
+  // A selected record's display fields, resolved from the loaded rosters so the
+  // confirmation dialog can name every record — including ones selected on a
+  // different page. Falls back to the raw id if a record is no longer loaded.
+  const bulkDeleteItems = (() => {
+    if (bulkDeleteScope === 'faculty') {
+      return Array.from(facultySelection.selected).map((id) => {
+        const f = faculty.find((x: any) => x.id === id);
+        return {
+          id,
+          primary: f?.full_name || f?.employee_id || id,
+          secondary: f
+            ? [f.employee_id ? `EMP ${f.employee_id}` : '', f.department_code]
+                .filter(Boolean)
+                .join(' · ')
+            : '',
+        };
+      });
+    }
+    const studentById = new Map(students.map((s: any) => [s.id, s]));
+    return Array.from(studentSelection.selected).map((id) => {
+      const s = studentById.get(id) || directoryRows.find((x: any) => x.id === id);
+      return {
+        id,
+        primary: s?.full_name || id,
+        secondary: s
+          ? [s.register_number, s.department_code].filter(Boolean).join(' · ')
+          : '',
+      };
+    });
+  })();
+
+  // Apply the confirmed faculty department reassignment. Only the Admin may do
+  // this (the backend rejects every other role), and existing mentee
+  // assignments are deliberately preserved — mentees are reassigned manually
+  // through the Mentor Reassignment desk afterwards.
+  const handleConfirmReassignDept = async () => {
+    if (!reassignDeptTarget) return;
+    if (!reassignDeptNewId || reassignDeptNewId === reassignDeptTarget.department_id) return;
+    setSavingReassignDept(true);
+    try {
+      const res = await api.admin.reassignFacultyDepartment(reassignDeptTarget.id, reassignDeptNewId);
+      toast.success(
+        res.message || 'Faculty department reassigned. Existing mentees remain assigned.'
+      );
+      setReassignDeptTarget(null);
+      setReassignDeptNewId('');
+      setReassignDeptStep('select');
+      loadData();
+    } catch (err: any) {
+      toast.error('Reassignment failed: ' + (err?.message || 'unknown error'));
+    } finally {
+      setSavingReassignDept(false);
+    }
+  };
+
+  // A filter change swaps the eligible population, so any prior selection would
+  // refer to a different set of records: clear it. Page changes deliberately do
+  // NOT clear the selection (it accumulates across pages).
+  useEffect(() => {
+    studentSelection.clear();
+    setStudentEligibleTotal(null);
+  }, [directorySearch, directoryDept, directoryBatch]);
+
+  // The faculty / mentor search narrows the eligible population the same way, so
+  // any prior selection would refer to rows that are now hidden: clear it on
+  // every query change. This keeps "Select All" and bulk delete/download scoped
+  // strictly to the results the user can currently see.
+  useEffect(() => {
+    facultySelection.clear();
+  }, [facultySearch]);
+
+  // Reset student details view and both selections when the sidebar tab changes
   useEffect(() => {
     setSelectedStudentId(null);
+    setDocumentsStudent(null);
+    setBulkDeleteScope(null);
+    studentSelection.clear();
+    facultySelection.clear();
     if (currentTab === 'identity-requests') {
       fetchEditRequests();
     }
@@ -656,6 +998,84 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
       <StudentDetailsView
         studentId={selectedStudentId}
         onBack={() => setSelectedStudentId(null)}
+      />
+    );
+  }
+
+  // College-wide mentoring dashboard. Rendered before the loading/error gates
+  // because it owns its own loader and its own error states.
+  if (currentTab.startsWith('mentoring-')) {
+    return (
+      <AdminMentoringDashboard
+        currentTab={currentTab}
+        onSelectTab={onSelectTab}
+        onOpenStudent={setSelectedStudentId}
+      />
+    );
+  }
+
+  // HOD Management tab. Also self-loading, so render before the gates too.
+  if (currentTab === 'hod-management') {
+    return <AdminHodManagement />;
+  }
+
+  // Early Warning System — consolidated at-risk dashboard (own loader/error
+  // states, so it renders before the shared gates). Admin may also edit the
+  // configurable severity rules inline. Attendance alerts are deferred.
+  if (currentTab === 'early-warning') {
+    return <EarlyWarningDashboard />;
+  }
+
+  // Smart Follow-up & Reminder (Step 9) — institution-wide follow-up centre.
+  // Self-loading, so it renders before the shared loading/error gates.
+  if (currentTab === 'follow-ups') {
+    return <FollowUpCenter />;
+  }
+
+  // Student Growth Plan (Step 10) — self-loading, institution-wide scope
+  // resolved and enforced by the server.
+  if (currentTab === 'growth-plans') {
+    return <GrowthPlanCenter />;
+  }
+
+  if (currentTab === 'placement-readiness') {
+    return <PlacementReadinessView />;
+  }
+
+  if (currentTab === 'certificates') {
+    return <CertificateCenter />;
+  }
+
+  // AI Mentor Copilot (Step 11) — structured advisory surface; every request
+  // re-checked server-side against this role's scope.
+  if (currentTab === 'ai-copilot') {
+    return <MentorCopilot />;
+  }
+
+  // Internal Marks tab (mark-entry window + correction queue). Self-loading.
+  if (currentTab === 'internal-marks') {
+    return <AdminInternalMarks />;
+  }
+
+  // Subject Management (Admin subject catalogue). Self-loading, so it is rendered
+  // before the shared loading/error gates that the main dashboard tabs use.
+  if (currentTab === 'subjects') {
+    return <AdminSubjectManagement />;
+  }
+
+  // Bulk Upload (Admin only - Students & Faculty .xlsx). Self-loading.
+  if (currentTab === 'bulk-upload') {
+    return <AdminBulkUpload />;
+  }
+
+  // Student Documents tab — dedicated document list + viewer. Selecting a
+  // student here renders `AdminStudentDocuments` (document list → viewer),
+  // never the full Student Profile. Self-loading, so render before the gates.
+  if (currentTab === 'documents' && documentsStudent) {
+    return (
+      <AdminStudentDocuments
+        student={documentsStudent}
+        onBack={() => setDocumentsStudent(null)}
       />
     );
   }
@@ -689,85 +1109,108 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
     return matchesSearch && matchesDept && matchesBatch;
   });
 
+  // Mentoring Records: filter + paginate the roster in memory (see the state
+  // block above). A blank query returns every student, so the default view is
+  // unchanged. `mentoringSafePage` clamps the page when a search shrinks the
+  // result set, so the table can never render an out-of-range empty page.
+  const mentoringMatches = students.filter((s) => studentMatchesQuery(s, mentoringSearch));
+  const mentoringTotalPages = Math.max(1, Math.ceil(mentoringMatches.length / mentoringLimit));
+  const mentoringSafePage = Math.min(mentoringPage, mentoringTotalPages);
+  const mentoringFrom = mentoringMatches.length === 0 ? 0 : (mentoringSafePage - 1) * mentoringLimit + 1;
+  const mentoringTo = Math.min(mentoringSafePage * mentoringLimit, mentoringMatches.length);
+  const mentoringRows = mentoringMatches.slice(
+    (mentoringSafePage - 1) * mentoringLimit,
+    mentoringSafePage * mentoringLimit
+  );
+
+  // Faculty / Mentor search: client-side over the already-loaded, role-scoped
+  // list. A blank query returns the full list, so the default view is unchanged.
+  // Both surfaces search the same vocabulary (name, employee ID, email,
+  // designation, department). There is no pagination on either screen — the
+  // whole eligible set arrives in one request — so nothing has to be reset.
+  const filteredFaculty = faculty.filter((f: any) => facultyMatchesQuery(f, facultySearch));
+  const filteredMentors = faculty.filter((f: any) => facultyMatchesQuery(f, mentorSearch));
+
+  // "About Us" shortcut in the Mentor Assignment search. Typing the exact phrase
+  // (case-insensitive, trimmed) surfaces an "About Us — View Page" result that
+  // opens the About Us page. An incomplete word ("Abou") must NOT trigger it, so
+  // this is an EXACT match; ordinary mentor search is completely unaffected.
+  const showAboutUsResult = mentorSearch.trim().toLowerCase() === 'about us';
+
+  // The official aggregate behind the clicked overview card, shown as the
+  // drill-down header. Values come straight from the stats endpoint, so the
+  // modal heading and the card can never disagree.
+  const statCardValue = statCard
+    ? ({
+        totalStudents: stats?.totalStudents,
+        totalFaculty: stats?.totalFaculty,
+        assignedMentees: stats?.assignedMentees,
+        unassignedStudents: stats?.unassignedStudents,
+        activeArrears: stats?.activeArrears,
+        mentoringSessions: stats?.counsellingSessions,
+        uploadedDocuments: stats?.uploadedDocuments,
+      }[statCard] ?? 0)
+    : 0;
+
   return (
     <div>
       {/* Overview Tab */}
       {currentTab === 'overview' && (
         <div>
-          {/* Stat Cards - 7 Real MongoDB Aggregations */}
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '1.25rem', marginBottom: '1.5rem' }}>
-            <div className="stat-card">
-              <div className="stat-icon" style={{ backgroundColor: '#EEF2F6', color: '#0B2545' }}>
-                <GraduationCap size={24} />
+          <PageHeader
+            eyebrow="Administration"
+            title="Admin Dashboard"
+            subtitle="College-wide mentoring, faculty and compliance statistics at a glance."
+          />
+          {/* Stat Cards — 7 real aggregations. Each card is a drill-down into the
+              records behind its number (see StatDetailsModal). */}
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(200px, 100%), 1fr))', gap: '1.25rem', marginBottom: '1.5rem' }}>
+            {(
+              [
+                { key: 'totalStudents', label: 'Total Students', value: stats?.totalStudents ?? 0, icon: <GraduationCap size={24} />, iconBg: 'var(--primary-lighter)', iconColor: 'var(--primary)' },
+                { key: 'totalFaculty', label: 'Total Faculty', value: stats?.totalFaculty ?? 0, icon: <Users size={24} />, iconBg: 'var(--tone-info-bg)', iconColor: 'var(--tone-info-fg)' },
+                { key: 'assignedMentees', label: 'Assigned Mentees', value: stats?.assignedMentees ?? 0, icon: <UserCheck size={24} />, iconBg: 'var(--tone-success-bg)', iconColor: 'var(--tone-success-fg)' },
+                { key: 'unassignedStudents', label: 'Unassigned Students', value: stats?.unassignedStudents ?? 0, icon: <UserPlus size={24} />, iconBg: 'var(--tone-warning-bg)', iconColor: 'var(--tone-warning-fg)' },
+                { key: 'activeArrears', label: 'Active Arrears', value: stats?.activeArrears ?? 0, icon: <AlertCircle size={24} />, iconBg: 'var(--tone-danger-bg)', iconColor: 'var(--tone-danger-fg)' },
+                { key: 'mentoringSessions', label: 'Mentoring Sessions', value: stats?.counsellingSessions ?? 0, icon: <BookOpen size={24} />, iconBg: 'var(--tone-violet-bg)', iconColor: 'var(--tone-violet-fg)' },
+                { key: 'uploadedDocuments', label: 'Uploaded Documents', value: stats?.uploadedDocuments ?? 0, icon: <FileText size={24} />, iconBg: 'var(--tone-gold-bg)', iconColor: 'var(--accent-text)' },
+              ] as {
+                key: StatCardKey;
+                label: string;
+                value: number;
+                icon: React.ReactNode;
+                iconBg: string;
+                iconColor: string;
+              }[]
+            ).filter((card) => fiveDomainMentoringEnabled || card.key !== 'mentoringSessions').map((card) => (
+              <div
+                key={card.key}
+                className="stat-card stat-card--clickable"
+                role="button"
+                tabIndex={0}
+                aria-label={`View ${card.label} records`}
+                title={`View ${card.label} records`}
+                onClick={() => setStatCard(card.key)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    setStatCard(card.key);
+                  }
+                }}
+              >
+                <div className="stat-icon" style={{ backgroundColor: card.iconBg, color: card.iconColor }}>
+                  {card.icon}
+                </div>
+                <div className="stat-info">
+                  <h3>{card.label}</h3>
+                  <div className="stat-value">{card.value}</div>
+                </div>
+                <ChevronRight size={16} className="stat-card-chevron" aria-hidden="true" />
               </div>
-              <div className="stat-info">
-                <h3>Total Students</h3>
-                <div className="stat-value">{stats?.totalStudents ?? 0}</div>
-              </div>
-            </div>
-
-            <div className="stat-card">
-              <div className="stat-icon" style={{ backgroundColor: '#EFF6FF', color: '#1D4ED8' }}>
-                <Users size={24} />
-              </div>
-              <div className="stat-info">
-                <h3>Total Faculty</h3>
-                <div className="stat-value">{stats?.totalFaculty ?? 0}</div>
-              </div>
-            </div>
-
-            <div className="stat-card">
-              <div className="stat-icon" style={{ backgroundColor: '#ECFDF5', color: '#059669' }}>
-                <UserCheck size={24} />
-              </div>
-              <div className="stat-info">
-                <h3>Assigned Mentees</h3>
-                <div className="stat-value">{stats?.assignedMentees ?? 0}</div>
-              </div>
-            </div>
-
-            <div className="stat-card">
-              <div className="stat-icon" style={{ backgroundColor: '#FFFBEB', color: '#D97706' }}>
-                <UserPlus size={24} />
-              </div>
-              <div className="stat-info">
-                <h3>Unassigned Students</h3>
-                <div className="stat-value">{stats?.unassignedStudents ?? 0}</div>
-              </div>
-            </div>
-
-            <div className="stat-card">
-              <div className="stat-icon" style={{ backgroundColor: '#FEF2F2', color: '#DC2626' }}>
-                <AlertCircle size={24} />
-              </div>
-              <div className="stat-info">
-                <h3>Active Arrears</h3>
-                <div className="stat-value">{stats?.activeArrears ?? 0}</div>
-              </div>
-            </div>
-
-            <div className="stat-card">
-              <div className="stat-icon" style={{ backgroundColor: '#F5F3FF', color: '#7C3AED' }}>
-                <BookOpen size={24} />
-              </div>
-              <div className="stat-info">
-                <h3>Counselling Sessions</h3>
-                <div className="stat-value">{stats?.counsellingSessions ?? 0}</div>
-              </div>
-            </div>
-
-            <div className="stat-card">
-              <div className="stat-icon" style={{ backgroundColor: '#FEF3C7', color: '#B45309' }}>
-                <FileText size={24} />
-              </div>
-              <div className="stat-info">
-                <h3>Uploaded Documents</h3>
-                <div className="stat-value">{stats?.uploadedDocuments ?? 0}</div>
-              </div>
-            </div>
+            ))}
           </div>
 
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1.5rem', marginBottom: '1.5rem' }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(300px, 100%), 1fr))', gap: '1.5rem', marginBottom: '1.5rem' }}>
             {/* Saturday Meeting Compliance */}
             <div className="card">
               <div className="card-header">
@@ -776,20 +1219,20 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
               </div>
               <div style={{ padding: '0.5rem 0' }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '0.75rem' }}>
-                  <span style={{ color: '#64748B', fontSize: '0.9rem' }}>Configured Meeting Day:</span>
-                  <strong style={{ color: '#0B2545' }}>Every Saturday (Fixed)</strong>
+                  <span style={{ color: 'var(--color-slate-500)', fontSize: '0.9rem' }}>Configured Meeting Day:</span>
+                  <strong style={{ color: 'var(--heading)' }}>Every Saturday (Fixed)</strong>
                 </div>
                 <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '0.75rem' }}>
-                  <span style={{ color: '#64748B', fontSize: '0.9rem' }}>Meeting Time:</span>
-                  <strong style={{ color: '#0B2545' }}>{settings.saturday_meeting_time || '10:30 AM'}</strong>
+                  <span style={{ color: 'var(--color-slate-500)', fontSize: '0.9rem' }}>Meeting Time:</span>
+                  <strong style={{ color: 'var(--heading)' }}>{settings.saturday_meeting_time || '10:30 AM'}</strong>
                 </div>
                 <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '0.75rem' }}>
-                  <span style={{ color: '#64748B', fontSize: '0.9rem' }}>Configured Venue:</span>
-                  <strong style={{ color: '#0B2545' }}>{settings.saturday_meeting_location || 'Faculty Cabin'}</strong>
+                  <span style={{ color: 'var(--color-slate-500)', fontSize: '0.9rem' }}>Configured Venue:</span>
+                  <strong style={{ color: 'var(--heading)' }}>{settings.saturday_meeting_location || 'Faculty Cabin'}</strong>
                 </div>
-                <div style={{ display: 'flex', justifyContent: 'space-between', paddingTop: '0.75rem', borderTop: '1px solid #F1F5F9' }}>
-                  <span style={{ color: '#64748B', fontSize: '0.9rem' }}>Completed Saturday Sessions:</span>
-                  <strong style={{ color: '#059669' }}>{stats?.totalMeetings || 0} Sessions</strong>
+                <div style={{ display: 'flex', justifyContent: 'space-between', paddingTop: '0.75rem', borderTop: '1px solid var(--color-slate-100)' }}>
+                  <span style={{ color: 'var(--color-slate-500)', fontSize: '0.9rem' }}>Completed Saturday Sessions:</span>
+                  <strong style={{ color: 'var(--tone-success-fg)' }}>{stats?.totalMeetings || 0} Sessions</strong>
                 </div>
               </div>
             </div>
@@ -799,7 +1242,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
               <div className="card-header">
                 <h3 className="card-title"><Settings size={18} /> Administrative Operations</h3>
               </div>
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem' }}>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(240px, 100%), 1fr))', gap: '0.75rem' }}>
                 <button
                   className="btn btn-primary"
                   onClick={() => setShowAddStudentModal(true)}
@@ -821,13 +1264,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
                 >
                   <UserCog size={16} /> Reassign Mentor
                 </button>
-                <button
-                  className="btn btn-secondary"
-                  onClick={() => api.reports.downloadCsv()}
-                  style={{ justifyContent: 'flex-start' }}
-                >
-                  <Download size={16} /> Export Student CSV
-                </button>
+                <ExportDropdown
+                  onExport={async (fmt) => {
+                    await api.reports.exportStudents({ format: fmt });
+                  }}
+                  label="Export Student Roster"
+                />
               </div>
             </div>
           </div>
@@ -855,21 +1297,21 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
                 <tbody>
                   {!stats?.recentActivities || stats.recentActivities.length === 0 ? (
                     <tr>
-                      <td colSpan={6} style={{ textAlign: 'center', padding: '2rem', color: '#64748B' }}>
+                      <td colSpan={6} style={{ textAlign: 'center', padding: '2rem', color: 'var(--color-slate-500)' }}>
                         No audit activities recorded.
                       </td>
                     </tr>
                   ) : (
                     stats.recentActivities.map((a: any) => (
                       <tr key={a.id}>
-                        <td style={{ fontSize: '0.75rem', color: '#64748B' }}>
+                        <td style={{ fontSize: '0.75rem', color: 'var(--color-slate-500)' }}>
                           {new Date(a.created_at).toLocaleString()}
                         </td>
                         <td style={{ fontWeight: 600 }}>{a.user_name || 'System'}</td>
                         <td><span className="badge badge-primary">{a.role || 'ADMIN'}</span></td>
                         <td><strong>{a.action}</strong></td>
                         <td>{a.entity}</td>
-                        <td style={{ fontSize: '0.78rem', color: '#475569' }}>
+                        <td style={{ fontSize: '0.78rem', color: 'var(--color-slate-600)' }}>
                           {a.entity_id ? `ID: ${a.entity_id}` : '-'}
                         </td>
                       </tr>
@@ -885,20 +1327,29 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
       {/* Student Master Tab */}
       {currentTab === 'students' && (
         <div>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.25rem', flexWrap: 'wrap', gap: '0.75rem' }}>
-            <h2 style={{ fontSize: '1.25rem', fontWeight: 800, color: '#0B2545' }}>
-              Institutional Student Directory ({directoryTotal.toLocaleString()} Students)
-            </h2>
-            <button className="btn btn-primary btn-sm" onClick={() => setShowAddStudentModal(true)}>
-              <Plus size={16} /> Add Student with Permanent ID
-            </button>
-          </div>
+          <PageHeader
+            eyebrow="Administration"
+            title={`Institutional Student Directory (${directoryTotal.toLocaleString()} Students)`}
+            actions={
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                <ExportDropdown
+                  onExport={async (fmt) => {
+                    await api.reports.exportStudents({ format: fmt, departmentId: directoryDept || undefined });
+                  }}
+                  label="Export Students"
+                />
+                <button className="btn btn-primary btn-sm" onClick={() => setShowAddStudentModal(true)}>
+                  <Plus size={16} /> Add Student with Permanent ID
+                </button>
+              </div>
+            }
+          />
 
           {/* Filters Bar */}
           <div className="card" style={{ padding: '1rem', marginBottom: '1.25rem' }}>
             <div style={{ display: 'flex', gap: '1rem', flexWrap: 'wrap' }}>
               <div style={{ flex: 1, minWidth: '220px', position: 'relative' }}>
-                <Search size={16} style={{ position: 'absolute', left: '10px', top: '10px', color: '#94A3B8' }} />
+                <Search size={16} style={{ position: 'absolute', left: '10px', top: '10px', color: 'var(--color-slate-400)' }} />
                 <input
                   type="text"
                   className="form-control"
@@ -941,12 +1392,50 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
             </div>
           </div>
 
+          {/* Bulk actions for the current selection (shown only when ≥1 row is
+              selected). `Select all` resolves the whole eligible set server-side. */}
+          <BulkActionBar
+            count={studentSelection.count}
+            totalEligible={studentEligibleTotal ?? directoryTotal}
+            allSelected={
+              studentSelection.count > 0 &&
+              studentSelection.count === (studentEligibleTotal ?? directoryTotal)
+            }
+            itemNoun="student"
+            busy={bulkBusy}
+            onSelectAll={handleSelectAllStudents}
+            onClear={studentSelection.clear}
+            onDelete={() => setBulkDeleteScope('students')}
+            onDownload={handleBulkDownloadDocuments}
+          />
+
           {/* Students Table */}
           <div className="card" style={{ padding: 0 }}>
             <div className="table-responsive desktop-only">
               <table className="table">
                 <thead>
                   <tr>
+                    <th className="bulk-select-cell">
+                      <SelectionCheckbox
+                        checked={
+                          directoryRows.length > 0 &&
+                          directoryRows.every((s: any) => studentSelection.has(s.id))
+                        }
+                        indeterminate={studentSelection.isPartiallySelected(
+                          directoryRows.map((s: any) => s.id)
+                        )}
+                        onChange={() => {
+                          const pageIds = directoryRows.map((s: any) => s.id);
+                          if (studentSelection.isAllSelected(pageIds)) {
+                            studentSelection.removeMany(pageIds);
+                          } else {
+                            studentSelection.addMany(pageIds);
+                          }
+                        }}
+                        aria-label="Select all students on this page"
+                        disabled={directoryRows.length === 0}
+                      />
+                    </th>
                     <th>Register Number</th>
                     <th>Student Name & ID</th>
                     <th>Department & Batch</th>
@@ -961,7 +1450,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
                 <tbody>
                   {directoryRows.length === 0 ? (
                     <tr>
-                      <td colSpan={9} style={{ padding: '1.5rem', border: 'none' }}>
+                      <td colSpan={10} style={{ padding: '1.5rem', border: 'none' }}>
                         <EmptyState
                           icon={<GraduationCap size={28} />}
                           title={directoryLoading ? 'Loading Students...' : 'No Students Found'}
@@ -980,11 +1469,18 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
                     </tr>
                   ) : (
                     directoryRows.map((s) => (
-                    <tr key={s.id}>
-                      <td style={{ fontWeight: 700, color: '#0B2545' }}>{s.register_number}</td>
+                    <tr key={s.id} className={studentSelection.has(s.id) ? 'row-selected' : undefined}>
+                      <td className="bulk-select-cell">
+                        <SelectionCheckbox
+                          checked={studentSelection.has(s.id)}
+                          onChange={() => studentSelection.toggle(s.id)}
+                          aria-label={`Select student ${s.full_name}`}
+                        />
+                      </td>
+                      <td style={{ fontWeight: 700, color: 'var(--heading)' }}>{s.register_number}</td>
                       <td>
                         <strong>{s.full_name}</strong>
-                        <div style={{ fontSize: '0.72rem', color: '#64748B' }}>ID: {s.id}</div>
+                        <div style={{ fontSize: '0.72rem', color: 'var(--color-slate-500)' }}>ID: {s.id}</div>
                       </td>
                       <td>
                         {s.department_code} • {s.batch_name}
@@ -1007,7 +1503,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
                         </button>
                       </td>
                       <td>
-                        {s.current_mentor_name ? (
+                        {hasActiveMentor(s) ? (
                           <span className="badge badge-success">{s.current_mentor_name}</span>
                         ) : (
                           <span className="badge badge-warning">Unassigned</span>
@@ -1031,7 +1527,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
                           <button
                             className="btn btn-secondary btn-sm"
                             title="Edit Student Profile"
-                            style={{ backgroundColor: '#EFF6FF', color: '#2563EB', border: '1px solid #BFDBFE' }}
+                            style={{ backgroundColor: 'var(--surface-tint)', color: 'var(--tone-info-fg)', border: '1px solid var(--tone-info-border)' }}
                             onClick={() => {
                               setEditStudentTarget(s);
                               setEditStudentForm({
@@ -1042,7 +1538,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
                                 mobileNumber: s.mobile_number || '',
                                 email: s.email || '',
                                 residentialType: s.residential_type || 'DAY_SCHOLAR',
-                                bloodGroup: s.blood_group || '',
+                                bloodGroup: normalizeBloodGroup(s.blood_group) || '',
                                 dob: s.dob ? s.dob.split('T')[0] : '',
                                 address: s.address || '',
                                 fatherName: s.father_name || '',
@@ -1065,7 +1561,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
                                 registerNumber: s.register_number,
                                 studentName: s.full_name,
                               });
-                              setTempNewPassword('Password@123');
+                              setTempNewPassword('');
                               setShowResetPasswordModal(true);
                             }}
                           >
@@ -1074,7 +1570,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
                           <button
                             className="btn btn-pdf btn-sm"
                             title="Download Official PDF"
-                            onClick={() => api.pdf.downloadStudentPdf(s.id, `KSRCE_Mentee_${s.register_number}_Dossier.pdf`)}
+                            onClick={() => api.pdf.downloadStudentPdf(s.id, `KSRCE_Mentee_${s.register_number}_Dossier.pdf`).catch((err) => toast.error(`Could not download the dossier: ${err?.message || 'Unknown error.'}`))}
                           >
                             <FileText size={13} /> PDF
                           </button>
@@ -1082,9 +1578,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
                             className="btn btn-sm"
                             style={{
                               padding: '0.35rem 0.6rem',
-                              backgroundColor: '#FEF2F2',
-                              color: '#DC2626',
-                              border: '1px solid #FECACA',
+                              backgroundColor: 'var(--tone-danger-bg)',
+                              color: 'var(--tone-danger-fg)',
+                              border: '1px solid var(--tone-danger-border)',
                               borderRadius: '6px',
                               cursor: 'pointer',
                               display: 'flex',
@@ -1107,7 +1603,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
             {/* Mobile Cards View */}
             <div className="mobile-only" style={{ flexDirection: 'column', gap: '0.85rem', padding: '0.85rem' }}>
               {directoryRows.length === 0 ? (
-                <div style={{ padding: '1.5rem', textAlign: 'center', color: '#64748B' }}>
+                <div style={{ padding: '1.5rem', textAlign: 'center', color: 'var(--color-slate-500)' }}>
                   {directoryLoading ? 'Loading students...' : directoryError || 'No students found.'}
                 </div>
               ) : (
@@ -1118,20 +1614,25 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
                     style={{
                       padding: '1rem',
                       borderRadius: '12px',
-                      border: '1px solid #E2E8F0',
-                      boxShadow: '0 2px 6px rgba(0,0,0,0.04)',
-                      background: '#ffffff',
+                      border: studentSelection.has(s.id) ? '1px solid var(--color-gold-500)' : '1px solid var(--border-color)',
+                      boxShadow: 'var(--shadow-sm)',
+                      background: studentSelection.has(s.id) ? 'var(--table-row-selected)' : 'var(--surface)',
                     }}
                   >
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '0.5rem' }}>
-                      <div>
-                        <div style={{ fontSize: '0.85rem', fontWeight: 800, color: '#0B2545', letterSpacing: '0.5px' }}>
+                    <div style={{ display: 'flex', alignItems: 'flex-start', gap: '0.6rem', marginBottom: '0.5rem' }}>
+                      <SelectionCheckbox
+                        checked={studentSelection.has(s.id)}
+                        onChange={() => studentSelection.toggle(s.id)}
+                        aria-label={`Select student ${s.full_name}`}
+                      />
+                      <div style={{ flex: 1, minWidth: 0 }}>
+                        <div style={{ fontSize: '0.85rem', fontWeight: 800, color: 'var(--heading)', letterSpacing: '0.5px' }}>
                           {s.register_number}
                         </div>
-                        <div style={{ fontSize: '1.05rem', fontWeight: 700, color: '#1E293B', marginTop: '1px' }}>
+                        <div style={{ fontSize: '1.05rem', fontWeight: 700, color: 'var(--color-slate-800)', marginTop: '1px' }}>
                           {s.full_name}
                         </div>
-                        <div style={{ fontSize: '0.78rem', color: '#64748B' }}>
+                        <div style={{ fontSize: '0.78rem', color: 'var(--color-slate-500)' }}>
                           {s.department_code} • {s.batch_name}
                         </div>
                       </div>
@@ -1145,17 +1646,17 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
                       </div>
                     </div>
 
-                    <div style={{ background: '#F8FAFC', padding: '0.65rem 0.85rem', borderRadius: '8px', fontSize: '0.8rem', display: 'flex', flexDirection: 'column', gap: '0.35rem', margin: '0.65rem 0' }}>
+                    <div style={{ background: 'var(--color-slate-50)', padding: '0.65rem 0.85rem', borderRadius: '8px', fontSize: '0.8rem', display: 'flex', flexDirection: 'column', gap: '0.35rem', margin: '0.65rem 0' }}>
                       <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                        <span style={{ color: '#64748B' }}>Assigned Mentor:</span>
-                        <strong>{s.current_mentor_name || 'Unassigned'}</strong>
+                        <span style={{ color: 'var(--color-slate-500)' }}>Assigned Mentor:</span>
+                        <strong>{mentorLabel(s)}</strong>
                       </div>
                       <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                        <span style={{ color: '#64748B' }}>Profile Setup:</span>
+                        <span style={{ color: 'var(--color-slate-500)' }}>Profile Setup:</span>
                         <span>{s.profile_completed === 1 ? '✓ Completed' : '⚠ Pending'}</span>
                       </div>
                       <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                        <span style={{ color: '#64748B' }}>Saturday Sessions:</span>
+                        <span style={{ color: 'var(--color-slate-500)' }}>Saturday Sessions:</span>
                         <strong>{s.completed_meetings_count || 0} Completed</strong>
                       </div>
                     </div>
@@ -1181,7 +1682,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
                             mobileNumber: s.mobile_number || '',
                             email: s.email || '',
                             residentialType: s.residential_type || 'DAY_SCHOLAR',
-                            bloodGroup: s.blood_group || '',
+                            bloodGroup: normalizeBloodGroup(s.blood_group) || '',
                             dob: s.dob ? s.dob.split('T')[0] : '',
                             address: s.address || '',
                             fatherName: s.father_name || '',
@@ -1192,13 +1693,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
                             newPassword: '',
                           });
                         }}
-                        style={{ minHeight: '44px', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.35rem', fontWeight: 600, backgroundColor: '#EFF6FF', color: '#2563EB', border: '1px solid #BFDBFE', borderRadius: '8px' }}
+                        style={{ minHeight: '44px', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.35rem', fontWeight: 600, backgroundColor: 'var(--surface-tint)', color: 'var(--tone-info-fg)', border: '1px solid var(--tone-info-border)', borderRadius: '8px' }}
                       >
                         <Edit size={15} /> Edit
                       </button>
                       <button
                         className="btn btn-pdf btn-sm"
-                        onClick={() => api.pdf.downloadStudentPdf(s.id, `KSRCE_Mentee_${s.register_number}_Dossier.pdf`)}
+                        onClick={() => api.pdf.downloadStudentPdf(s.id, `KSRCE_Mentee_${s.register_number}_Dossier.pdf`).catch((err) => toast.error(`Could not download the dossier: ${err?.message || 'Unknown error.'}`))}
                         style={{ minHeight: '44px', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.35rem', fontWeight: 600 }}
                       >
                         <FileText size={15} /> PDF
@@ -1207,10 +1708,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
                         className="btn btn-sm"
                         onClick={() => {
                           setResetPasswordModalData({ studentId: s.id, registerNumber: s.register_number, studentName: s.full_name });
-                          setTempNewPassword('Password@123');
+                          setTempNewPassword('');
                           setShowResetPasswordModal(true);
                         }}
-                        style={{ minHeight: '44px', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.35rem', fontWeight: 600, backgroundColor: '#F8FAFC', color: '#475569', border: '1px solid #E2E8F0', borderRadius: '8px' }}
+                        style={{ minHeight: '44px', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.35rem', fontWeight: 600, backgroundColor: 'var(--color-slate-50)', color: 'var(--color-slate-600)', border: '1px solid var(--border-color)', borderRadius: '8px' }}
                       >
                         <Key size={15} /> Reset Pwd
                       </button>
@@ -1228,13 +1729,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
                 justifyContent: 'space-between',
                 alignItems: 'center',
                 padding: '0.75rem 1rem',
-                borderTop: '1px solid #e2e8f0',
-                backgroundColor: '#f8fafc',
+                borderTop: '1px solid var(--border-color)',
+                backgroundColor: 'var(--surface-hover)',
                 flexWrap: 'wrap',
                 gap: '0.5rem',
               }}
             >
-              <div style={{ fontSize: '0.85rem', color: '#64748b' }}>
+              <div style={{ fontSize: '0.85rem', color: 'var(--color-slate-500)' }}>
                 Showing <strong>{directoryFrom.toLocaleString()}&ndash;{directoryTo.toLocaleString()}</strong> of{' '}
                 <strong>{directoryTotal.toLocaleString()}</strong> students
                 {directoryTotalPages > 1 && (
@@ -1279,14 +1780,75 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
       {/* Faculty Directory Tab */}
       {currentTab === 'faculty' && (
         <div>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.25rem', flexWrap: 'wrap', gap: '0.75rem' }}>
-            <h2 style={{ fontSize: '1.25rem', fontWeight: 800, color: '#0B2545' }}>
-              Faculty &amp; Mentor Master ({faculty.length} Faculty Members)
-            </h2>
-            <button className="btn btn-primary btn-sm" onClick={() => setShowAddFacultyModal(true)}>
-              <Plus size={16} /> Add Faculty Member
-            </button>
+          <PageHeader
+            eyebrow="Administration"
+            title={`Faculty & Mentor Master (${faculty.length} Faculty Members)`}
+            actions={
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                <ExportDropdown
+                  onExport={async (fmt) => {
+                    await api.reports.exportFaculty({ format: fmt });
+                  }}
+                  label="Export Faculty"
+                />
+                <button className="btn btn-primary btn-sm" onClick={() => setShowAddFacultyModal(true)}>
+                  <Plus size={16} /> Add Faculty Member
+                </button>
+              </div>
+            }
+          />
+
+          {/* Faculty / Mentors search — client-side over the already-loaded,
+              role-scoped list. Matches name, employee ID, email, designation
+              and department; partial and case-insensitive. */}
+          <div className="card" style={{ padding: '1rem', marginBottom: '1.25rem' }}>
+            <div style={{ display: 'flex', gap: '1rem', flexWrap: 'wrap', alignItems: 'center' }}>
+              <div style={{ flex: 1, minWidth: '240px', position: 'relative' }}>
+                <Search size={16} style={{ position: 'absolute', left: '10px', top: '10px', color: 'var(--color-slate-400)' }} />
+                <input
+                  type="text"
+                  className="form-control"
+                  style={{ paddingLeft: '2rem', paddingRight: '2.25rem' }}
+                  placeholder="Search by name, employee ID, or email..."
+                  value={facultySearch}
+                  onChange={(e) => setFacultySearch(e.target.value)}
+                  aria-label="Search faculty by name, employee ID, email, designation or department"
+                />
+                {facultySearch.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setFacultySearch('')}
+                    aria-label="Clear faculty search"
+                    title="Clear search"
+                    style={{ position: 'absolute', right: '6px', top: '50%', transform: 'translateY(-50%)', background: 'none', border: 'none', cursor: 'pointer', padding: '4px', display: 'flex', alignItems: 'center', color: 'var(--color-slate-400)', lineHeight: 0 }}
+                  >
+                    <X size={15} />
+                  </button>
+                )}
+              </div>
+              <div style={{ fontSize: '0.85rem', color: 'var(--color-slate-500)' }} aria-live="polite">
+                {facultySearch.trim().length > 0
+                  ? `Showing ${filteredFaculty.length} of ${faculty.length} faculty member${faculty.length === 1 ? '' : 's'}`
+                  : `${faculty.length} faculty member${faculty.length === 1 ? '' : 's'}`}
+              </div>
+            </div>
           </div>
+
+          {/* Bulk actions for the selected faculty / mentor records. A Faculty
+              record IS the mentor record here, so one action covers both. */}
+          <BulkActionBar
+            count={facultySelection.count}
+            totalEligible={filteredFaculty.length}
+            allSelected={
+              facultySelection.count > 0 && facultySelection.count === filteredFaculty.length
+            }
+            itemNoun="faculty member"
+            busy={bulkBusy}
+            onSelectAll={() => facultySelection.replaceWith(filteredFaculty.map((f: any) => f.id))}
+            onClear={facultySelection.clear}
+            onDelete={() => setBulkDeleteScope('faculty')}
+            onDownload={handleBulkDownloadDocuments}
+          />
 
           <div className="card" style={{ padding: 0 }}>
             {/* Desktop Table View */}
@@ -1294,6 +1856,27 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
               <table className="table">
                 <thead>
                   <tr>
+                    <th className="bulk-select-cell">
+                      <SelectionCheckbox
+                        checked={
+                          filteredFaculty.length > 0 &&
+                          filteredFaculty.every((f: any) => facultySelection.has(f.id))
+                        }
+                        indeterminate={facultySelection.isPartiallySelected(
+                          filteredFaculty.map((f: any) => f.id)
+                        )}
+                        onChange={() => {
+                          const allIds = filteredFaculty.map((f: any) => f.id);
+                          if (facultySelection.isAllSelected(allIds)) {
+                            facultySelection.removeMany(allIds);
+                          } else {
+                            facultySelection.addMany(allIds);
+                          }
+                        }}
+                        aria-label="Select all faculty members in the current results"
+                        disabled={filteredFaculty.length === 0}
+                      />
+                    </th>
                     <th>Emp ID</th>
                     <th>Faculty Name</th>
                     <th>Department</th>
@@ -1305,24 +1888,33 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
                   </tr>
                 </thead>
                 <tbody>
-                  {faculty.length === 0 ? (
+                  {filteredFaculty.length === 0 ? (
                     <tr>
-                      <td colSpan={8} style={{ textAlign: 'center', padding: '2.5rem', color: '#64748B' }}>
-                        No faculty members available.
+                      <td colSpan={9} style={{ textAlign: 'center', padding: '2.5rem', color: 'var(--color-slate-500)' }}>
+                        {facultySearch.trim().length > 0
+                          ? 'No matching faculty found'
+                          : 'No faculty members available.'}
                       </td>
                     </tr>
                   ) : (
-                    faculty.map((f) => (
-                    <tr key={f.id}>
+                    filteredFaculty.map((f) => (
+                    <tr key={f.id} className={facultySelection.has(f.id) ? 'row-selected' : undefined}>
+                      <td className="bulk-select-cell">
+                        <SelectionCheckbox
+                          checked={facultySelection.has(f.id)}
+                          onChange={() => facultySelection.toggle(f.id)}
+                          aria-label={`Select faculty ${f.full_name}`}
+                        />
+                      </td>
                       <td style={{ fontWeight: 700 }}>{f.employee_id}</td>
                       <td>
                         <strong>{f.full_name}</strong>
-                        <div style={{ fontSize: '0.75rem', color: '#64748B' }}>{f.email}</div>
+                        <div style={{ fontSize: '0.75rem', color: 'var(--color-slate-500)' }}>{f.email}</div>
                       </td>
                       <td>{f.department_code || 'CSE'}</td>
                       <td>
                         {f.designation}
-                        <div style={{ fontSize: '0.75rem', color: '#64748B' }}>{f.cabin_location || '-'}</div>
+                        <div style={{ fontSize: '0.75rem', color: 'var(--color-slate-500)' }}>{f.cabin_location || '-'}</div>
                       </td>
                       <td>{f.phone_number || '-'}</td>
                       {/* ── Assigned Mentees column ── */}
@@ -1333,15 +1925,15 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
                             style={{ background: 'none', border: 'none', padding: 0, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '0.3rem' }}
                             title={`View mentees of ${f.full_name}`}
                           >
-                            <Eye size={13} style={{ color: '#1D4ED8' }} />
-                            <strong style={{ color: f.mentee_count > 0 ? '#0B2545' : '#94A3B8', fontSize: '0.875rem' }}>
+                            <Eye size={13} style={{ color: 'var(--primary)' }} />
+                            <strong style={{ color: f.mentee_count > 0 ? 'var(--text-primary)' : 'var(--text-muted)', fontSize: '0.875rem' }}>
                               {f.mentee_count || 0} Mentee{f.mentee_count !== 1 ? 's' : ''}
                             </strong>
                           </button>
                           {f.is_active === 1 && (
                             <button
                               className="btn btn-sm"
-                              style={{ fontSize: '0.72rem', padding: '0.25rem 0.6rem', background: '#EFF6FF', color: '#1D4ED8', border: '1px solid #BFDBFE', display: 'flex', alignItems: 'center', gap: '0.3rem' }}
+                              style={{ fontSize: '0.72rem', padding: '0.25rem 0.6rem', background: 'rgba(59, 130, 246, 0.12)', color: 'var(--primary)', border: '1px solid rgba(59, 130, 246, 0.28)', display: 'flex', alignItems: 'center', gap: '0.3rem' }}
                               onClick={() => setAssignMenteesTarget(f)}
                               title={`Assign students to ${f.full_name}`}
                             >
@@ -1366,10 +1958,33 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
                           <button
                             className="btn btn-sm"
                             style={{
+                              fontSize: '0.72rem',
                               padding: '0.35rem 0.6rem',
-                              backgroundColor: '#FEF2F2',
-                              color: '#DC2626',
-                              border: '1px solid #FECACA',
+                              background: 'rgba(139, 92, 246, 0.12)',
+                              color: 'var(--tone-info-fg)',
+                              border: '1px solid rgba(139, 92, 246, 0.28)',
+                              borderRadius: '6px',
+                              cursor: 'pointer',
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: '0.3rem',
+                            }}
+                            title={`Reassign department for ${f.full_name}`}
+                            onClick={() => {
+                              setReassignDeptTarget(f);
+                              setReassignDeptNewId('');
+                              setReassignDeptStep('select');
+                            }}
+                          >
+                            <ArrowRightLeft size={13} /> Reassign Dept
+                          </button>
+                          <button
+                            className="btn btn-sm"
+                            style={{
+                              padding: '0.35rem 0.6rem',
+                              backgroundColor: 'var(--tone-danger-bg)',
+                              color: 'var(--tone-danger-fg)',
+                              border: '1px solid var(--tone-danger-border)',
                               borderRadius: '6px',
                               cursor: 'pointer',
                               display: 'flex',
@@ -1391,58 +2006,65 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
 
             {/* Mobile Cards View */}
             <div className="mobile-only" style={{ flexDirection: 'column', gap: '0.85rem', padding: '0.85rem' }}>
-              {faculty.length === 0 ? (
-                <div style={{ textAlign: 'center', padding: '2rem', color: '#64748B' }}>
-                  No faculty members available.
+              {filteredFaculty.length === 0 ? (
+                <div style={{ textAlign: 'center', padding: '2rem', color: 'var(--color-slate-500)' }}>
+                  {facultySearch.trim().length > 0
+                    ? 'No matching faculty found'
+                    : 'No faculty members available.'}
                 </div>
               ) : (
-                faculty.map((f) => (
+                filteredFaculty.map((f) => (
                   <div
                     key={f.id}
                     className="card"
                     style={{
                       padding: '1rem',
                       borderRadius: '12px',
-                      border: '1px solid #E2E8F0',
-                      boxShadow: '0 2px 6px rgba(0,0,0,0.04)',
-                      background: '#ffffff',
+                      border: facultySelection.has(f.id) ? '1px solid var(--color-gold-500)' : '1px solid var(--border-color)',
+                      boxShadow: 'var(--shadow-sm)',
+                      background: facultySelection.has(f.id) ? 'var(--table-row-selected)' : 'var(--surface)',
                     }}
                   >
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '0.5rem' }}>
-                      <div>
-                        <div style={{ fontSize: '0.72rem', fontWeight: 700, color: '#64748B', letterSpacing: '0.5px' }}>
+                    <div style={{ display: 'flex', alignItems: 'flex-start', gap: '0.6rem', marginBottom: '0.5rem' }}>
+                      <SelectionCheckbox
+                        checked={facultySelection.has(f.id)}
+                        onChange={() => facultySelection.toggle(f.id)}
+                        aria-label={`Select faculty ${f.full_name}`}
+                      />
+                      <div style={{ flex: 1, minWidth: 0 }}>
+                        <div style={{ fontSize: '0.72rem', fontWeight: 700, color: 'var(--color-slate-500)', letterSpacing: '0.5px' }}>
                           EMP: {f.employee_id}
                         </div>
-                        <div style={{ fontSize: '1.05rem', fontWeight: 700, color: '#0B2545', marginTop: '1px' }}>
+                        <div style={{ fontSize: '1.05rem', fontWeight: 700, color: 'var(--heading)', marginTop: '1px' }}>
                           {f.full_name}
                         </div>
-                        <div style={{ fontSize: '0.76rem', color: '#64748B' }}>{f.email}</div>
+                        <div style={{ fontSize: '0.76rem', color: 'var(--color-slate-500)' }}>{f.email}</div>
                       </div>
                       <span className={`badge ${f.is_active ? 'badge-success' : 'badge-danger'}`}>
                         {f.is_active ? 'Active' : 'Inactive'}
                       </span>
                     </div>
 
-                    <div style={{ background: '#F8FAFC', padding: '0.75rem', borderRadius: '8px', fontSize: '0.82rem', display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.4rem', margin: '0.65rem 0' }}>
+                    <div style={{ background: 'var(--color-slate-50)', padding: '0.75rem', borderRadius: '8px', fontSize: '0.82rem', display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.4rem', margin: '0.65rem 0' }}>
                       <div>
-                        <span style={{ color: '#64748B', fontSize: '0.75rem', display: 'block' }}>Department</span>
+                        <span style={{ color: 'var(--color-slate-500)', fontSize: '0.75rem', display: 'block' }}>Department</span>
                         <strong>{f.department_code || 'IT'}</strong>
                       </div>
                       <div>
-                        <span style={{ color: '#64748B', fontSize: '0.75rem', display: 'block' }}>Designation</span>
+                        <span style={{ color: 'var(--color-slate-500)', fontSize: '0.75rem', display: 'block' }}>Designation</span>
                         <strong>{f.designation || 'Faculty'}</strong>
                       </div>
                       <div>
-                        <span style={{ color: '#64748B', fontSize: '0.75rem', display: 'block' }}>Cabin</span>
+                        <span style={{ color: 'var(--color-slate-500)', fontSize: '0.75rem', display: 'block' }}>Cabin</span>
                         <strong>{f.cabin_location || 'IT Lab'}</strong>
                       </div>
                       <div>
-                        <span style={{ color: '#64748B', fontSize: '0.75rem', display: 'block' }}>Contact</span>
+                        <span style={{ color: 'var(--color-slate-500)', fontSize: '0.75rem', display: 'block' }}>Contact</span>
                         <strong>{f.phone_number || '-'}</strong>
                       </div>
                       <div style={{ gridColumn: '1 / -1', borderTop: '1px dashed #E2E8F0', paddingTop: '0.4rem', marginTop: '0.2rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                        <span style={{ color: '#64748B', fontSize: '0.78rem' }}>Assigned Mentees</span>
-                        <strong style={{ color: '#1D4ED8', fontSize: '0.95rem' }}>{f.mentee_count || 0} Students</strong>
+                        <span style={{ color: 'var(--color-slate-500)', fontSize: '0.78rem' }}>Assigned Mentees</span>
+                        <strong style={{ color: 'var(--tone-info-fg)', fontSize: '0.95rem' }}>{f.mentee_count || 0} Students</strong>
                       </div>
                     </div>
 
@@ -1465,6 +2087,29 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
                         </button>
                       )}
                     </div>
+                    <button
+                      className="btn btn-sm"
+                      onClick={() => {
+                        setReassignDeptTarget(f);
+                        setReassignDeptNewId('');
+                        setReassignDeptStep('select');
+                      }}
+                      style={{
+                        marginTop: '0.5rem',
+                        width: '100%',
+                        minHeight: '44px',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        gap: '0.35rem',
+                        fontWeight: 600,
+                        background: 'var(--surface-tint)',
+                        color: 'var(--tone-info-fg)',
+                        border: '1px solid #DDD6FE',
+                      }}
+                    >
+                      <ArrowRightLeft size={15} /> Reassign Department
+                    </button>
                   </div>
                 ))
               )}
@@ -1500,14 +2145,15 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
       {/* Academic Departments Master Tab */}
       {currentTab === 'departments' && (
         <div>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.25rem' }}>
-            <h2 style={{ fontSize: '1.25rem', fontWeight: 800, color: '#0B2545' }}>
-              Academic Departments Master ({departments.length} Departments)
-            </h2>
-            <button className="btn btn-primary btn-sm" onClick={() => setShowAddDeptModal(true)}>
-              <Plus size={16} /> Add Department
-            </button>
-          </div>
+          <PageHeader
+            eyebrow="Administration"
+            title={`Academic Departments Master (${departments.length} Departments)`}
+            actions={
+              <button className="btn btn-primary btn-sm" onClick={() => setShowAddDeptModal(true)}>
+                <Plus size={16} /> Add Department
+              </button>
+            }
+          />
 
           <div className="card">
             <div className="table-responsive">
@@ -1523,14 +2169,14 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
                 <tbody>
                   {departments.length === 0 ? (
                     <tr>
-                      <td colSpan={4} style={{ textAlign: 'center', padding: '2.5rem', color: '#64748B' }}>
+                      <td colSpan={4} style={{ textAlign: 'center', padding: '2.5rem', color: 'var(--color-slate-500)' }}>
                         No departments found.
                       </td>
                     </tr>
                   ) : (
                     departments.map((d) => (
                       <tr key={d.id}>
-                        <td style={{ fontWeight: 700, color: '#0B2545' }}>
+                        <td style={{ fontWeight: 700, color: 'var(--heading)' }}>
                           <span className="badge badge-primary">{d.code}</span>
                         </td>
                         <td><strong>{d.name}</strong></td>
@@ -1549,16 +2195,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
       {/* Mentor Reassignment Desk Tab */}
       {currentTab === 'reassignment' && (
         <div>
-          <div style={{ marginBottom: '1.25rem' }}>
-            <h2 style={{ fontSize: '1.25rem', fontWeight: 800, color: '#0B2545' }}>
-              Institutional Mentor Reassignment Desk
-            </h2>
-            <p style={{ fontSize: '0.85rem', color: '#64748B' }}>
-              Enforces the Cardinal Rule: <strong>Student Data is Permanent</strong>. When Mentor A is changed to Mentor B, all academic, meeting, and counselling records are preserved.
-            </p>
-          </div>
+          <PageHeader
+            eyebrow="Administration"
+            title="Institutional Mentor Reassignment Desk"
+            subtitle={<>Enforces the Cardinal Rule: <strong>Student Data is Permanent</strong>. When Mentor A is changed to Mentor B, all academic, meeting, and mentoring records are preserved.</>}
+          />
 
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1.5rem' }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(300px, 100%), 1fr))', gap: '1.5rem' }}>
             <div className="card" style={{ borderLeft: '4px solid #C59B27' }}>
               <div className="card-header">
                 <h3 className="card-title"><UserCog size={18} /> Execute Mentor Reassignment</h3>
@@ -1629,14 +2272,14 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
               </form>
             </div>
 
-            <div className="card" style={{ backgroundColor: '#F8FAFC' }}>
+            <div className="card" style={{ backgroundColor: 'var(--color-slate-50)' }}>
               <div className="card-header">
                 <h3 className="card-title"><CheckCircle2 size={18} /> Institutional Guarantee</h3>
               </div>
-              <ul style={{ paddingLeft: '1.25rem', fontSize: '0.85rem', color: '#475569', lineHeight: 1.8 }}>
+              <ul style={{ paddingLeft: '1.25rem', fontSize: '0.85rem', color: 'var(--color-slate-600)', lineHeight: 1.8 }}>
                 <li><strong>Permanent Student ID</strong>: Student retains the exact same ID and Register Number.</li>
                 <li><strong>Academic Persistence</strong>: 10th/12th, Cut-off, and Semesters 1-8 CGPA/arrears remain 100% untouched.</li>
-                <li><strong>Past Counselling Preservation</strong>: Prior counselling entries made by old mentors remain intact.</li>
+                <li><strong>Past Mentoring Preservation</strong>: Prior mentoring entries made by old mentors remain intact.</li>
                 <li><strong>Saturday Meetings Record</strong>: Past Saturday meeting records retain previous mentor references.</li>
                 <li><strong>Audited Transition</strong>: Old assignment status becomes <code>COMPLETED</code>; new assignment becomes <code>ACTIVE</code>.</li>
               </ul>
@@ -1647,58 +2290,182 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
 
       {/* Saturday Settings Tab */}
       {currentTab === 'saturday-settings' && (
-        <div style={{ maxWidth: '650px' }}>
-          <div style={{ marginBottom: '1.25rem' }}>
-            <h2 style={{ fontSize: '1.25rem', fontWeight: 800, color: '#0B2545' }}>
-              Institutional Saturday Meeting Configuration
-            </h2>
-            <p style={{ fontSize: '0.85rem', color: '#64748B' }}>
-              Saturday is institutionally fixed. Mentors and students automatically follow this configured schedule.
-            </p>
+        <div style={{ maxWidth: '680px', display: 'flex', flexDirection: 'column', gap: '2rem' }}>
+          <div>
+            <PageHeader
+              eyebrow="Administration"
+              title="Institutional Saturday Meeting Configuration"
+              subtitle={<>Saturday is institutionally fixed. Mentors and students automatically follow this configured schedule.</>}
+            />
+
+            <div className="card">
+              <form onSubmit={handleUpdateSettings}>
+                <div className="form-group">
+                  <label className="form-label">Fixed Meeting Day</label>
+                  <input
+                    type="text"
+                    className="form-control"
+                    value={settingsForm.meetingDay}
+                    disabled
+                    style={{ backgroundColor: 'var(--color-slate-100)' }}
+                  />
+                  <span style={{ fontSize: '0.72rem', color: 'var(--color-slate-500)' }}>Institutional policy dictates Saturday is fixed.</span>
+                </div>
+
+                <div className="form-group">
+                  <label className="form-label">Configured Meeting Time</label>
+                  <input
+                    type="text"
+                    className="form-control"
+                    value={settingsForm.meetingTime}
+                    onChange={(e) => setSettingsForm({ ...settingsForm, meetingTime: e.target.value })}
+                    placeholder="e.g. 10:30 AM"
+                    required
+                  />
+                </div>
+
+                <div className="form-group">
+                  <label className="form-label">Default Meeting Venue / Location</label>
+                  <input
+                    type="text"
+                    className="form-control"
+                    value={settingsForm.meetingLocation}
+                    onChange={(e) => setSettingsForm({ ...settingsForm, meetingLocation: e.target.value })}
+                    placeholder="e.g. Faculty Cabin / Mentoring Room"
+                    required
+                  />
+                </div>
+
+                <button type="submit" className="btn btn-primary" style={{ padding: '0.65rem 1.5rem' }}>
+                  Save Saturday Configuration
+                </button>
+              </form>
+            </div>
           </div>
 
-          <div className="card">
-            <form onSubmit={handleUpdateSettings}>
-              <div className="form-group">
-                <label className="form-label">Fixed Meeting Day</label>
-                <input
-                  type="text"
-                  className="form-control"
-                  value={settingsForm.meetingDay}
-                  disabled
-                  style={{ backgroundColor: '#F1F5F9' }}
-                />
-                <span style={{ fontSize: '0.72rem', color: '#64748B' }}>Institutional policy dictates Saturday is fixed.</span>
+          <div>
+            <PageHeader
+              eyebrow="Institutional Feature Access Control"
+              title="My Growth Plan – Institutional Access Control"
+              subtitle={<>Enable or disable the My Growth Plan feature across student and mentor dashboards. Default status is DISABLED.</>}
+            />
+
+            <div className="card" style={{ padding: '1.5rem' }}>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '1rem', flexWrap: 'wrap', gap: '0.75rem' }}>
+                <div>
+                  <h4 style={{ margin: '0 0 0.25rem', fontSize: '1rem', fontWeight: 600 }}>My Growth Plan Status</h4>
+                  <p style={{ margin: 0, fontSize: '0.82rem', color: 'var(--color-slate-500)' }}>
+                    Controls student goal setting, semester tracking, and mentor growth-plan reviews.
+                  </p>
+                </div>
+                <div>
+                  <span
+                    className={`badge ${settings.my_growth_plan_enabled === 'ENABLED' ? 'badge-success' : 'badge-danger'}`}
+                    style={{ fontSize: '0.85rem', padding: '0.35rem 0.85rem', textTransform: 'uppercase', letterSpacing: '0.05em' }}
+                  >
+                    {settings.my_growth_plan_enabled === 'ENABLED' ? 'ENABLED' : 'DISABLED'}
+                  </span>
+                </div>
               </div>
 
-              <div className="form-group">
-                <label className="form-label">Configured Meeting Time</label>
-                <input
-                  type="text"
-                  className="form-control"
-                  value={settingsForm.meetingTime}
-                  onChange={(e) => setSettingsForm({ ...settingsForm, meetingTime: e.target.value })}
-                  placeholder="e.g. 10:30 AM"
-                  required
-                />
+              <div
+                style={{
+                  padding: '0.85rem 1rem',
+                  borderRadius: '6px',
+                  marginBottom: '1.25rem',
+                  backgroundColor: settings.my_growth_plan_enabled === 'ENABLED' ? 'var(--tone-success-bg)' : 'var(--tone-danger-bg)',
+                  border: `1px solid ${settings.my_growth_plan_enabled === 'ENABLED' ? 'var(--tone-success-border)' : 'var(--tone-danger-border)'}`,
+                  color: settings.my_growth_plan_enabled === 'ENABLED' ? 'var(--tone-success-fg)' : 'var(--tone-danger-fg)',
+                  fontSize: '0.85rem',
+                  lineHeight: 1.5,
+                }}
+              >
+                {settings.my_growth_plan_enabled === 'ENABLED' ? (
+                  <>
+                    <strong>Feature is currently Active.</strong> Students can view and update their career growth plans, semester milestones, and skill roadmaps. Mentors can track assigned mentees' progress.
+                  </>
+                ) : (
+                  <>
+                    <strong>Feature is currently Disabled.</strong> My Growth Plan is hidden from Student and Mentor dashboard navigations, and direct API endpoints are locked (403 Forbidden). Existing data is fully preserved.
+                  </>
+                )}
               </div>
 
-              <div className="form-group">
-                <label className="form-label">Default Meeting Venue / Location</label>
-                <input
-                  type="text"
-                  className="form-control"
-                  value={settingsForm.meetingLocation}
-                  onChange={(e) => setSettingsForm({ ...settingsForm, meetingLocation: e.target.value })}
-                  placeholder="e.g. Faculty Cabin / Mentoring Room"
-                  required
-                />
-              </div>
-
-              <button type="submit" className="btn btn-primary" style={{ padding: '0.65rem 1.5rem' }}>
-                Save Saturday Configuration
+              <button
+                type="button"
+                className={`btn ${settings.my_growth_plan_enabled === 'ENABLED' ? 'btn-danger' : 'btn-primary'}`}
+                onClick={handleToggleGrowthPlan}
+                style={{ padding: '0.65rem 1.5rem', fontWeight: 600 }}
+              >
+                {settings.my_growth_plan_enabled === 'ENABLED' ? 'Disable My Growth Plan' : 'Enable My Growth Plan'}
               </button>
-            </form>
+            </div>
+          </div>
+
+          <div>
+            <PageHeader
+              eyebrow="Institutional Feature Access Control"
+              title="5-Domain Mentoring – Institutional Access Control"
+              subtitle={<>Enable or disable the complete 5-Domain Mentoring feature across all role dashboards. Default status is DISABLED.</>}
+            />
+
+            <div className="card" style={{ padding: '1.5rem' }}>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '1rem', flexWrap: 'wrap', gap: '0.75rem' }}>
+                <div>
+                  <h4 style={{ margin: '0 0 0.25rem', fontSize: '1rem', fontWeight: 600 }}>5-Domain Mentoring Status</h4>
+                  <p style={{ margin: 0, fontSize: '0.82rem', color: 'var(--color-slate-500)' }}>
+                    Controls mentoring records, the mentoring desk, mentoring history and related navigation for every role.
+                  </p>
+                </div>
+                <div>
+                  <span
+                    className={`badge ${settings.five_domain_mentoring_enabled === 'ENABLED' ? 'badge-success' : 'badge-danger'}`}
+                    style={{ fontSize: '0.85rem', padding: '0.35rem 0.85rem', textTransform: 'uppercase', letterSpacing: '0.05em' }}
+                  >
+                    {settings.five_domain_mentoring_enabled === 'ENABLED' ? 'ENABLED' : 'DISABLED'}
+                  </span>
+                </div>
+              </div>
+
+              <div
+                style={{
+                  padding: '0.85rem 1rem',
+                  borderRadius: '6px',
+                  marginBottom: '1.25rem',
+                  backgroundColor: settings.five_domain_mentoring_enabled === 'ENABLED' ? 'var(--tone-success-bg)' : 'var(--tone-danger-bg)',
+                  border: `1px solid ${settings.five_domain_mentoring_enabled === 'ENABLED' ? 'var(--tone-success-border)' : 'var(--tone-danger-border)'}`,
+                  color: settings.five_domain_mentoring_enabled === 'ENABLED' ? 'var(--tone-success-fg)' : 'var(--tone-danger-fg)',
+                  fontSize: '0.85rem',
+                  lineHeight: 1.5,
+                }}
+              >
+                {settings.five_domain_mentoring_enabled === 'ENABLED' ? (
+                  <>
+                    <strong>Feature is currently Active.</strong> Authorized roles can see 5-Domain Mentoring again; all historical records remain intact.
+                  </>
+                ) : (
+                  <>
+                    <strong>Feature is currently Disabled.</strong> Navigation and dashboard entry points are hidden for all roles and direct 5-domain record API access is blocked (403 Forbidden). Existing records are preserved. Saturday Meetings are unaffected.
+                  </>
+                )}
+              </div>
+
+              <button
+                type="button"
+                className={`btn ${settings.five_domain_mentoring_enabled === 'ENABLED' ? 'btn-danger' : 'btn-primary'}`}
+                onClick={handleToggleFiveDomainMentoring}
+                style={{ padding: '0.65rem 1.5rem', fontWeight: 600 }}
+              >
+                {settings.five_domain_mentoring_enabled === 'ENABLED' ? 'Disable 5-Domain Mentoring' : 'Enable 5-Domain Mentoring'}
+              </button>
+            </div>
+          </div>
+
+          {/* Academic-year promotion: the Admin-only confirmation that lets class
+              assignments move to the next session (kept in System Settings so it
+              sits with the other institutional controls). */}
+          <div>
+            <AcademicYearPromotionCard />
           </div>
         </div>
       )}
@@ -1706,11 +2473,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
       {/* Audit Trail Tab */}
       {currentTab === 'audit-trail' && (
         <div>
-          <div style={{ marginBottom: '1.25rem' }}>
-            <h2 style={{ fontSize: '1.25rem', fontWeight: 800, color: '#0B2545' }}>
-              Institutional Compliance & Security Audit Logs
-            </h2>
-          </div>
+          <PageHeader
+            eyebrow="Administration"
+            title="Institutional Compliance & Security Audit Logs"
+          />
 
           <div className="card">
             <div className="table-responsive">
@@ -1729,14 +2495,14 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
                 <tbody>
                   {auditLogs.length === 0 ? (
                     <tr>
-                      <td colSpan={7} style={{ textAlign: 'center', padding: '2.5rem', color: '#64748B' }}>
+                      <td colSpan={7} style={{ textAlign: 'center', padding: '2.5rem', color: 'var(--color-slate-500)' }}>
                         No audit records logged.
                       </td>
                     </tr>
                   ) : (
                     auditLogs.map((log) => (
                     <tr key={log.id}>
-                      <td style={{ fontSize: '0.75rem', color: '#64748B' }}>
+                      <td style={{ fontSize: '0.75rem', color: 'var(--color-slate-500)' }}>
                         {new Date(log.created_at).toLocaleString()}
                       </td>
                       <td style={{ fontWeight: 600 }}>{log.user_name || log.username || 'System'}</td>
@@ -1744,7 +2510,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
                       <td><span className="badge badge-info">{log.action}</span></td>
                       <td>{log.entity}</td>
                       <td style={{ fontSize: '0.78rem' }}>{log.entity_id || '-'}</td>
-                      <td style={{ fontSize: '0.72rem', color: '#94A3B8' }}>{log.ip_address || '127.0.0.1'}</td>
+                      <td style={{ fontSize: '0.72rem', color: 'var(--text-tertiary)' }}>{log.ip_address || '127.0.0.1'}</td>
                     </tr>
                   ))
                 )}
@@ -1758,14 +2524,18 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
       {/* Reports Tab */}
       {currentTab === 'reports' && (
         <div>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.25rem' }}>
-            <h2 style={{ fontSize: '1.25rem', fontWeight: 800, color: '#0B2545' }}>
-              Institutional Reports & Exports
-            </h2>
-            <button className="btn btn-secondary" onClick={() => api.reports.downloadCsv()}>
-              <Download size={16} /> Download Full Mentee CSV
-            </button>
-          </div>
+          <PageHeader
+            eyebrow="Administration"
+            title="Institutional Reports & Exports"
+            actions={
+              <ExportDropdown
+                onExport={async (fmt) => {
+                  await api.reports.exportStudents({ format: fmt });
+                }}
+                label="Export Mentee Roster"
+              />
+            }
+          />
 
           <div className="card">
             <div className="card-header">
@@ -1798,22 +2568,27 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
               </table>
             </div>
           </div>
+
+          <ExportCentre
+            eyebrow="Institution-wide"
+            title="Export Centre"
+            subtitle="Download role-scoped reports generated from the same services the dashboards read."
+          />
         </div>
       )}
 
       {/* Feeder Schools Directory Tab */}
       {currentTab === 'schools' && (
         <div>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.25rem' }}>
-            <h2 style={{ fontSize: '1.25rem', fontWeight: 800, color: '#0B2545' }}>
-              Institutional Feeder Schools Directory ({schools.length} Schools)
-            </h2>
-          </div>
+          <PageHeader
+            eyebrow="Administration"
+            title={`Institutional Feeder Schools Directory (${schools.length} Schools)`}
+          />
 
           <div className="card" style={{ padding: '1rem', marginBottom: '1.25rem' }}>
             <div style={{ display: 'flex', gap: '1rem', flexWrap: 'wrap' }}>
               <div style={{ flex: 1, minWidth: '240px', position: 'relative' }}>
-                <Search size={16} style={{ position: 'absolute', left: '10px', top: '10px', color: '#94A3B8' }} />
+                <Search size={16} style={{ position: 'absolute', left: '10px', top: '10px', color: 'var(--color-slate-400)' }} />
                 <input
                   type="text"
                   className="form-control"
@@ -1864,7 +2639,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
                     })
                     .map((s, idx) => (
                       <tr key={s._id || s.id || idx}>
-                        <td style={{ fontWeight: 700, color: '#0B2545' }}>SCH-{(idx + 1).toString().padStart(3, '0')}</td>
+                        <td style={{ fontWeight: 700, color: 'var(--heading)' }}>SCH-{(idx + 1).toString().padStart(3, '0')}</td>
                         <td style={{ fontWeight: 600 }}>{s.schoolName || s.name}</td>
                         <td>{s.city}</td>
                         <td>{s.district}</td>
@@ -1882,18 +2657,138 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
       {/* Mentor Assignment Tab */}
       {currentTab === 'assignment' && (
         <div>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.25rem' }}>
-            <h2 style={{ fontSize: '1.25rem', fontWeight: 800, color: '#0B2545' }}>
-              Mentor Assignment Desk
-            </h2>
+          <PageHeader
+            eyebrow="Administration"
+            title="Mentor Assignment Desk"
+            actions={
+              <button
+                type="button"
+                className="btn btn-gold btn-sm"
+                onClick={() => setShowBulkAssign(true)}
+              >
+                <ArrowRightLeft size={16} /> Bulk Assign Mentees
+              </button>
+            }
+          />
+
+          {/* Mentor search — same client-side matcher over the already-loaded,
+              role-scoped roster. Matches mentor name, employee ID, email,
+              designation and department. */}
+          <div className="card" style={{ padding: '1rem', marginBottom: '1.25rem' }}>
+            <div style={{ display: 'flex', gap: '1rem', flexWrap: 'wrap', alignItems: 'center' }}>
+              <div style={{ flex: 1, minWidth: '240px', position: 'relative' }}>
+                <Search size={16} style={{ position: 'absolute', left: '10px', top: '10px', color: 'var(--color-slate-400)' }} />
+                <input
+                  type="text"
+                  className="form-control"
+                  style={{ paddingLeft: '2rem', paddingRight: '2.25rem' }}
+                  placeholder="Search by name, employee ID, or email... (try “About Us”)"
+                  value={mentorSearch}
+                  onChange={(e) => setMentorSearch(e.target.value)}
+                  onKeyDown={(e) => {
+                    // Enter on the exact "About Us" query opens the About Us page,
+                    // mirroring selecting the visible result below. An incomplete
+                    // query never triggers this.
+                    if (e.key === 'Enter' && showAboutUsResult) {
+                      e.preventDefault();
+                      navigate('/about');
+                    }
+                  }}
+                  aria-label="Search mentors by name, employee ID, email, designation or department. Type About Us to open the About Us page."
+                />
+                {mentorSearch.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setMentorSearch('')}
+                    aria-label="Clear mentor search"
+                    title="Clear search"
+                    style={{ position: 'absolute', right: '6px', top: '50%', transform: 'translateY(-50%)', background: 'none', border: 'none', cursor: 'pointer', padding: '4px', display: 'flex', alignItems: 'center', color: 'var(--color-slate-400)', lineHeight: 0 }}
+                  >
+                    <X size={15} />
+                  </button>
+                )}
+              </div>
+              <div style={{ fontSize: '0.85rem', color: 'var(--color-slate-500)' }} aria-live="polite">
+                {mentorSearch.trim().length > 0
+                  ? `Showing ${filteredMentors.length} of ${faculty.length} mentor${faculty.length === 1 ? '' : 's'}`
+                  : `${faculty.length} mentor${faculty.length === 1 ? '' : 's'}`}
+              </div>
+            </div>
           </div>
 
-          <div className="card" style={{ padding: '1.25rem', marginBottom: '1.25rem', backgroundColor: '#EFF6FF', border: '1px solid #BFDBFE' }}>
+          {/* "About Us" search result. Appears only for the exact query so it
+              never interferes with ordinary mentor search. */}
+          {showAboutUsResult && (
+            <div className="card" style={{ padding: '0.4rem', marginBottom: '1.25rem' }}>
+              <div
+                style={{
+                  fontSize: '0.72rem',
+                  fontWeight: 700,
+                  textTransform: 'uppercase',
+                  letterSpacing: '0.06em',
+                  color: 'var(--color-slate-400)',
+                  padding: '0.35rem 0.6rem 0.2rem',
+                }}
+              >
+                Pages
+              </div>
+              <button
+                type="button"
+                onClick={() => navigate('/about')}
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '0.75rem',
+                  width: '100%',
+                  textAlign: 'left',
+                  background: 'none',
+                  border: 'none',
+                  borderRadius: '8px',
+                  padding: '0.6rem',
+                  cursor: 'pointer',
+                }}
+                onMouseEnter={(e) => {
+                  e.currentTarget.style.background = 'var(--color-navy-50)';
+                }}
+                onMouseLeave={(e) => {
+                  e.currentTarget.style.background = 'none';
+                }}
+              >
+                <span
+                  aria-hidden="true"
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    width: '32px',
+                    height: '32px',
+                    borderRadius: '8px',
+                    backgroundColor: 'var(--color-navy-50)',
+                    color: 'var(--heading)',
+                    flexShrink: 0,
+                  }}
+                >
+                  <School size={18} />
+                </span>
+                <span style={{ flex: 1 }}>
+                  <span style={{ display: 'block', fontWeight: 700, color: 'var(--heading)' }}>
+                    About Us
+                  </span>
+                  <span style={{ display: 'block', fontSize: '0.8rem', color: 'var(--color-slate-500)' }}>
+                    View Page — institution and platform information
+                  </span>
+                </span>
+                <ChevronRight size={16} style={{ color: 'var(--color-slate-400)' }} aria-hidden="true" />
+              </button>
+            </div>
+          )}
+
+          <div className="card" style={{ padding: '1.25rem', marginBottom: '1.25rem', backgroundColor: 'var(--surface-tint)', border: '1px solid var(--tone-info-border)' }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
               <UserCheck size={24} color="#1D4ED8" />
               <div>
-                <h4 style={{ margin: 0, color: '#1E40AF', fontWeight: 700 }}>Faculty Mentoring Roster</h4>
-                <p style={{ margin: '4px 0 0', fontSize: '0.85rem', color: '#3B82F6' }}>
+                <h4 style={{ margin: 0, color: 'var(--tone-info-fg)', fontWeight: 700 }}>Faculty Mentoring Roster</h4>
+                <p style={{ margin: '4px 0 0', fontSize: '0.85rem', color: 'var(--tone-info-fg)' }}>
                   Assign students to faculty mentors. Total Faculty: <strong>{faculty.length}</strong> • Total Enrolled Students: <strong>{students.length}</strong>
                 </p>
               </div>
@@ -1914,7 +2809,18 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
                   </tr>
                 </thead>
                 <tbody>
-                  {faculty.map((f) => (
+                  {filteredMentors.length === 0 ? (
+                    <tr>
+                      <td colSpan={6} style={{ textAlign: 'center', padding: '2.5rem', color: 'var(--color-slate-500)' }}>
+                        {mentorSearch.trim().length > 0
+                          ? showAboutUsResult
+                            ? 'No mentors match “About Us” — open the About Us result above.'
+                            : 'No matching mentors found'
+                          : 'No mentors available.'}
+                      </td>
+                    </tr>
+                  ) : (
+                    filteredMentors.map((f) => (
                     <tr key={f.id}>
                       <td style={{ fontWeight: 600 }}>{f.full_name}</td>
                       <td>{f.employee_id}</td>
@@ -1942,7 +2848,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
                         </div>
                       </td>
                     </tr>
-                  ))}
+                  ))
+                  )}
                 </tbody>
               </table>
             </div>
@@ -1950,39 +2857,58 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
         </div>
       )}
 
+      {/* Bulk Upload & Assign Mentees (Admin, college-wide) */}
+      <BulkAssignMentees
+        isOpen={showBulkAssign}
+        onClose={() => setShowBulkAssign(false)}
+        onCompleted={() => {
+          loadData();
+        }}
+      />
+
+      {/* Overview statistics-card drill-down. Renders only when a card is open. */}
+      <StatDetailsModal
+        cardKey={statCard}
+        cardValue={statCardValue}
+        onClose={() => setStatCard(null)}
+      />
+
+      {/* SNH Cross-Department Mentor-Mentee Management */}
+      {currentTab === 'snh-management' && <SnhDashboard role="ADMIN" />}
+
       {/* Student Documents Tab */}
       {currentTab === 'documents' && (
         <div>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.25rem', gap: '1rem', flexWrap: 'wrap' }}>
-            <h2 style={{ fontSize: '1.25rem', fontWeight: 800, color: '#0B2545' }}>
-              Institutional Student Documents & Verification Desk
-            </h2>
-
-            {isAdmin && (
-              <button
-                type="button"
-                className="btn btn-danger"
-                disabled={deletingAllDocs}
-                onClick={() => setShowDeleteAllDocsModal(true)}
-                style={{
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: '6px',
-                  fontWeight: 700,
-                  padding: '0.55rem 1.15rem',
-                  borderRadius: '8px',
-                }}
-              >
-                <Trash2 size={16} />
-                {deletingAllDocs ? 'Deleting All Documents...' : 'Delete All Documents'}
-              </button>
-            )}
-          </div>
+          <PageHeader
+            eyebrow="Administration"
+            title="Institutional Student Documents & Verification Desk"
+            actions={
+              isAdmin && (
+                <button
+                  type="button"
+                  className="btn btn-danger"
+                  disabled={deletingAllDocs}
+                  onClick={() => setShowDeleteAllDocsModal(true)}
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '6px',
+                    fontWeight: 700,
+                    padding: '0.55rem 1.15rem',
+                    borderRadius: '8px',
+                  }}
+                >
+                  <Trash2 size={16} />
+                  {deletingAllDocs ? 'Deleting All Documents...' : 'Delete All Documents'}
+                </button>
+              )
+            }
+          />
 
           <div className="card" style={{ padding: '1rem', marginBottom: '1.25rem' }}>
             <div style={{ display: 'flex', gap: '1rem', flexWrap: 'wrap' }}>
               <div style={{ flex: 1, minWidth: '220px', position: 'relative' }}>
-                <Search size={16} style={{ position: 'absolute', left: '10px', top: '10px', color: '#94A3B8' }} />
+                <Search size={16} style={{ position: 'absolute', left: '10px', top: '10px', color: 'var(--color-slate-400)' }} />
                 <input
                   type="text"
                   className="form-control"
@@ -2012,16 +2938,16 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
                 <tbody>
                   {filteredStudents.length === 0 ? (
                     <tr>
-                      <td colSpan={7} style={{ textAlign: 'center', padding: '2rem', color: '#64748B' }}>
+                      <td colSpan={7} style={{ textAlign: 'center', padding: '2rem', color: 'var(--color-slate-500)' }}>
                         No student documents records found.
                       </td>
                     </tr>
                   ) : (
                     filteredStudents.map((s) => (
                       <tr key={s.id}>
-                        <td style={{ fontWeight: 700, color: '#0B2545' }}>{s.register_number}</td>
+                        <td style={{ fontWeight: 700, color: 'var(--heading)' }}>{s.register_number}</td>
                         <td style={{ fontWeight: 600 }}>{s.full_name}</td>
-                        <td>{s.dept_code}</td>
+                        <td>{s.department_code || '—'}</td>
                         <td>{s.batch_name}</td>
                         <td>
                           {s.profile_completed ? (
@@ -2030,11 +2956,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
                             <span className="badge badge-warning">Pending Wizard</span>
                           )}
                         </td>
-                        <td>{s.mentor_name || 'Unassigned'}</td>
+                        <td>{mentorLabel(s)}</td>
                         <td>
                           <button
                             className="btn btn-secondary btn-sm"
-                            onClick={() => setSelectedStudentId(s.id)}
+                            onClick={() => setDocumentsStudent(s)}
                           >
                             <FileCheck size={14} /> Open Student Documents
                           </button>
@@ -2082,14 +3008,14 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
                 display: 'flex',
                 gap: '0.85rem',
                 alignItems: 'flex-start',
-                background: '#FEF2F2',
-                border: '1px solid #FECACA',
+                background: 'var(--tone-danger-bg)',
+                border: '1px solid var(--tone-danger-border)',
                 borderRadius: '8px',
                 padding: '1rem',
               }}
             >
               <AlertTriangle size={22} color="#DC2626" style={{ flexShrink: 0, marginTop: 2 }} />
-              <div style={{ fontSize: '0.9rem', color: '#7F1D1D', lineHeight: 1.5 }}>
+              <div style={{ fontSize: '0.9rem', color: 'var(--tone-danger-fg)', lineHeight: 1.5 }}>
                 <strong style={{ display: 'block', marginBottom: '0.35rem' }}>This action cannot be undone.</strong>
                 This will permanently delete <strong>every deletable student document record</strong> in
                 the system together with the corresponding files stored on the server. Students, staff
@@ -2108,31 +3034,68 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
       )}
 
       {/* Counselling Records Tab */}
-      {currentTab === 'counselling' && (
+      {currentTab === 'counselling' && fiveDomainMentoringEnabled && (
         <div>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.25rem' }}>
-            <h2 style={{ fontSize: '1.25rem', fontWeight: 800, color: '#0B2545' }}>
-              Institutional 5-Domain Counselling Hub
-            </h2>
-          </div>
+          <PageHeader
+            eyebrow="Administration"
+            title="Institutional 5-Domain Mentoring Hub"
+          />
 
           <div className="grid-cols-4" style={{ marginBottom: '1.5rem' }}>
             {[
-              { title: 'Academic Domain', desc: 'Arrears, internal marks, study habits', color: '#1D4ED8' },
-              { title: 'Attendance Domain', desc: 'Biometric tracking, Saturday sessions', color: '#D97706' },
-              { title: 'Career Guidance', desc: 'Skill upgrades, internships, placements', color: '#059669' },
-              { title: 'Emotional & Social', desc: 'Wellbeing, stress, discipline, personal', color: '#7C3AED' },
+              { title: 'Academic Domain', desc: 'Arrears, internal marks, study habits', color: 'var(--tone-info-fg)' },
+              { title: 'Attendance Domain', desc: 'Biometric tracking, Saturday sessions', color: 'var(--tone-warning-fg)' },
+              { title: 'Career Guidance', desc: 'Skill upgrades, internships, placements', color: 'var(--tone-success-fg)' },
+              { title: 'Emotional & Social', desc: 'Wellbeing, stress, discipline, personal', color: 'var(--tone-info-fg)' },
             ].map((d, i) => (
               <div key={i} className="card" style={{ padding: '1rem', borderTop: `3px solid ${d.color}` }}>
-                <h4 style={{ margin: '0 0 4px', fontSize: '0.95rem', color: '#0B2545' }}>{d.title}</h4>
-                <p style={{ margin: 0, fontSize: '0.8rem', color: '#64748B' }}>{d.desc}</p>
+                <h4 style={{ margin: '0 0 4px', fontSize: '0.95rem', color: 'var(--heading)' }}>{d.title}</h4>
+                <p style={{ margin: 0, fontSize: '0.8rem', color: 'var(--color-slate-500)' }}>{d.desc}</p>
               </div>
             ))}
           </div>
 
+          {/* Mentoring Records search — client-side over the already-loaded,
+              role-scoped roster: one request per page load, never one per
+              keystroke. Matches student name, register number, department,
+              mentor name and mentor employee ID (case-insensitive, partial,
+              every word must match). */}
+          <div className="card" style={{ padding: '1rem', marginBottom: '1.25rem' }}>
+            <div style={{ display: 'flex', gap: '1rem', flexWrap: 'wrap', alignItems: 'center' }}>
+              <div style={{ flex: 1, minWidth: '260px', position: 'relative' }}>
+                <Search size={16} style={{ position: 'absolute', left: '10px', top: '10px', color: 'var(--color-slate-400)' }} />
+                <input
+                  type="text"
+                  className="form-control"
+                  style={{ paddingLeft: '2rem', paddingRight: '2.25rem' }}
+                  placeholder="Search by student name, register number, department, mentor or employee ID..."
+                  value={mentoringSearchInput}
+                  onChange={(e) => setMentoringSearchInput(e.target.value)}
+                  aria-label="Search mentoring records by student name, register number, department, mentor name or mentor employee ID"
+                />
+                {mentoringSearchInput.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={clearMentoringSearch}
+                    aria-label="Clear mentoring search"
+                    title="Clear search"
+                    style={{ position: 'absolute', right: '6px', top: '50%', transform: 'translateY(-50%)', background: 'none', border: 'none', cursor: 'pointer', padding: '4px', display: 'flex', alignItems: 'center', color: 'var(--color-slate-400)', lineHeight: 0 }}
+                  >
+                    <X size={15} />
+                  </button>
+                )}
+              </div>
+              <div style={{ fontSize: '0.85rem', color: 'var(--color-slate-500)' }} aria-live="polite">
+                {mentoringSearch.trim().length > 0
+                  ? `Showing ${mentoringMatches.length} of ${students.length} student${students.length === 1 ? '' : 's'}`
+                  : `${students.length} student${students.length === 1 ? '' : 's'}`}
+              </div>
+            </div>
+          </div>
+
           <div className="card">
             <div className="card-header">
-              <h3 className="card-title"><FileText size={18} /> Student Counselling Directory</h3>
+              <h3 className="card-title"><FileText size={18} /> Student Mentoring Directory</h3>
             </div>
             <div className="table-responsive">
               <table className="table">
@@ -2143,34 +3106,131 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
                     <th>Department</th>
                     <th>Arrears</th>
                     <th>Assigned Mentor</th>
-                    <th>Counselling Action</th>
+                    <th>Mentoring Action</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {students.map((s) => (
-                    <tr key={s.id}>
-                      <td style={{ fontWeight: 700 }}>{s.register_number}</td>
-                      <td>{s.full_name}</td>
-                      <td>{s.dept_code}</td>
-                      <td>
-                        <span className={`badge ${s.arrear_count > 0 ? 'badge-danger' : 'badge-success'}`}>
-                          {s.arrear_count || 0} Arrears
-                        </span>
-                      </td>
-                      <td>{s.mentor_name || 'Unassigned'}</td>
-                      <td>
-                        <button
-                          className="btn btn-primary btn-sm"
-                          onClick={() => setSelectedStudentId(s.id)}
-                        >
-                          <FileText size={14} /> View Student Counselling
-                        </button>
+                  {mentoringRows.length === 0 ? (
+                    <tr>
+                      <td colSpan={6} style={{ padding: 0, border: 'none' }}>
+                        <EmptyState
+                          icon={<GraduationCap size={28} />}
+                          title={students.length === 0 ? 'No Students Enrolled' : 'No Mentoring Records Found'}
+                          description={
+                            students.length === 0
+                              ? 'No student records are currently available for this account.'
+                              : `Nothing matched "${mentoringSearch.trim()}". Search by student name, register number, department, mentor name or mentor employee ID.`
+                          }
+                          action={
+                            mentoringSearchInput ? (
+                              <button className="btn btn-secondary btn-sm" onClick={clearMentoringSearch}>
+                                <X size={14} /> Clear Search
+                              </button>
+                            ) : undefined
+                          }
+                          compact
+                        />
                       </td>
                     </tr>
-                  ))}
+                  ) : (
+                    mentoringRows.map((s) => (
+                      <tr key={s.id}>
+                        <td style={{ fontWeight: 700 }}>{s.register_number}</td>
+                        <td>{s.full_name}</td>
+                        <td>{s.department_code || '—'}</td>
+                        <td>
+                          <span className={`badge ${s.total_arrears > 0 ? 'badge-danger' : 'badge-success'}`}>
+                            {s.total_arrears || 0} Arrears
+                          </span>
+                        </td>
+                        <td>
+                          {hasActiveMentor(s) ? (
+                            <div style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
+                              <span className="badge badge-success" style={{ alignSelf: 'flex-start' }}>
+                                {s.current_mentor_name}
+                              </span>
+                              {s.mentor_employee_id && (
+                                <span style={{ fontSize: '0.72rem', color: 'var(--color-slate-500)' }}>
+                                  {s.mentor_employee_id}
+                                </span>
+                              )}
+                            </div>
+                          ) : (
+                            <span className="badge badge-warning" title="No active mentor assignment">
+                              Unassigned
+                            </span>
+                          )}
+                        </td>
+                        <td>
+                          <button
+                            className="btn btn-primary btn-sm"
+                            onClick={() => setSelectedStudentId(s.id)}
+                          >
+                            <FileText size={14} /> View Student Mentoring
+                          </button>
+                        </td>
+                      </tr>
+                    ))
+                  )}
                 </tbody>
               </table>
             </div>
+
+            {/* Pagination Bar — every student stays reachable by walking the
+                pages, and the range is computed from the SAME filtered set the
+                table renders, so the pager can never disagree with it. */}
+            {mentoringMatches.length > 0 && (
+              <div
+                style={{
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  padding: '0.75rem 1rem',
+                  borderTop: '1px solid var(--border-color)',
+                  backgroundColor: 'var(--surface-hover)',
+                  flexWrap: 'wrap',
+                  gap: '0.5rem',
+                }}
+              >
+                <div style={{ fontSize: '0.85rem', color: 'var(--color-slate-500)' }}>
+                  Showing <strong>{mentoringFrom.toLocaleString()}&ndash;{mentoringTo.toLocaleString()}</strong> of{' '}
+                  <strong>{mentoringMatches.length.toLocaleString()}</strong> students
+                  {mentoringTotalPages > 1 && (
+                    <span> (Page {mentoringSafePage} of {mentoringTotalPages})</span>
+                  )}
+                </div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
+                  <select
+                    className="form-control"
+                    aria-label="Mentoring records per page"
+                    style={{ width: 'auto', padding: '0.25rem 0.5rem', fontSize: '0.85rem' }}
+                    value={mentoringLimit}
+                    onChange={(e) => {
+                      setMentoringLimit(parseInt(e.target.value, 10));
+                      setMentoringPage(1);
+                    }}
+                  >
+                    {STUDENT_PAGE_SIZES.map((size) => (
+                      <option key={size} value={size}>{size} / page</option>
+                    ))}
+                  </select>
+                  <button
+                    className="btn btn-secondary btn-sm"
+                    disabled={mentoringSafePage <= 1}
+                    onClick={() => setMentoringPage(Math.max(1, mentoringSafePage - 1))}
+                  >
+                    <ChevronLeft size={16} /> Prev
+                  </button>
+                  <button
+                    className="btn btn-secondary btn-sm"
+                    disabled={mentoringSafePage >= mentoringTotalPages}
+                    onClick={() => setMentoringPage(Math.min(mentoringTotalPages, mentoringSafePage + 1))}
+                  >
+                    Next <ChevronRight size={16} />
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
         </div>
       )}
@@ -2178,37 +3238,34 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
       {/* Saturday Meetings Tab */}
       {currentTab === 'meetings' && (
         <div>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.25rem' }}>
-            <div>
-              <h2 style={{ fontSize: '1.25rem', fontWeight: 800, color: '#0B2545', margin: 0 }}>
-                Institutional Saturday Mentoring Meetings Monitor
-              </h2>
-              <p style={{ margin: '4px 0 0', fontSize: '0.85rem', color: '#64748B' }}>
-                Fixed Institutional Day: <strong>{settingsForm.meetingDay}</strong> at <strong>{settingsForm.meetingTime}</strong> in <strong>{settingsForm.meetingLocation}</strong>
-              </p>
-            </div>
-            <button
-              className="btn btn-secondary"
-              onClick={async () => {
-                try {
-                  setNotifTriggerLoading(true);
-                  await api.notifications.triggerReminders('SATURDAY_TODAY');
-                  toast.success('Saturday mentoring reminders successfully dispatched to all mentors and mentees.');
-                  setTimeout(() => setNotifTriggerSuccess(null), 4000);
-                } catch (e: any) {
-                  toast.error(e.message || 'Failed to dispatch reminders');
-                } finally {
-                  setNotifTriggerLoading(false);
-                }
-              }}
-              disabled={notifTriggerLoading}
-            >
-              <CalendarCheck2 size={16} /> {notifTriggerLoading ? 'Sending Alerts...' : 'Trigger Saturday Meeting Alerts'}
-            </button>
-          </div>
+          <PageHeader
+            eyebrow="Administration"
+            title="Institutional Saturday Mentoring Meetings Monitor"
+            subtitle={<>Fixed Institutional Day: <strong>{settingsForm.meetingDay}</strong> at <strong>{settingsForm.meetingTime}</strong> in <strong>{settingsForm.meetingLocation}</strong></>}
+            actions={
+              <button
+                className="btn btn-secondary"
+                onClick={async () => {
+                  try {
+                    setNotifTriggerLoading(true);
+                    await api.notifications.triggerReminders('SATURDAY_TODAY');
+                    toast.success('Saturday mentoring reminders successfully dispatched to all mentors and mentees.');
+                    setTimeout(() => setNotifTriggerSuccess(null), 4000);
+                  } catch (e: any) {
+                    toast.error(e.message || 'Failed to dispatch reminders');
+                  } finally {
+                    setNotifTriggerLoading(false);
+                  }
+                }}
+                disabled={notifTriggerLoading}
+              >
+                <CalendarCheck2 size={16} /> {notifTriggerLoading ? 'Sending Alerts...' : 'Trigger Saturday Meeting Alerts'}
+              </button>
+            }
+          />
 
           {notifTriggerSuccess && (
-            <div style={{ backgroundColor: '#D1FAE5', color: '#065F46', padding: '0.75rem 1rem', borderRadius: '8px', marginBottom: '1rem', border: '1px solid #6EE7B7' }}>
+            <div style={{ backgroundColor: 'var(--tone-success-bg)', color: 'var(--tone-success-fg)', padding: '0.75rem 1rem', borderRadius: '8px', marginBottom: '1rem', border: '1px solid #6EE7B7' }}>
               ✓ {notifTriggerSuccess}
             </div>
           )}
@@ -2230,7 +3287,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
                 <tbody>
                   {meetings.length === 0 ? (
                     <tr>
-                      <td colSpan={7} style={{ textAlign: 'center', padding: '2.5rem', color: '#64748B' }}>
+                      <td colSpan={7} style={{ textAlign: 'center', padding: '2.5rem', color: 'var(--color-slate-500)' }}>
                         No Saturday meetings logged yet. As faculty conduct weekly Saturday sessions, records will stream here.
                       </td>
                     </tr>
@@ -2261,18 +3318,17 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
       {/* Monthly Progress Tab */}
       {currentTab === 'monthly-progress' && (
         <div>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.25rem' }}>
-            <h2 style={{ fontSize: '1.25rem', fontWeight: 800, color: '#0B2545' }}>
-              Monthly Student Progress & Action Plans
-            </h2>
-          </div>
+          <PageHeader
+            eyebrow="Administration"
+            title="Monthly Student Progress & Action Plans"
+          />
 
-          <div className="card" style={{ padding: '1.25rem', marginBottom: '1.25rem', backgroundColor: '#F8FAFC', border: '1px solid #E2E8F0' }}>
+          <div className="card" style={{ padding: '1.25rem', marginBottom: '1.25rem', backgroundColor: 'var(--color-slate-50)', border: '1px solid var(--border-color)' }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
               <Award size={24} color="#0B2545" />
               <div>
-                <h4 style={{ margin: 0, color: '#0B2545', fontWeight: 700 }}>Continuous Academic Monitoring</h4>
-                <p style={{ margin: '4px 0 0', fontSize: '0.85rem', color: '#64748B' }}>
+                <h4 style={{ margin: 0, color: 'var(--heading)', fontWeight: 700 }}>Continuous Academic Monitoring</h4>
+                <p style={{ margin: '4px 0 0', fontSize: '0.85rem', color: 'var(--color-slate-500)' }}>
                   Evaluate monthly targets, arrears clearance commitments, and academic improvement plans across all batches.
                 </p>
               </div>
@@ -2298,14 +3354,14 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
                     <tr key={s.id}>
                       <td style={{ fontWeight: 700 }}>{s.register_number}</td>
                       <td>{s.full_name}</td>
-                      <td>{s.dept_code}</td>
+                      <td>{s.department_code || '—'}</td>
                       <td>{s.batch_name}</td>
                       <td>
-                        <span className={`badge ${s.arrear_count > 0 ? 'badge-danger' : 'badge-success'}`}>
-                          {s.arrear_count || 0} Arrears
+                        <span className={`badge ${s.total_arrears > 0 ? 'badge-danger' : 'badge-success'}`}>
+                          {s.total_arrears || 0} Arrears
                         </span>
                       </td>
-                      <td>{s.mentor_name || 'Unassigned'}</td>
+                      <td>{mentorLabel(s)}</td>
                       <td>
                         <button
                           className="btn btn-secondary btn-sm"
@@ -2325,90 +3381,59 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
 
       {/* Notifications Tab */}
       {currentTab === 'notifications' && (
-        <div>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.25rem' }}>
-            <h2 style={{ fontSize: '1.25rem', fontWeight: 800, color: '#0B2545' }}>
-              System Notifications & Mentoring Alerts
-            </h2>
-            <button
-              className="btn btn-primary"
-              onClick={async () => {
-                try {
-                  setNotifTriggerLoading(true);
-                  await api.notifications.triggerReminders('SATURDAY_TODAY');
-                  toast.success('Automated Saturday mentoring reminders sent successfully.');
-                  setTimeout(() => setNotifTriggerSuccess(null), 4000);
-                } catch (e: any) {
-                  toast.error(e.message || 'Failed to dispatch reminders');
-                } finally {
-                  setNotifTriggerLoading(false);
-                }
-              }}
-              disabled={notifTriggerLoading}
-            >
-              <Bell size={16} /> {notifTriggerLoading ? 'Sending...' : 'Dispatch Saturday Meeting Reminders'}
-            </button>
-          </div>
+        <div className="sys-notifications-page">
+          <PageHeader
+            eyebrow="Administration"
+            title="System Notifications & Mentoring Alerts"
+            actions={
+              <button
+                className="btn btn-primary"
+                onClick={async () => {
+                  try {
+                    setNotifTriggerLoading(true);
+                    await api.notifications.triggerReminders('SATURDAY_TODAY');
+                    toast.success('Automated Saturday mentoring reminders sent successfully.');
+                    setTimeout(() => setNotifTriggerSuccess(null), 4000);
+                  } catch (e: any) {
+                    toast.error(e.message || 'Failed to dispatch reminders');
+                  } finally {
+                    setNotifTriggerLoading(false);
+                  }
+                }}
+                disabled={notifTriggerLoading}
+              >
+                <Bell size={16} /> {notifTriggerLoading ? 'Sending...' : 'Dispatch Saturday Meeting Reminders'}
+              </button>
+            }
+          />
 
           {notifTriggerSuccess && (
-            <div style={{ backgroundColor: '#D1FAE5', color: '#065F46', padding: '0.75rem 1rem', borderRadius: '8px', marginBottom: '1rem', border: '1px solid #6EE7B7' }}>
+            <div style={{ backgroundColor: 'var(--tone-success-bg)', color: 'var(--tone-success-fg)', padding: '0.75rem 1rem', borderRadius: '8px', marginBottom: '1rem', border: '1px solid #6EE7B7' }}>
               ✓ {notifTriggerSuccess}
             </div>
           )}
 
-          <div className="card">
-            <div className="card-header">
-              <h3 className="card-title"><Bell size={18} /> Recent System Notifications</h3>
-            </div>
-            <div className="table-responsive">
-              <table className="table">
-                <thead>
-                  <tr>
-                    <th>Title</th>
-                    <th>Message</th>
-                    <th>Type</th>
-                    <th>Timestamp</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {notifications.length === 0 ? (
-                    <tr>
-                      <td colSpan={4} style={{ textAlign: 'center', padding: '2.5rem', color: '#64748B' }}>
-                        No system notifications logged yet.
-                      </td>
-                    </tr>
-                  ) : (
-                    notifications.map((n) => (
-                      <tr key={n.id || n._id}>
-                        <td style={{ fontWeight: 600 }}>{n.title}</td>
-                        <td>{n.message}</td>
-                        <td><span className="badge badge-info">{n.type}</span></td>
-                        <td>{new Date(n.created_at || Date.now()).toLocaleString()}</td>
-                      </tr>
-                    ))
-                  )}
-                </tbody>
-              </table>
-            </div>
-          </div>
+          {/* Step 16: the shared Notification Centre replaces the old ad-hoc
+              table. Same data, but filterable/paginated with read management
+              and a server-computed summary — one inbox, not a second copy. */}
+          <NotificationCentre eyebrow="Administration" title="Notification Centre" />
         </div>
       )}
 
       {/* PDF Downloads Tab */}
       {currentTab === 'pdf-downloads' && (
         <div>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.25rem' }}>
-            <h2 style={{ fontSize: '1.25rem', fontWeight: 800, color: '#0B2545' }}>
-              Institutional PDF Dossier Downloads
-            </h2>
-          </div>
+          <PageHeader
+            eyebrow="Administration"
+            title="Institutional PDF Dossier Downloads"
+          />
 
           <div className="card" style={{ padding: '1.5rem', marginBottom: '1.5rem' }}>
-            <h3 style={{ fontSize: '1rem', fontWeight: 700, color: '#0B2545', marginBottom: '0.75rem' }}>
+            <h3 style={{ fontSize: '1rem', fontWeight: 700, color: 'var(--heading)', marginBottom: '0.75rem' }}>
               Download Autonomous KSRCE 6-Page Student Mentoring Dossier
             </h3>
-            <p style={{ fontSize: '0.85rem', color: '#64748B', marginBottom: '1.25rem' }}>
-              Generate complete, official Anna University Autonomous compliant PDF records containing bio-data, feeder school history, 8-semester marks, arrears tracking, Saturday session logs, and 5-domain counselling summaries.
+            <p style={{ fontSize: '0.85rem', color: 'var(--color-slate-500)', marginBottom: '1.25rem' }}>
+              Generate complete, official Anna University Autonomous compliant PDF records containing bio-data, feeder school history, 8-semester marks, arrears tracking, Saturday session logs, and 5-domain mentoring summaries.
             </p>
 
             <div style={{ display: 'flex', gap: '1rem', alignItems: 'center', flexWrap: 'wrap' }}>
@@ -2421,7 +3446,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
                 <option value="">-- Select a Student to Download PDF --</option>
                 {students.map((s) => (
                   <option key={s.id} value={s.id}>
-                    {s.register_number} - {s.full_name} ({s.dept_code})
+                    {s.register_number} - {s.full_name} ({s.department_code || '—'})
                   </option>
                 ))}
               </select>
@@ -2472,14 +3497,16 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
                     <tr key={s.id}>
                       <td style={{ fontWeight: 700 }}>{s.register_number}</td>
                       <td>{s.full_name}</td>
-                      <td>{s.dept_code}</td>
+                      <td>{s.department_code || '—'}</td>
                       <td>{s.batch_name}</td>
-                      <td>{s.mentor_name || 'Unassigned'}</td>
+                      <td>{mentorLabel(s)}</td>
                       <td>
                         <button
                           className="btn btn-secondary btn-sm"
                           onClick={() => {
-                            api.pdf.downloadStudentPdf(s.id, `KSRCE_Mentee_${s.register_number}_Dossier.pdf`);
+                            api.pdf
+                              .downloadStudentPdf(s.id, `KSRCE_Mentee_${s.register_number}_Dossier.pdf`)
+                              .catch((err) => toast.error(`Could not download the dossier: ${err?.message || 'Unknown error.'}`));
                           }}
                         >
                           <Download size={14} /> Download PDF
@@ -2497,24 +3524,21 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
       {/* Identity Edit Requests Tab */}
       {currentTab === 'identity-requests' && (
         <div>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.25rem', flexWrap: 'wrap', gap: '0.75rem' }}>
-            <div>
-              <h2 style={{ fontSize: '1.25rem', fontWeight: 800, color: '#0B2545', margin: 0, display: 'flex', alignItems: 'center', gap: '8px' }}>
-                <FileCheck size={22} color="#0B2545" /> Student Identity Correction Requests
-              </h2>
-              <p style={{ margin: '4px 0 0 0', fontSize: '0.85rem', color: '#64748B' }}>
-                Review and approve student correction requests for official institutional records (Full Name, Register Number, Department, Batch).
-              </p>
-            </div>
-            <button
-              className="btn btn-secondary btn-sm"
-              onClick={fetchEditRequests}
-              disabled={loadingEditRequests}
-              style={{ display: 'flex', alignItems: 'center', gap: '6px' }}
-            >
-              <History size={14} /> {loadingEditRequests ? 'Refreshing...' : 'Refresh Requests'}
-            </button>
-          </div>
+          <PageHeader
+            eyebrow="Administration"
+            title="Student Identity Correction Requests"
+            subtitle={<>Review and approve student correction requests for official institutional records (Full Name, Register Number, Department, Batch).</>}
+            actions={
+              <button
+                className="btn btn-secondary btn-sm"
+                onClick={fetchEditRequests}
+                disabled={loadingEditRequests}
+                style={{ display: 'flex', alignItems: 'center', gap: '6px' }}
+              >
+                <History size={14} /> {loadingEditRequests ? 'Refreshing...' : 'Refresh Requests'}
+              </button>
+            }
+          />
 
           {/* Filter Pills */}
           <div style={{ display: 'flex', gap: '0.5rem', marginBottom: '1.25rem', flexWrap: 'wrap' }}>
@@ -2566,10 +3590,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
                     .filter(r => identityRequestFilter === 'ALL' || r.status === identityRequestFilter)
                     .length === 0 ? (
                     <tr>
-                      <td colSpan={7} style={{ textAlign: 'center', padding: '2.5rem', color: '#64748B' }}>
+                      <td colSpan={7} style={{ textAlign: 'center', padding: '2.5rem', color: 'var(--color-slate-500)' }}>
                         <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '8px' }}>
                           <CheckCircle2 size={32} color="#94A3B8" />
-                          <div style={{ fontWeight: 600, color: '#475569' }}>No identity correction requests found.</div>
+                          <div style={{ fontWeight: 600, color: 'var(--color-slate-600)' }}>No identity correction requests found.</div>
                           <div style={{ fontSize: '0.8rem' }}>
                             {identityRequestFilter === 'PENDING'
                               ? 'There are no pending student edit requests awaiting review.'
@@ -2586,47 +3610,47 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
                         const cv = req.currentValues || {};
                         return (
                           <tr key={req._id || req.id}>
-                            <td style={{ fontSize: '0.8rem', color: '#64748B', whiteSpace: 'nowrap' }}>
+                            <td style={{ fontSize: '0.8rem', color: 'var(--color-slate-500)', whiteSpace: 'nowrap' }}>
                               {req.createdAt ? new Date(req.createdAt).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : 'N/A'}
                             </td>
                             <td>
-                              <div style={{ fontWeight: 700, color: '#0B2545' }}>{req.studentName}</div>
-                              <div style={{ fontSize: '0.78rem', color: '#64748B' }}>{req.registerNumber}</div>
+                              <div style={{ fontWeight: 700, color: 'var(--heading)' }}>{req.studentName}</div>
+                              <div style={{ fontSize: '0.78rem', color: 'var(--color-slate-500)' }}>{req.registerNumber}</div>
                             </td>
                             <td>
                               <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', fontSize: '0.8rem' }}>
                                 {rf.fullName && (
                                   <div>
-                                    <span style={{ color: '#64748B' }}>Name:</span>{' '}
-                                    <span style={{ textDecoration: 'line-through', color: '#94A3B8' }}>{cv.fullName || '—'}</span>{' '}
-                                    <strong style={{ color: '#0B2545' }}>➔ {rf.fullName}</strong>
+                                    <span style={{ color: 'var(--color-slate-500)' }}>Name:</span>{' '}
+                                    <span style={{ textDecoration: 'line-through', color: 'var(--text-tertiary)' }}>{cv.fullName || '—'}</span>{' '}
+                                    <strong style={{ color: 'var(--heading)' }}>➔ {rf.fullName}</strong>
                                   </div>
                                 )}
                                 {rf.registerNumber && (
                                   <div>
-                                    <span style={{ color: '#64748B' }}>Reg No:</span>{' '}
-                                    <span style={{ textDecoration: 'line-through', color: '#94A3B8' }}>{cv.registerNumber || '—'}</span>{' '}
-                                    <strong style={{ color: '#0B2545' }}>➔ {rf.registerNumber}</strong>
+                                    <span style={{ color: 'var(--color-slate-500)' }}>Reg No:</span>{' '}
+                                    <span style={{ textDecoration: 'line-through', color: 'var(--text-tertiary)' }}>{cv.registerNumber || '—'}</span>{' '}
+                                    <strong style={{ color: 'var(--heading)' }}>➔ {rf.registerNumber}</strong>
                                   </div>
                                 )}
                                 {rf.departmentName && (
                                   <div>
-                                    <span style={{ color: '#64748B' }}>Dept:</span>{' '}
-                                    <span style={{ textDecoration: 'line-through', color: '#94A3B8' }}>{cv.departmentName || '—'}</span>{' '}
-                                    <strong style={{ color: '#0B2545' }}>➔ {rf.departmentName}</strong>
+                                    <span style={{ color: 'var(--color-slate-500)' }}>Dept:</span>{' '}
+                                    <span style={{ textDecoration: 'line-through', color: 'var(--text-tertiary)' }}>{cv.departmentName || '—'}</span>{' '}
+                                    <strong style={{ color: 'var(--heading)' }}>➔ {rf.departmentName}</strong>
                                   </div>
                                 )}
                                 {rf.batchName && (
                                   <div>
-                                    <span style={{ color: '#64748B' }}>Batch:</span>{' '}
-                                    <span style={{ textDecoration: 'line-through', color: '#94A3B8' }}>{cv.batchName || '—'}</span>{' '}
-                                    <strong style={{ color: '#0B2545' }}>➔ {rf.batchName}</strong>
+                                    <span style={{ color: 'var(--color-slate-500)' }}>Batch:</span>{' '}
+                                    <span style={{ textDecoration: 'line-through', color: 'var(--text-tertiary)' }}>{cv.batchName || '—'}</span>{' '}
+                                    <strong style={{ color: 'var(--heading)' }}>➔ {rf.batchName}</strong>
                                   </div>
                                 )}
                               </div>
                             </td>
                             <td style={{ maxWidth: '240px' }}>
-                              <div style={{ fontSize: '0.82rem', color: '#334155', fontStyle: 'italic', background: '#F8FAFC', padding: '6px 8px', borderRadius: '4px' }}>
+                              <div style={{ fontSize: '0.82rem', color: 'var(--color-slate-700)', fontStyle: 'italic', background: 'var(--color-slate-50)', padding: '6px 8px', borderRadius: '4px' }}>
                                 "{req.reason || 'No justification provided'}"
                               </div>
                             </td>
@@ -2647,7 +3671,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
                                 </span>
                               )}
                             </td>
-                            <td style={{ fontSize: '0.78rem', color: '#64748B' }}>
+                            <td style={{ fontSize: '0.78rem', color: 'var(--color-slate-500)' }}>
                               {req.status !== 'PENDING' ? (
                                 <div>
                                   <div>By: <strong>{req.reviewerName || 'Administrator'}</strong></div>
@@ -2655,13 +3679,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
                                     <div>On: {new Date(req.reviewedAt).toLocaleDateString('en-IN')}</div>
                                   )}
                                   {req.adminComments && (
-                                    <div style={{ color: '#475569', fontStyle: 'italic', marginTop: '2px' }}>
+                                    <div style={{ color: 'var(--color-slate-600)', fontStyle: 'italic', marginTop: '2px' }}>
                                       Note: "{req.adminComments}"
                                     </div>
                                   )}
                                 </div>
                               ) : (
-                                <span style={{ color: '#94A3B8' }}>Awaiting decision</span>
+                                <span style={{ color: 'var(--text-tertiary)' }}>Awaiting decision</span>
                               )}
                             </td>
                             <td>
@@ -2708,7 +3732,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
         onClose={() => setShowAddStudentModal(false)}
         title="Create Student Login Account"
       >
-        <div style={{ backgroundColor: '#EFF6FF', border: '1px solid #BFDBFE', padding: '0.85rem', borderRadius: '6px', marginBottom: '1.25rem', fontSize: '0.85rem', color: '#1E40AF' }}>
+        <div style={{ backgroundColor: 'var(--surface-tint)', border: '1px solid var(--tone-info-border)', padding: '0.85rem', borderRadius: '6px', marginBottom: '1.25rem', fontSize: '0.85rem', color: 'var(--tone-info-fg)' }}>
           <strong>Admin Account Creation:</strong> Admin creates ONLY the student's login account and basic identity. The student will personally complete their personal, family, and academic details after logging in.
         </div>
 
@@ -2782,7 +3806,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
                 onChange={(e) => setNewStudentForm({ ...newStudentForm, username: e.target.value })}
                 placeholder="Defaults to Register Number"
               />
-              <span style={{ fontSize: '0.72rem', color: '#64748B' }}>Leave blank to auto-use Register Number</span>
+              <span style={{ fontSize: '0.72rem', color: 'var(--color-slate-500)' }}>Leave blank to auto-use Register Number</span>
             </div>
             <div className="form-group">
               <label className="form-label">Temporary Password *</label>
@@ -2791,8 +3815,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
                 className="form-control"
                 value={newStudentForm.temporaryPassword}
                 onChange={(e) => setNewStudentForm({ ...newStudentForm, temporaryPassword: e.target.value })}
-                placeholder="e.g. Password@123"
-                required
+                placeholder="Leave blank to auto-generate"
               />
             </div>
           </div>
@@ -2828,49 +3851,49 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
       >
         {createdStudentCredentials && (
           <div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '10px', backgroundColor: '#ECFDF5', border: '1px solid #A7F3D0', padding: '1rem', borderRadius: '8px', color: '#065F46', marginBottom: '1.25rem' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '10px', backgroundColor: 'var(--tone-success-bg)', border: '1px solid var(--tone-success-border)', padding: '1rem', borderRadius: '8px', color: 'var(--tone-success-fg)', marginBottom: '1.25rem' }}>
               <CheckCircle2 size={24} color="#059669" />
               <div>
                 <strong style={{ fontSize: '0.95rem' }}>Account created successfully!</strong>
-                <div style={{ fontSize: '0.8rem', color: '#047857' }}>
+                <div style={{ fontSize: '0.8rem', color: 'var(--tone-success-fg)' }}>
                   Hand over these login credentials to the student. They will complete their profile upon first login.
                 </div>
               </div>
             </div>
 
-            <div style={{ backgroundColor: '#F8FAFC', border: '1px solid #E2E8F0', borderRadius: '8px', padding: '1.25rem', marginBottom: '1.25rem' }}>
+            <div style={{ backgroundColor: 'var(--color-slate-50)', border: '1px solid var(--border-color)', borderRadius: '8px', padding: '1.25rem', marginBottom: '1.25rem' }}>
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem', fontSize: '0.875rem' }}>
                 <div>
-                  <span style={{ color: '#64748B', display: 'block', fontSize: '0.75rem' }}>Student Name</span>
-                  <strong style={{ color: '#0B2545' }}>{createdStudentCredentials.fullName}</strong>
+                  <span style={{ color: 'var(--color-slate-500)', display: 'block', fontSize: '0.75rem' }}>Student Name</span>
+                  <strong style={{ color: 'var(--heading)' }}>{createdStudentCredentials.fullName}</strong>
                 </div>
                 <div>
-                  <span style={{ color: '#64748B', display: 'block', fontSize: '0.75rem' }}>Register Number</span>
-                  <strong style={{ color: '#0B2545' }}>{createdStudentCredentials.registerNumber}</strong>
+                  <span style={{ color: 'var(--color-slate-500)', display: 'block', fontSize: '0.75rem' }}>Register Number</span>
+                  <strong style={{ color: 'var(--heading)' }}>{createdStudentCredentials.registerNumber}</strong>
                 </div>
                 <div>
-                  <span style={{ color: '#64748B', display: 'block', fontSize: '0.75rem' }}>Permanent Student ID</span>
-                  <code style={{ color: '#1E293B', backgroundColor: '#EDF2F7', padding: '2px 6px', borderRadius: '4px' }}>{createdStudentCredentials.studentId}</code>
+                  <span style={{ color: 'var(--color-slate-500)', display: 'block', fontSize: '0.75rem' }}>Permanent Student ID</span>
+                  <code style={{ color: 'var(--color-slate-800)', backgroundColor: 'var(--surface-sunken)', padding: '2px 6px', borderRadius: '4px' }}>{createdStudentCredentials.studentId}</code>
                 </div>
                 <div>
-                  <span style={{ color: '#64748B', display: 'block', fontSize: '0.75rem' }}>Department & Batch</span>
-                  <strong style={{ color: '#0B2545' }}>{createdStudentCredentials.department} • {createdStudentCredentials.batch}</strong>
+                  <span style={{ color: 'var(--color-slate-500)', display: 'block', fontSize: '0.75rem' }}>Department & Batch</span>
+                  <strong style={{ color: 'var(--heading)' }}>{createdStudentCredentials.department} • {createdStudentCredentials.batch}</strong>
                 </div>
-                <div style={{ gridColumn: 'span 2', height: '1px', backgroundColor: '#E2E8F0', margin: '4px 0' }} />
+                <div style={{ gridColumn: 'span 2', height: '1px', backgroundColor: 'var(--color-slate-200)', margin: '4px 0' }} />
                 <div>
-                  <span style={{ color: '#64748B', display: 'block', fontSize: '0.75rem' }}>Login Username</span>
-                  <strong style={{ color: '#1D4ED8', fontSize: '1rem' }}>{createdStudentCredentials.username}</strong>
-                </div>
-                <div>
-                  <span style={{ color: '#64748B', display: 'block', fontSize: '0.75rem' }}>Temporary Password</span>
-                  <strong style={{ color: '#DC2626', fontSize: '1rem' }}>{createdStudentCredentials.temporaryPassword}</strong>
+                  <span style={{ color: 'var(--color-slate-500)', display: 'block', fontSize: '0.75rem' }}>Login Username</span>
+                  <strong style={{ color: 'var(--tone-info-fg)', fontSize: '1rem' }}>{createdStudentCredentials.username}</strong>
                 </div>
                 <div>
-                  <span style={{ color: '#64748B', display: 'block', fontSize: '0.75rem' }}>Account Status</span>
+                  <span style={{ color: 'var(--color-slate-500)', display: 'block', fontSize: '0.75rem' }}>Temporary Password</span>
+                  <strong style={{ color: 'var(--tone-danger-fg)', fontSize: '1rem' }}>{createdStudentCredentials.temporaryPassword}</strong>
+                </div>
+                <div>
+                  <span style={{ color: 'var(--color-slate-500)', display: 'block', fontSize: '0.75rem' }}>Account Status</span>
                   <span className="badge badge-success">{createdStudentCredentials.isActive}</span>
                 </div>
                 <div>
-                  <span style={{ color: '#64748B', display: 'block', fontSize: '0.75rem' }}>Profile Status</span>
+                  <span style={{ color: 'var(--color-slate-500)', display: 'block', fontSize: '0.75rem' }}>Profile Status</span>
                   <span className="badge badge-warning">Pending First Login</span>
                 </div>
               </div>
@@ -2881,7 +3904,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
                 type="button"
                 className="btn btn-secondary"
                 onClick={() => {
-                  const text = `KSRCE Digital Mentor–Mentee Management System\nStudent Login Credentials\n==========================================\nName: ${createdStudentCredentials.fullName}\nRegister Number: ${createdStudentCredentials.registerNumber}\nStudent ID: ${createdStudentCredentials.studentId}\nDepartment: ${createdStudentCredentials.department}\nBatch: ${createdStudentCredentials.batch}\nUsername / Login ID: ${createdStudentCredentials.username}\nTemporary Password: ${createdStudentCredentials.temporaryPassword}\nStatus: ${createdStudentCredentials.isActive}\nPortal: http://localhost:3000\n==========================================\nUpon your first login, you will complete your student profile.`;
+                  const text = `KSRCE Digital Mentor–Mentee Management System\nStudent Login Credentials\n==========================================\nName: ${createdStudentCredentials.fullName}\nRegister Number: ${createdStudentCredentials.registerNumber}\nStudent ID: ${createdStudentCredentials.studentId}\nDepartment: ${createdStudentCredentials.department}\nBatch: ${createdStudentCredentials.batch}\nUsername / Login ID: ${createdStudentCredentials.username}\nTemporary Password: ${createdStudentCredentials.temporaryPassword}\nStatus: ${createdStudentCredentials.isActive}\nPortal: ${window.location.origin}\n==========================================\nUpon your first login, you will complete your student profile.`;
                   navigator.clipboard.writeText(text);
                   setCopiedCredentials(true);
                   setTimeout(() => setCopiedCredentials(false), 2500);
@@ -2922,10 +3945,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
                 className="form-control"
                 value={tempNewPassword}
                 onChange={(e) => setTempNewPassword(e.target.value)}
-                placeholder="e.g. Password@123"
-                required
+                placeholder="Leave blank to auto-generate"
               />
-              <span style={{ fontSize: '0.72rem', color: '#64748B' }}>Provide this new temporary password to the student.</span>
+              <span style={{ fontSize: '0.72rem', color: 'var(--color-slate-500)' }}>Provide this new temporary password to the student.</span>
             </div>
 
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.75rem', marginTop: '1.5rem' }}>
@@ -2948,7 +3970,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
       >
         {editStudentTarget && (
           <form onSubmit={handleSaveStudent}>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '1rem' }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(220px, 100%), 1fr))', gap: '1rem' }}>
 
               {/* Identity Fields */}
               <div className="form-group">
@@ -3039,10 +4061,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
                   value={editStudentForm.bloodGroup}
                   onChange={(e) => setEditStudentForm({ ...editStudentForm, bloodGroup: e.target.value })}
                 >
-                  <option value="">-- Select --</option>
-                  {['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-'].map((bg) => (
-                    <option key={bg} value={bg}>{bg}</option>
-                  ))}
+                  {renderBloodGroupOptions(editStudentForm.bloodGroup, true, '-- Select --')}
                 </select>
               </div>
               <div className="form-group">
@@ -3118,7 +4137,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
                 </select>
               </div>
               <div className="form-group">
-                <label className="form-label">New Password <span style={{ color: '#94A3B8', fontSize: '0.75rem' }}>(leave blank to keep current)</span></label>
+                <label className="form-label">New Password <span style={{ color: 'var(--text-tertiary)', fontSize: '0.75rem' }}>(leave blank to keep current)</span></label>
                 <input
                   type="text"
                   className="form-control"
@@ -3309,6 +4328,168 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
         </form>
       </Modal>
 
+      {/* MODAL: Reassign Faculty Department (ADMIN only, two-step confirm) */}
+      <Modal
+        isOpen={reassignDeptTarget !== null}
+        onClose={() => {
+          if (savingReassignDept) return;
+          setReassignDeptTarget(null);
+          setReassignDeptNewId('');
+          setReassignDeptStep('select');
+        }}
+        title={reassignDeptStep === 'confirm' ? 'Reassign Faculty?' : 'Reassign Department'}
+      >
+        {reassignDeptTarget && (
+          <div>
+            {reassignDeptStep === 'select' ? (
+              <>
+                <p style={{ margin: 0, color: 'var(--color-slate-500)', fontSize: '0.9rem' }}>
+                  Move <strong>{reassignDeptTarget.full_name}</strong> to a new academic department.
+                </p>
+
+                <div className="form-group" style={{ marginTop: '1rem' }}>
+                  <label className="form-label">Current Department</label>
+                  <input
+                    type="text"
+                    className="form-control"
+                    value={`${reassignDeptTarget.department_name || 'Unassigned'}${reassignDeptTarget.department_code ? ` (${reassignDeptTarget.department_code})` : ''}`}
+                    readOnly
+                    style={{ backgroundColor: 'var(--color-slate-100)', fontWeight: 700, color: 'var(--color-slate-700)' }}
+                  />
+                </div>
+
+                <div className="form-group" style={{ marginTop: '0.85rem' }}>
+                  <label className="form-label">New Department</label>
+                  <select
+                    className="form-control"
+                    value={reassignDeptNewId}
+                    onChange={(e) => setReassignDeptNewId(e.target.value)}
+                  >
+                    <option value="">-- Select the new department --</option>
+                    {departments
+                      .filter((d) => d.id !== reassignDeptTarget.department_id)
+                      .map((d) => (
+                        <option key={d.id} value={d.id}>
+                          {d.name} ({d.code})
+                        </option>
+                      ))}
+                  </select>
+                  <div style={{ fontSize: '0.72rem', color: 'var(--color-slate-500)', marginTop: '0.3rem' }}>
+                    The same department cannot be selected.
+                  </div>
+                </div>
+
+                <div
+                  style={{
+                    display: 'flex',
+                    gap: '0.6rem',
+                    alignItems: 'flex-start',
+                    background: 'var(--surface-tint)',
+                    border: '1px solid var(--tone-info-border)',
+                    borderRadius: '8px',
+                    padding: '0.85rem 1rem',
+                    marginTop: '0.85rem',
+                    fontSize: '0.88rem',
+                    color: 'var(--tone-info-fg)',
+                    lineHeight: 1.5,
+                  }}
+                >
+                  <BookOpen size={17} style={{ flexShrink: 0, marginTop: 1 }} />
+                  <div>
+                    <strong>Existing mentees are NOT moved automatically.</strong> This changes the
+                    faculty's department scope only. The {reassignDeptTarget.mentee_count || 0} current
+                    mentee assignment{reassignDeptTarget.mentee_count === 1 ? '' : 's'} stay until you
+                    reassign them manually through the Mentor Reassignment desk.
+                  </div>
+                </div>
+
+                <div className="modal-footer" style={{ padding: 0, marginTop: '1.25rem' }}>
+                  <button
+                    type="button"
+                    className="btn btn-secondary"
+                    onClick={() => {
+                      setReassignDeptTarget(null);
+                      setReassignDeptNewId('');
+                      setReassignDeptStep('select');
+                    }}
+                    disabled={savingReassignDept}
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-gold"
+                    disabled={savingReassignDept || !reassignDeptNewId || reassignDeptNewId === reassignDeptTarget.department_id}
+                    onClick={() => setReassignDeptStep('confirm')}
+                  >
+                    Reassign Department
+                  </button>
+                </div>
+              </>
+            ) : (
+              <>
+                <p style={{ margin: 0, fontSize: '1.05rem', fontWeight: 700, color: 'var(--tone-warning-fg)' }}>
+                  Reassign Faculty?
+                </p>
+                <p style={{ margin: '0.6rem 0 0', color: 'var(--color-slate-600)', lineHeight: 1.6 }}>
+                  <strong>{reassignDeptTarget.full_name}</strong> will be moved from{' '}
+                  <strong>{reassignDeptTarget.department_name || 'the old department'}</strong> to{' '}
+                  <strong>
+                    {departments.find((d) => d.id === reassignDeptNewId)?.name ||
+                      'the new department'}
+                  </strong>
+                  .
+                </p>
+
+                <div
+                  style={{
+                    display: 'flex',
+                    gap: '0.6rem',
+                    alignItems: 'flex-start',
+                    background: 'var(--tone-warning-bg)',
+                    border: '1px solid var(--tone-warning-border)',
+                    borderRadius: '8px',
+                    padding: '0.85rem 1rem',
+                    marginTop: '0.85rem',
+                    fontSize: '0.9rem',
+                    color: 'var(--tone-warning-fg)',
+                    lineHeight: 1.5,
+                  }}
+                >
+                  <AlertTriangle size={18} style={{ flexShrink: 0, marginTop: 1 }} />
+                  <div>
+                    The faculty's future department-scoped access will follow the new department.
+                    Existing mentee assignments and all historical records remain unchanged — you
+                    must reassign mentees manually afterwards if they should move too.
+                  </div>
+                </div>
+
+                <div className="modal-footer" style={{ padding: 0, marginTop: '1rem' }}>
+                  <button
+                    type="button"
+                    className="btn btn-secondary"
+                    onClick={() => setReassignDeptStep('select')}
+                    disabled={savingReassignDept}
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-gold"
+                    disabled={savingReassignDept}
+                    onClick={handleConfirmReassignDept}
+                    style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}
+                  >
+                    <ArrowRightLeft size={15} />
+                    {savingReassignDept ? 'Reassigning…' : 'Confirm Reassignment'}
+                  </button>
+                </div>
+              </>
+            )}
+          </div>
+        )}
+      </Modal>
+
       {/* MODAL: Add Department */}
       <Modal
         isOpen={showAddDeptModal}
@@ -3351,6 +4532,16 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
         </form>
       </Modal>
 
+      {/* MODAL: Bulk Delete Confirmation (students OR faculty/mentors) */}
+      <BulkDeleteModal
+        isOpen={bulkDeleteScope !== null}
+        entityLabel={bulkDeleteScope === 'faculty' ? 'faculty member' : 'student'}
+        items={bulkDeleteItems}
+        busy={bulkBusy === 'delete'}
+        onClose={closeBulkDelete}
+        onConfirm={handleConfirmBulkDelete}
+      />
+
       {/* MODAL: Delete Student Confirmation */}
       <Modal
         isOpen={!!deleteStudentTarget}
@@ -3362,8 +4553,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
           <div>
             <div
               style={{
-                backgroundColor: '#FEF2F2',
-                border: '1px solid #FECACA',
+                backgroundColor: 'var(--tone-danger-bg)',
+                border: '1px solid var(--tone-danger-border)',
                 padding: '1rem',
                 borderRadius: '8px',
                 marginBottom: '1.25rem',
@@ -3374,28 +4565,28 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
             >
               <AlertCircle size={24} color="#DC2626" style={{ flexShrink: 0, marginTop: '2px' }} />
               <div>
-                <strong style={{ color: '#991B1B', fontSize: '0.95rem' }}>Irreversible Administrative Action</strong>
-                <p style={{ color: '#B91C1C', fontSize: '0.85rem', margin: '4px 0 0' }}>
-                  Are you sure you want to permanently delete this student record? This will delete the student profile, academic semester ledger, counselling history, meeting records, and portal login account.
+                <strong style={{ color: 'var(--tone-danger-fg)', fontSize: '0.95rem' }}>Irreversible Administrative Action</strong>
+                <p style={{ color: 'var(--tone-danger-fg)', fontSize: '0.85rem', margin: '4px 0 0' }}>
+                  Are you sure you want to permanently delete this student record? This will delete the student profile, academic semester ledger, mentoring history, meeting records, and portal login account.
                 </p>
               </div>
             </div>
 
-            <div style={{ backgroundColor: '#F8FAFC', padding: '1rem', borderRadius: '8px', marginBottom: '1.5rem', border: '1px solid #E2E8F0', fontSize: '0.875rem' }}>
+            <div style={{ backgroundColor: 'var(--color-slate-50)', padding: '1rem', borderRadius: '8px', marginBottom: '1.5rem', border: '1px solid var(--border-color)', fontSize: '0.875rem' }}>
               <div style={{ marginBottom: '6px' }}>
-                <span style={{ color: '#64748B' }}>Student Name: </span>
-                <strong style={{ color: '#0B2545' }}>{deleteStudentTarget.full_name}</strong>
+                <span style={{ color: 'var(--color-slate-500)' }}>Student Name: </span>
+                <strong style={{ color: 'var(--heading)' }}>{deleteStudentTarget.full_name}</strong>
               </div>
               <div style={{ marginBottom: '6px' }}>
-                <span style={{ color: '#64748B' }}>Register Number: </span>
+                <span style={{ color: 'var(--color-slate-500)' }}>Register Number: </span>
                 <strong>{deleteStudentTarget.register_number}</strong>
               </div>
               <div style={{ marginBottom: '6px' }}>
-                <span style={{ color: '#64748B' }}>Department & Batch: </span>
+                <span style={{ color: 'var(--color-slate-500)' }}>Department & Batch: </span>
                 <span>{deleteStudentTarget.department_code} • {deleteStudentTarget.batch_name}</span>
               </div>
               <div>
-                <span style={{ color: '#64748B' }}>Permanent Student ID: </span>
+                <span style={{ color: 'var(--color-slate-500)' }}>Permanent Student ID: </span>
                 <code>{deleteStudentTarget.id}</code>
               </div>
             </div>
@@ -3435,8 +4626,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
           <div>
             <div
               style={{
-                backgroundColor: '#FEF2F2',
-                border: '1px solid #FECACA',
+                backgroundColor: 'var(--tone-danger-bg)',
+                border: '1px solid var(--tone-danger-border)',
                 padding: '1rem',
                 borderRadius: '8px',
                 marginBottom: '1.25rem',
@@ -3447,28 +4638,28 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
             >
               <AlertCircle size={24} color="#DC2626" style={{ flexShrink: 0, marginTop: '2px' }} />
               <div>
-                <strong style={{ color: '#991B1B', fontSize: '0.95rem' }}>Irreversible Administrative Action</strong>
-                <p style={{ color: '#B91C1C', fontSize: '0.85rem', margin: '4px 0 0' }}>
+                <strong style={{ color: 'var(--tone-danger-fg)', fontSize: '0.95rem' }}>Irreversible Administrative Action</strong>
+                <p style={{ color: 'var(--tone-danger-fg)', fontSize: '0.85rem', margin: '4px 0 0' }}>
                   Are you sure you want to permanently delete this faculty profile? Their login account will be deleted and any currently assigned mentees will be safely released to 'Unassigned' status for reallocation.
                 </p>
               </div>
             </div>
 
-            <div style={{ backgroundColor: '#F8FAFC', padding: '1rem', borderRadius: '8px', marginBottom: '1.5rem', border: '1px solid #E2E8F0', fontSize: '0.875rem' }}>
+            <div style={{ backgroundColor: 'var(--color-slate-50)', padding: '1rem', borderRadius: '8px', marginBottom: '1.5rem', border: '1px solid var(--border-color)', fontSize: '0.875rem' }}>
               <div style={{ marginBottom: '6px' }}>
-                <span style={{ color: '#64748B' }}>Faculty Name: </span>
-                <strong style={{ color: '#0B2545' }}>{deleteFacultyTarget.full_name}</strong>
+                <span style={{ color: 'var(--color-slate-500)' }}>Faculty Name: </span>
+                <strong style={{ color: 'var(--heading)' }}>{deleteFacultyTarget.full_name}</strong>
               </div>
               <div style={{ marginBottom: '6px' }}>
-                <span style={{ color: '#64748B' }}>Employee ID: </span>
+                <span style={{ color: 'var(--color-slate-500)' }}>Employee ID: </span>
                 <strong>{deleteFacultyTarget.employee_id}</strong>
               </div>
               <div style={{ marginBottom: '6px' }}>
-                <span style={{ color: '#64748B' }}>Designation: </span>
+                <span style={{ color: 'var(--color-slate-500)' }}>Designation: </span>
                 <span>{deleteFacultyTarget.designation}</span>
               </div>
               <div>
-                <span style={{ color: '#64748B' }}>Active Mentees: </span>
+                <span style={{ color: 'var(--color-slate-500)' }}>Active Mentees: </span>
                 <span className="badge badge-warning">{deleteFacultyTarget.mentee_count || 0} Mentees</span>
               </div>
             </div>
@@ -3505,22 +4696,22 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
       >
         {selectedEditRequest && (
           <div>
-            <div style={{ backgroundColor: '#F8FAFC', border: '1px solid #E2E8F0', padding: '1rem', borderRadius: '8px', marginBottom: '1.25rem' }}>
+            <div style={{ backgroundColor: 'var(--color-slate-50)', border: '1px solid var(--border-color)', padding: '1rem', borderRadius: '8px', marginBottom: '1.25rem' }}>
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem', fontSize: '0.85rem' }}>
                 <div>
-                  <span style={{ color: '#64748B', display: 'block' }}>Student Name</span>
-                  <strong style={{ color: '#0B2545', fontSize: '0.95rem' }}>{selectedEditRequest.studentName}</strong>
+                  <span style={{ color: 'var(--color-slate-500)', display: 'block' }}>Student Name</span>
+                  <strong style={{ color: 'var(--heading)', fontSize: '0.95rem' }}>{selectedEditRequest.studentName}</strong>
                 </div>
                 <div>
-                  <span style={{ color: '#64748B', display: 'block' }}>Register Number</span>
-                  <strong style={{ color: '#0B2545', fontSize: '0.95rem' }}>{selectedEditRequest.registerNumber}</strong>
+                  <span style={{ color: 'var(--color-slate-500)', display: 'block' }}>Register Number</span>
+                  <strong style={{ color: 'var(--heading)', fontSize: '0.95rem' }}>{selectedEditRequest.registerNumber}</strong>
                 </div>
                 <div>
-                  <span style={{ color: '#64748B', display: 'block' }}>Requested On</span>
+                  <span style={{ color: 'var(--color-slate-500)', display: 'block' }}>Requested On</span>
                   <span>{new Date(selectedEditRequest.createdAt).toLocaleString('en-IN')}</span>
                 </div>
                 <div>
-                  <span style={{ color: '#64748B', display: 'block' }}>Request Status</span>
+                  <span style={{ color: 'var(--color-slate-500)', display: 'block' }}>Request Status</span>
                   <span className={`badge ${selectedEditRequest.status === 'APPROVED' ? 'badge-success' : selectedEditRequest.status === 'REJECTED' ? 'badge-danger' : 'badge-warning'}`}>
                     {selectedEditRequest.status}
                   </span>
@@ -3529,13 +4720,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
             </div>
 
             <div style={{ marginBottom: '1.25rem' }}>
-              <label style={{ fontSize: '0.85rem', fontWeight: 700, color: '#334155', display: 'block', marginBottom: '0.5rem' }}>
+              <label style={{ fontSize: '0.85rem', fontWeight: 700, color: 'var(--color-slate-700)', display: 'block', marginBottom: '0.5rem' }}>
                 Requested Modifications:
               </label>
-              <div style={{ border: '1px solid #E2E8F0', borderRadius: '8px', overflow: 'hidden' }}>
+              <div className="table-responsive" style={{ border: '1px solid var(--border-color)', borderRadius: '8px' }}>
                 <table className="table" style={{ margin: 0, fontSize: '0.85rem' }}>
                   <thead>
-                    <tr style={{ background: '#F1F5F9' }}>
+                    <tr style={{ background: 'var(--surface-sunken)' }}>
                       <th>Field</th>
                       <th>Current Value</th>
                       <th>Requested Value</th>
@@ -3545,29 +4736,29 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
                     {selectedEditRequest.requestedFields?.fullName && (
                       <tr>
                         <td style={{ fontWeight: 600 }}>Full Name</td>
-                        <td style={{ color: '#64748B' }}>{selectedEditRequest.currentValues?.fullName || '—'}</td>
-                        <td><strong style={{ color: '#059669' }}>{selectedEditRequest.requestedFields.fullName}</strong></td>
+                        <td style={{ color: 'var(--color-slate-500)' }}>{selectedEditRequest.currentValues?.fullName || '—'}</td>
+                        <td><strong style={{ color: 'var(--tone-success-fg)' }}>{selectedEditRequest.requestedFields.fullName}</strong></td>
                       </tr>
                     )}
                     {selectedEditRequest.requestedFields?.registerNumber && (
                       <tr>
                         <td style={{ fontWeight: 600 }}>Register Number</td>
-                        <td style={{ color: '#64748B' }}>{selectedEditRequest.currentValues?.registerNumber || '—'}</td>
-                        <td><strong style={{ color: '#059669' }}>{selectedEditRequest.requestedFields.registerNumber}</strong></td>
+                        <td style={{ color: 'var(--color-slate-500)' }}>{selectedEditRequest.currentValues?.registerNumber || '—'}</td>
+                        <td><strong style={{ color: 'var(--tone-success-fg)' }}>{selectedEditRequest.requestedFields.registerNumber}</strong></td>
                       </tr>
                     )}
                     {selectedEditRequest.requestedFields?.departmentName && (
                       <tr>
                         <td style={{ fontWeight: 600 }}>Department</td>
-                        <td style={{ color: '#64748B' }}>{selectedEditRequest.currentValues?.departmentName || '—'}</td>
-                        <td><strong style={{ color: '#059669' }}>{selectedEditRequest.requestedFields.departmentName}</strong></td>
+                        <td style={{ color: 'var(--color-slate-500)' }}>{selectedEditRequest.currentValues?.departmentName || '—'}</td>
+                        <td><strong style={{ color: 'var(--tone-success-fg)' }}>{selectedEditRequest.requestedFields.departmentName}</strong></td>
                       </tr>
                     )}
                     {selectedEditRequest.requestedFields?.batchName && (
                       <tr>
                         <td style={{ fontWeight: 600 }}>Academic Batch</td>
-                        <td style={{ color: '#64748B' }}>{selectedEditRequest.currentValues?.batchName || '—'}</td>
-                        <td><strong style={{ color: '#059669' }}>{selectedEditRequest.requestedFields.batchName}</strong></td>
+                        <td style={{ color: 'var(--color-slate-500)' }}>{selectedEditRequest.currentValues?.batchName || '—'}</td>
+                        <td><strong style={{ color: 'var(--tone-success-fg)' }}>{selectedEditRequest.requestedFields.batchName}</strong></td>
                       </tr>
                     )}
                   </tbody>
@@ -3576,10 +4767,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
             </div>
 
             <div style={{ marginBottom: '1.25rem' }}>
-              <label style={{ fontSize: '0.85rem', fontWeight: 700, color: '#334155', display: 'block', marginBottom: '0.35rem' }}>
+              <label style={{ fontSize: '0.85rem', fontWeight: 700, color: 'var(--color-slate-700)', display: 'block', marginBottom: '0.35rem' }}>
                 Student's Reason / Justification:
               </label>
-              <div style={{ background: '#F8FAFC', padding: '0.75rem', borderRadius: '6px', border: '1px solid #E2E8F0', fontSize: '0.85rem', color: '#1E293B' }}>
+              <div style={{ background: 'var(--color-slate-50)', padding: '0.75rem', borderRadius: '6px', border: '1px solid var(--border-color)', fontSize: '0.85rem', color: 'var(--color-slate-800)' }}>
                 {selectedEditRequest.reason || 'No written explanation provided.'}
               </div>
             </div>
@@ -3587,18 +4778,16 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
             {selectedEditRequest.status === 'PENDING' ? (
               <form onSubmit={handleReviewEditRequest}>
                 <div style={{ marginBottom: '1.25rem' }}>
-                  <label style={{ fontSize: '0.85rem', fontWeight: 700, color: '#334155', display: 'block', marginBottom: '0.5rem' }}>
+                  <label style={{ fontSize: '0.85rem', fontWeight: 700, color: 'var(--color-slate-700)', display: 'block', marginBottom: '0.5rem' }}>
                     Administrative Action *
                   </label>
-                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem' }}>
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(180px, 100%), 1fr))', gap: '0.75rem' }}>
                     <button
                       type="button"
-                      className={`btn ${reviewAction === 'APPROVED' ? 'btn-primary' : 'btn-secondary'}`}
+                      className={`btn ${reviewAction === 'APPROVED' ? 'btn-success' : 'btn-secondary'}`}
                       style={{
                         padding: '0.75rem',
                         fontWeight: 700,
-                        backgroundColor: reviewAction === 'APPROVED' ? '#059669' : undefined,
-                        borderColor: reviewAction === 'APPROVED' ? '#059669' : undefined,
                         display: 'flex',
                         alignItems: 'center',
                         justifyContent: 'center',
@@ -3614,8 +4803,6 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
                       style={{
                         padding: '0.75rem',
                         fontWeight: 700,
-                        backgroundColor: reviewAction === 'REJECTED' ? '#DC2626' : undefined,
-                        borderColor: reviewAction === 'REJECTED' ? '#DC2626' : undefined,
                         display: 'flex',
                         alignItems: 'center',
                         justifyContent: 'center',
@@ -3630,7 +4817,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
 
                 <div className="form-group" style={{ marginBottom: '1.25rem' }}>
                   <label className="form-label">
-                    Administrator Review Notes / Resolution Remark {reviewAction === 'REJECTED' && <span style={{ color: '#DC2626' }}>*</span>}
+                    Administrator Review Notes / Resolution Remark {reviewAction === 'REJECTED' && <span style={{ color: 'var(--tone-danger-fg)' }}>*</span>}
                   </label>
                   <textarea
                     className="form-control"
@@ -3646,7 +4833,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
                   />
                 </div>
 
-                <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.75rem' }}>
+                <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.75rem', flexWrap: 'wrap' }}>
                   <button
                     type="button"
                     className="btn btn-secondary"
@@ -3657,11 +4844,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
                   </button>
                   <button
                     type="submit"
-                    className={`btn ${reviewAction === 'APPROVED' ? 'btn-primary' : 'btn-danger'}`}
-                    style={{
-                      backgroundColor: reviewAction === 'APPROVED' ? '#059669' : '#DC2626',
-                      borderColor: reviewAction === 'APPROVED' ? '#059669' : '#DC2626',
-                    }}
+                    className={`btn ${reviewAction === 'APPROVED' ? 'btn-success' : 'btn-danger'}`}
                     disabled={submittingReview}
                   >
                     {submittingReview
@@ -3674,8 +4857,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
               </form>
             ) : (
               <div>
-                <div style={{ backgroundColor: '#F8FAFC', padding: '0.85rem', borderRadius: '6px', border: '1px solid #E2E8F0', marginBottom: '1rem', fontSize: '0.85rem' }}>
-                  <div style={{ fontWeight: 600, color: '#334155', marginBottom: '4px' }}>Review Record:</div>
+                <div style={{ backgroundColor: 'var(--color-slate-50)', padding: '0.85rem', borderRadius: '6px', border: '1px solid var(--border-color)', marginBottom: '1rem', fontSize: '0.85rem' }}>
+                  <div style={{ fontWeight: 600, color: 'var(--color-slate-700)', marginBottom: '4px' }}>Review Record:</div>
                   <div>Reviewed By: <strong>{selectedEditRequest.reviewerName || 'Administrator'}</strong></div>
                   <div>Decision Date: {selectedEditRequest.reviewedAt ? new Date(selectedEditRequest.reviewedAt).toLocaleString('en-IN') : 'N/A'}</div>
                   {selectedEditRequest.adminComments && (
@@ -3805,46 +4988,46 @@ const AssignMenteesModal: React.FC<AssignMenteesModalProps> = ({
   const eligibleCount = students.filter((s) => !s.has_active_mentor && selected.has(s.student_id)).length;
 
   return (
-    <div className="school-mobile-overlay" style={{ alignItems: 'center' }}>
+    <div className="modal-overlay">
       <div style={{
-        background: '#fff', borderRadius: '16px', width: '100%', maxWidth: '700px',
+        background: 'var(--surface)', borderRadius: '16px', width: '100%', maxWidth: '700px',
         maxHeight: '92vh', display: 'flex', flexDirection: 'column',
         boxShadow: '0 20px 40px rgba(0,0,0,0.18)', animation: 'scaleUp 0.18s ease',
         margin: '0 1rem',
       }}>
         {/* Header */}
-        <div style={{ padding: '1.25rem 1.5rem', borderBottom: '1px solid #E2E8F0', background: '#F8FAFC', borderRadius: '16px 16px 0 0', display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
+        <div style={{ padding: '1.25rem 1.5rem', borderBottom: '1px solid #E2E8F0', background: 'var(--color-slate-50)', borderRadius: '16px 16px 0 0', display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
           <div>
-            <h3 style={{ fontWeight: 800, color: '#0B2545', fontSize: '1.1rem', marginBottom: '2px' }}>Assign Mentees</h3>
-            <div style={{ fontSize: '0.82rem', color: '#475569' }}>
+            <h3 style={{ fontWeight: 800, color: 'var(--heading)', fontSize: '1.1rem', marginBottom: '2px' }}>Assign Mentees</h3>
+            <div style={{ fontSize: '0.82rem', color: 'var(--color-slate-600)' }}>
               <strong>{faculty.full_name}</strong> — {faculty.department_name} ({faculty.department_code})
-              <span style={{ marginLeft: '0.75rem', color: '#64748B' }}>Currently: {faculty.mentee_count || 0} mentees</span>
+              <span style={{ marginLeft: '0.75rem', color: 'var(--color-slate-500)' }}>Currently: {faculty.mentee_count || 0} mentees</span>
             </div>
           </div>
-          <button onClick={onClose} style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#64748B', padding: '4px' }}><X size={20} /></button>
+          <button onClick={onClose} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--color-slate-500)', padding: '4px' }}><X size={20} /></button>
         </div>
 
         {/* Filters */}
-        <div style={{ padding: '0.875rem 1.5rem', borderBottom: '1px solid #F1F5F9', background: '#FAFAFA', display: 'flex', flexWrap: 'wrap', gap: '0.5rem', alignItems: 'center' }}>
+        <div style={{ padding: '0.875rem 1.5rem', borderBottom: '1px solid var(--color-slate-100)', background: 'var(--surface-subtle)', display: 'flex', flexWrap: 'wrap', gap: '0.5rem', alignItems: 'center' }}>
           <div style={{ position: 'relative', flex: '1 1 200px' }}>
-            <Search size={14} style={{ position: 'absolute', left: '0.6rem', top: '50%', transform: 'translateY(-50%)', color: '#94A3B8' }} />
+            <Search size={14} style={{ position: 'absolute', left: '0.6rem', top: '50%', transform: 'translateY(-50%)', color: 'var(--color-slate-400)' }} />
             <input
               type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Search name or register number..."
-              style={{ width: '100%', padding: '0.5rem 0.5rem 0.5rem 2rem', border: '1px solid #CBD5E1', borderRadius: '8px', fontSize: '0.85rem', outline: 'none' }}
+              style={{ width: '100%', padding: '0.5rem 0.5rem 0.5rem 2rem', border: '1px solid var(--border-color-hover)', borderRadius: '8px', fontSize: '0.85rem', outline: 'none' }}
             />
           </div>
-          <select value={deptFilter} onChange={(e) => setDeptFilter(e.target.value)} style={{ padding: '0.5rem 0.6rem', border: '1px solid #CBD5E1', borderRadius: '8px', fontSize: '0.82rem', flex: '0 0 auto' }}>
+          <select value={deptFilter} onChange={(e) => setDeptFilter(e.target.value)} style={{ padding: '0.5rem 0.6rem', border: '1px solid var(--border-color-hover)', borderRadius: '8px', fontSize: '0.82rem', flex: '0 0 auto' }}>
             <option value="">All Depts</option>
             {departments.map((d) => <option key={d.id} value={d.id}>{d.code}</option>)}
           </select>
-          <select value={batchFilter} onChange={(e) => setBatchFilter(e.target.value)} style={{ padding: '0.5rem 0.6rem', border: '1px solid #CBD5E1', borderRadius: '8px', fontSize: '0.82rem', flex: '0 0 auto' }}>
+          <select value={batchFilter} onChange={(e) => setBatchFilter(e.target.value)} style={{ padding: '0.5rem 0.6rem', border: '1px solid var(--border-color-hover)', borderRadius: '8px', fontSize: '0.82rem', flex: '0 0 auto' }}>
             <option value="">All Batches</option>
             {batches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
           </select>
-          <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} style={{ padding: '0.5rem 0.6rem', border: '1px solid #CBD5E1', borderRadius: '8px', fontSize: '0.82rem', flex: '0 0 auto' }}>
+          <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} style={{ padding: '0.5rem 0.6rem', border: '1px solid var(--border-color-hover)', borderRadius: '8px', fontSize: '0.82rem', flex: '0 0 auto' }}>
             <option value="">All Status</option>
             <option value="unassigned">Unassigned Only</option>
             <option value="assigned">Already Assigned</option>
@@ -3853,7 +5036,7 @@ const AssignMenteesModal: React.FC<AssignMenteesModalProps> = ({
 
         {/* Result message */}
         {resultMsg && (
-          <div style={{ padding: '0.6rem 1.5rem', background: resultMsg.startsWith('✅') ? '#D1FAE5' : '#FEE2E2', color: resultMsg.startsWith('✅') ? '#065F46' : '#DC2626', fontSize: '0.82rem', fontWeight: 600 }}>
+          <div style={{ padding: '0.6rem 1.5rem', background: resultMsg.startsWith('✅') ? 'var(--tone-success-bg)' : 'var(--tone-danger-bg)', color: resultMsg.startsWith('✅') ? 'var(--tone-success-fg)' : 'var(--tone-danger-fg)', fontSize: '0.82rem', fontWeight: 600 }}>
             {resultMsg}
           </div>
         )}
@@ -3861,26 +5044,26 @@ const AssignMenteesModal: React.FC<AssignMenteesModalProps> = ({
         {/* Student List */}
         <div style={{ flex: 1, overflowY: 'auto', padding: '0.5rem 0' }}>
           {loading ? (
-            <div style={{ padding: '2rem', textAlign: 'center', color: '#64748B', fontSize: '0.9rem' }}>⏳ Loading students...</div>
+            <div style={{ padding: '2rem', textAlign: 'center', color: 'var(--text-tertiary)', fontSize: '0.9rem' }}>⏳ Loading students...</div>
           ) : students.length === 0 ? (
-            <div style={{ padding: '2rem', textAlign: 'center', color: '#64748B', fontSize: '0.9rem' }}>
+            <div style={{ padding: '2rem', textAlign: 'center', color: 'var(--text-tertiary)', fontSize: '0.9rem' }}>
               {search ? `No students found for "${search}"` : 'No students found with current filters.'}
             </div>
           ) : (
             <>
               {/* Select All */}
-              <div style={{ padding: '0.5rem 1.5rem', display: 'flex', alignItems: 'center', gap: '0.6rem', borderBottom: '1px solid #F1F5F9' }}>
+              <div style={{ padding: '0.5rem 1.5rem', display: 'flex', alignItems: 'center', gap: '0.6rem', borderBottom: '1px solid var(--border-color)' }}>
                 <input
                   type="checkbox"
                   checked={students.filter((s) => !s.has_active_mentor).length > 0 && students.filter((s) => !s.has_active_mentor).every((s) => selected.has(s.student_id))}
                   onChange={toggleAll}
                   style={{ width: '16px', height: '16px', cursor: 'pointer' }}
                 />
-                <span style={{ fontSize: '0.8rem', color: '#64748B', fontWeight: 600 }}>
+                <span style={{ fontSize: '0.8rem', color: 'var(--text-tertiary)', fontWeight: 600 }}>
                   Select all unassigned ({students.filter((s) => !s.has_active_mentor).length})
                 </span>
                 {selected.size > 0 && (
-                  <span style={{ marginLeft: 'auto', background: '#0B2545', color: '#fff', fontSize: '0.72rem', padding: '2px 10px', borderRadius: '9999px', fontWeight: 700 }}>
+                  <span style={{ marginLeft: 'auto', background: 'var(--primary)', color: 'var(--text-on-primary)', fontSize: '0.72rem', padding: '2px 10px', borderRadius: '9999px', fontWeight: 700 }}>
                     {selected.size} selected
                   </span>
                 )}
@@ -3895,8 +5078,8 @@ const AssignMenteesModal: React.FC<AssignMenteesModalProps> = ({
                     onClick={() => toggleSelect(s.student_id, hasOtherMentor)}
                     style={{
                       display: 'flex', alignItems: 'flex-start', gap: '0.75rem', padding: '0.75rem 1.5rem',
-                      borderBottom: '1px solid #F8FAFC', cursor: hasOtherMentor ? 'not-allowed' : 'pointer',
-                      background: isSelected ? '#EFF6FF' : hasOtherMentor ? '#FAFAFA' : 'transparent',
+                      borderBottom: '1px solid var(--border-color)', cursor: hasOtherMentor ? 'not-allowed' : 'pointer',
+                      background: isSelected ? 'var(--table-row-selected)' : hasOtherMentor ? 'var(--surface-subtle)' : 'transparent',
                       opacity: hasOtherMentor ? 0.7 : 1, transition: 'background 0.1s',
                     }}
                   >
@@ -3909,20 +5092,20 @@ const AssignMenteesModal: React.FC<AssignMenteesModalProps> = ({
                       style={{ width: '16px', height: '16px', marginTop: '2px', cursor: hasOtherMentor ? 'not-allowed' : 'pointer', flexShrink: 0 }}
                     />
                     <div style={{ flex: 1, minWidth: 0 }}>
-                      <div style={{ fontWeight: 700, color: '#1E293B', fontSize: '0.875rem' }}>{s.full_name}</div>
-                      <div style={{ fontSize: '0.78rem', color: '#64748B', display: 'flex', flexWrap: 'wrap', gap: '0.4rem', marginTop: '2px' }}>
-                        <span style={{ background: '#F1F5F9', borderRadius: '4px', padding: '1px 6px', fontWeight: 600 }}>{s.register_number}</span>
+                      <div style={{ fontWeight: 700, color: 'var(--color-slate-800)', fontSize: '0.875rem' }}>{s.full_name}</div>
+                      <div style={{ fontSize: '0.78rem', color: 'var(--color-slate-500)', display: 'flex', flexWrap: 'wrap', gap: '0.4rem', marginTop: '2px' }}>
+                        <span style={{ background: 'var(--surface-sunken)', borderRadius: '4px', padding: '1px 6px', fontWeight: 600 }}>{s.register_number}</span>
                         <span>{s.department_code} • Year {s.year_of_study}</span>
                         <span>Batch: {s.batch_name}</span>
                       </div>
                     </div>
                     <div style={{ flexShrink: 0, textAlign: 'right' }}>
                       {hasOtherMentor ? (
-                        <span style={{ fontSize: '0.72rem', background: '#FEF3C7', color: '#92400E', padding: '2px 8px', borderRadius: '4px', fontWeight: 600, whiteSpace: 'nowrap' }}>
+                        <span style={{ fontSize: '0.72rem', background: 'var(--tone-warning-bg)', color: 'var(--tone-warning-fg)', padding: '2px 8px', borderRadius: '4px', fontWeight: 600, whiteSpace: 'nowrap' }}>
                           ✓ Assigned: {s.current_mentor_name || 'Another mentor'}
                         </span>
                       ) : (
-                        <span style={{ fontSize: '0.72rem', background: '#F0FDF4', color: '#166534', padding: '2px 8px', borderRadius: '4px', fontWeight: 600 }}>
+                        <span style={{ fontSize: '0.72rem', background: 'var(--tone-success-bg)', color: 'var(--tone-success-fg)', padding: '2px 8px', borderRadius: '4px', fontWeight: 600 }}>
                           Unassigned
                         </span>
                       )}
@@ -3935,7 +5118,7 @@ const AssignMenteesModal: React.FC<AssignMenteesModalProps> = ({
         </div>
 
         {/* Footer */}
-        <div style={{ padding: '1rem 1.5rem', borderTop: '1px solid #E2E8F0', background: '#F8FAFC', borderRadius: '0 0 16px 16px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
+        <div style={{ padding: '1rem 1.5rem', borderTop: '1px solid #E2E8F0', background: 'var(--color-slate-50)', borderRadius: '0 0 16px 16px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
           {!showConfirm ? (
             <>
               <button className="btn btn-secondary" onClick={onClose}>Cancel</button>
@@ -3950,7 +5133,7 @@ const AssignMenteesModal: React.FC<AssignMenteesModalProps> = ({
             </>
           ) : (
             <div style={{ width: '100%' }}>
-              <div style={{ background: '#FEF3C7', borderRadius: '8px', padding: '0.75rem 1rem', marginBottom: '0.75rem', fontSize: '0.88rem', color: '#92400E', fontWeight: 600 }}>
+              <div style={{ background: 'var(--tone-warning-bg)', borderRadius: '8px', padding: '0.75rem 1rem', marginBottom: '0.75rem', fontSize: '0.88rem', color: 'var(--tone-warning-fg)', fontWeight: 600 }}>
                 ⚠ Assign <strong>{selected.size} student(s)</strong> to <strong>{faculty.full_name}</strong>?
               </div>
               <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.75rem' }}>
@@ -3985,6 +5168,7 @@ const ViewMenteesModal: React.FC<ViewMenteesModalProps> = ({ faculty, onClose, o
   const [removeTarget, setRemoveTarget] = useState<any | null>(null);
   const [removing, setRemoving] = useState(false);
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const isFirstRender = useRef(true);
 
   const fetchMentees = useCallback(async (q = '') => {
     setLoading(true);
@@ -3997,9 +5181,12 @@ const ViewMenteesModal: React.FC<ViewMenteesModalProps> = ({ faculty, onClose, o
     finally { setLoading(false); }
   }, [faculty.id]);
 
-  useEffect(() => { fetchMentees(); }, [fetchMentees]);
-
   useEffect(() => {
+    if (isFirstRender.current) {
+      isFirstRender.current = false;
+      fetchMentees('');
+      return;
+    }
     if (debounceRef.current) clearTimeout(debounceRef.current);
     debounceRef.current = setTimeout(() => fetchMentees(search), 350);
     return () => { if (debounceRef.current) clearTimeout(debounceRef.current); };
@@ -4025,44 +5212,44 @@ const ViewMenteesModal: React.FC<ViewMenteesModalProps> = ({ faculty, onClose, o
   };
 
   return (
-    <div className="school-mobile-overlay" style={{ alignItems: 'center' }}>
+    <div className="modal-overlay">
       <div style={{
-        background: '#fff', borderRadius: '16px', width: '100%', maxWidth: '680px',
+        background: 'var(--surface)', borderRadius: '16px', width: '100%', maxWidth: '680px',
         maxHeight: '90vh', display: 'flex', flexDirection: 'column',
         boxShadow: '0 20px 40px rgba(0,0,0,0.18)', animation: 'scaleUp 0.18s ease',
         margin: '0 1rem',
       }}>
         {/* Header */}
-        <div style={{ padding: '1.25rem 1.5rem', borderBottom: '1px solid #E2E8F0', background: '#F8FAFC', borderRadius: '16px 16px 0 0', display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
+        <div style={{ padding: '1.25rem 1.5rem', borderBottom: '1px solid #E2E8F0', background: 'var(--color-slate-50)', borderRadius: '16px 16px 0 0', display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
           <div>
-            <h3 style={{ fontWeight: 800, color: '#0B2545', fontSize: '1.1rem', marginBottom: '2px' }}>
+            <h3 style={{ fontWeight: 800, color: 'var(--heading)', fontSize: '1.1rem', marginBottom: '2px' }}>
               {faculty.full_name}'s Mentees
             </h3>
-            <div style={{ fontSize: '0.82rem', color: '#475569' }}>
+            <div style={{ fontSize: '0.82rem', color: 'var(--color-slate-600)' }}>
               {faculty.department_name} ({faculty.department_code}) — {mentees.length} active mentee{mentees.length !== 1 ? 's' : ''}
             </div>
           </div>
-          <button onClick={onClose} style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#64748B', padding: '4px' }}><X size={20} /></button>
+          <button onClick={onClose} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--color-slate-500)', padding: '4px' }}><X size={20} /></button>
         </div>
 
         {/* Search */}
-        <div style={{ padding: '0.75rem 1.5rem', borderBottom: '1px solid #F1F5F9' }}>
+        <div style={{ padding: '0.75rem 1.5rem', borderBottom: '1px solid var(--color-slate-100)' }}>
           <div style={{ position: 'relative' }}>
-            <Search size={14} style={{ position: 'absolute', left: '0.6rem', top: '50%', transform: 'translateY(-50%)', color: '#94A3B8' }} />
+            <Search size={14} style={{ position: 'absolute', left: '0.6rem', top: '50%', transform: 'translateY(-50%)', color: 'var(--color-slate-400)' }} />
             <input
               type="text" value={search} onChange={(e) => setSearch(e.target.value)}
               placeholder="Search mentee name or register number..."
-              style={{ width: '100%', padding: '0.5rem 0.5rem 0.5rem 2rem', border: '1px solid #CBD5E1', borderRadius: '8px', fontSize: '0.85rem', outline: 'none' }}
+              style={{ width: '100%', padding: '0.5rem 0.5rem 0.5rem 2rem', border: '1px solid var(--border-color-hover)', borderRadius: '8px', fontSize: '0.85rem', outline: 'none' }}
             />
           </div>
         </div>
 
         {/* Removal confirmation banner */}
         {removeTarget && (
-          <div style={{ padding: '0.875rem 1.5rem', background: '#FEF2F2', borderBottom: '1px solid #FECACA' }}>
-            <p style={{ fontSize: '0.88rem', fontWeight: 600, color: '#991B1B', marginBottom: '0.6rem' }}>
+          <div style={{ padding: '0.875rem 1.5rem', background: 'var(--tone-danger-bg)', borderBottom: '1px solid #FECACA' }}>
+            <p style={{ fontSize: '0.88rem', fontWeight: 600, color: 'var(--tone-danger-fg)', marginBottom: '0.6rem' }}>
               Remove <strong>{removeTarget.full_name}</strong> ({removeTarget.register_number}) from {faculty.full_name}?<br />
-              <span style={{ fontWeight: 400, color: '#B91C1C', fontSize: '0.8rem' }}>Student data, meetings, counselling records remain intact.</span>
+              <span style={{ fontWeight: 400, color: 'var(--tone-danger-fg)', fontSize: '0.8rem' }}>Student data, meetings, mentoring records remain intact.</span>
             </p>
             <div style={{ display: 'flex', gap: '0.5rem' }}>
               <button className="btn btn-secondary btn-sm" onClick={() => setRemoveTarget(null)} disabled={removing}>Cancel</button>
@@ -4076,21 +5263,21 @@ const ViewMenteesModal: React.FC<ViewMenteesModalProps> = ({ faculty, onClose, o
         {/* List */}
         <div style={{ flex: 1, overflowY: 'auto' }}>
           {loading ? (
-            <div style={{ padding: '2rem', textAlign: 'center', color: '#64748B' }}>⏳ Loading mentees...</div>
+            <div style={{ padding: '2rem', textAlign: 'center', color: 'var(--color-slate-500)' }}>⏳ Loading mentees...</div>
           ) : mentees.length === 0 ? (
-            <div style={{ padding: '2.5rem', textAlign: 'center', color: '#64748B', fontSize: '0.9rem' }}>
+            <div style={{ padding: '2.5rem', textAlign: 'center', color: 'var(--color-slate-500)', fontSize: '0.9rem' }}>
               {search ? `No mentees matching "${search}"` : `${faculty.full_name} has no assigned mentees yet.`}
             </div>
           ) : (
             mentees.map((m) => (
               <div
                 key={m.student_id}
-                style={{ padding: '0.875rem 1.5rem', borderBottom: '1px solid #F1F5F9', display: 'flex', alignItems: 'center', gap: '1rem', flexWrap: 'wrap' }}
+                style={{ padding: '0.875rem 1.5rem', borderBottom: '1px solid var(--color-slate-100)', display: 'flex', alignItems: 'center', gap: '1rem', flexWrap: 'wrap' }}
               >
                 <div style={{ flex: 1, minWidth: '180px' }}>
-                  <div style={{ fontWeight: 700, color: '#1E293B', fontSize: '0.875rem' }}>{m.full_name}</div>
-                  <div style={{ fontSize: '0.78rem', color: '#64748B', display: 'flex', flexWrap: 'wrap', gap: '0.4rem', marginTop: '2px' }}>
-                    <span style={{ background: '#F1F5F9', padding: '1px 6px', borderRadius: '4px', fontWeight: 600 }}>{m.register_number}</span>
+                  <div style={{ fontWeight: 700, color: 'var(--color-slate-800)', fontSize: '0.875rem' }}>{m.full_name}</div>
+                  <div style={{ fontSize: '0.78rem', color: 'var(--color-slate-500)', display: 'flex', flexWrap: 'wrap', gap: '0.4rem', marginTop: '2px' }}>
+                    <span style={{ background: 'var(--surface-sunken)', padding: '1px 6px', borderRadius: '4px', fontWeight: 600 }}>{m.register_number}</span>
                     <span>{m.department_code} • Yr {m.year_of_study}</span>
                     <span>{m.batch_name}</span>
                   </div>
@@ -4102,7 +5289,7 @@ const ViewMenteesModal: React.FC<ViewMenteesModalProps> = ({ faculty, onClose, o
                     </span>
                   )}
                   {m.total_arrears > 0 && (
-                    <span style={{ fontSize: '0.72rem', background: '#FEE2E2', color: '#DC2626', padding: '1px 6px', borderRadius: '4px', fontWeight: 700 }}>
+                    <span style={{ fontSize: '0.72rem', background: 'var(--tone-danger-bg)', color: 'var(--tone-danger-fg)', padding: '1px 6px', borderRadius: '4px', fontWeight: 700 }}>
                       {m.total_arrears} Arrear{m.total_arrears !== 1 ? 's' : ''}
                     </span>
                   )}
@@ -4118,7 +5305,7 @@ const ViewMenteesModal: React.FC<ViewMenteesModalProps> = ({ faculty, onClose, o
                   </button>
                   <button
                     className="btn btn-sm"
-                    style={{ fontSize: '0.72rem', padding: '0.25rem 0.6rem', background: '#FEF2F2', color: '#DC2626', border: '1px solid #FECACA' }}
+                    style={{ fontSize: '0.72rem', padding: '0.25rem 0.6rem', background: 'var(--tone-danger-bg)', color: 'var(--tone-danger-fg)', border: '1px solid var(--tone-danger-border)' }}
                     onClick={() => setRemoveTarget(m)}
                     title="Remove assignment (data preserved)"
                     disabled={!!removeTarget && removeTarget.student_id !== m.student_id}
@@ -4132,7 +5319,7 @@ const ViewMenteesModal: React.FC<ViewMenteesModalProps> = ({ faculty, onClose, o
         </div>
 
         {/* Footer */}
-        <div style={{ padding: '0.875rem 1.5rem', borderTop: '1px solid #E2E8F0', background: '#F8FAFC', borderRadius: '0 0 16px 16px', display: 'flex', justifyContent: 'flex-end' }}>
+        <div style={{ padding: '0.875rem 1.5rem', borderTop: '1px solid #E2E8F0', background: 'var(--color-slate-50)', borderRadius: '0 0 16px 16px', display: 'flex', justifyContent: 'flex-end' }}>
           <button className="btn btn-secondary" onClick={onClose}>Close</button>
         </div>
       </div>

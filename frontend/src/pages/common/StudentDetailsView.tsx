@@ -39,8 +39,10 @@ export const StudentDetailsView: React.FC<StudentDetailsViewProps> = ({
     tabToPass = 'parent';
   } else if (initialTab === 'progress' || initialTab === 'improvement' || initialTab === 'skills') {
     tabToPass = 'skills';
-  } else if (initialTab === 'timeline' || initialTab === 'mentor') {
+  } else if (initialTab === 'mentor') {
     tabToPass = 'mentor';
+  } else if (initialTab === 'timeline') {
+    tabToPass = 'timeline';
   } else if (
     initialTab === 'overview' ||
     initialTab === 'personal' ||

@@ -1,5 +1,4 @@
 import { Response } from 'express';
-import mongoose from 'mongoose';
 import {
   Meeting,
   Student,
@@ -7,6 +6,8 @@ import {
   MentorAssignment,
   SystemSetting,
   Notification,
+  SaturdayMeeting,
+  Achievement,
 } from '../../models/index.js';
 import { sendSuccess, sendError } from '../../utils/response.js';
 import { AuthRequest } from '../../middleware/auth.middleware.js';
@@ -17,7 +18,14 @@ import {
   formatMeetingDate,
   parseMeetingDate,
 } from '../../utils/meetingDate.util.js';
-import { checkStudentAccess, isActiveMentorOf, resolveFacultyIdForUser } from '../../utils/access.util.js';
+import {
+  checkStudentAccess,
+  isActiveMentorOf,
+  resolveFacultyIdForUser,
+  toIdString,
+} from '../../utils/access.util.js';
+import { isValidId, toLocalId, type LocalId } from '../../services/localId.js';
+import { buildEvidenceViews } from '../counselling/evidence.service.js';
 
 /** Latest meeting record for a student (the one notifications are built from). */
 async function latestMeetingFor(studentId: any) {
@@ -43,13 +51,13 @@ export async function getSaturdaySchedule(req: AuthRequest, res: Response) {
     if (req.user?.role === ROLES.STUDENT) {
       const sid = req.user.studentId;
       if (sid) {
-        const student = mongoose.Types.ObjectId.isValid(sid)
+        const student = isValidId(sid)
           ? await Student.findById(sid).select('_id')
           : await Student.findOne({ registerNumber: String(sid).toUpperCase() }).select('_id');
         if (student) meeting = await latestMeetingFor(student._id);
       }
     } else if (req.user?.role === ROLES.FACULTY && req.user.facultyId) {
-      const faculty = mongoose.Types.ObjectId.isValid(req.user.facultyId)
+      const faculty = isValidId(req.user.facultyId)
         ? await Faculty.findById(req.user.facultyId).select('_id')
         : await Faculty.findOne({ employeeId: req.user.facultyId }).select('_id');
       if (faculty) {
@@ -105,7 +113,7 @@ export async function getMeetings(req: AuthRequest, res: Response) {
     const filter: any = {};
 
     if (req.user?.role === ROLES.STUDENT && req.user.studentId) {
-      if (mongoose.Types.ObjectId.isValid(req.user.studentId)) {
+      if (isValidId(req.user.studentId)) {
         filter.student = req.user.studentId;
       } else {
         const s = await Student.findOne({ registerNumber: req.user.studentId });
@@ -113,13 +121,13 @@ export async function getMeetings(req: AuthRequest, res: Response) {
         else return sendSuccess(res, []);
       }
     } else if (req.user?.role === ROLES.FACULTY && req.user.facultyId) {
-      const faculty = mongoose.Types.ObjectId.isValid(req.user.facultyId)
+      const faculty = isValidId(req.user.facultyId)
         ? await Faculty.findById(req.user.facultyId).select('_id')
         : await Faculty.findOne({ employeeId: req.user.facultyId }).select('_id');
       if (faculty) filter.mentor = faculty._id;
       else return sendSuccess(res, []);
     } else if (req.user?.role === ROLES.HOD && req.user.departmentId) {
-      const students = await Student.find({ department: new mongoose.Types.ObjectId(req.user.departmentId) })
+      const students = await Student.find({ department: toLocalId(req.user.departmentId) })
         .select('_id')
         .lean();
       filter.student = { $in: students.map((s: any) => s._id) };
@@ -130,7 +138,7 @@ export async function getMeetings(req: AuthRequest, res: Response) {
     // A faculty member may only see meetings for currently-assigned mentees.
     if (req.user?.role === ROLES.FACULTY) {
       const faculty = await Faculty.findOne(
-        mongoose.Types.ObjectId.isValid(req.user.facultyId || '')
+        isValidId(req.user.facultyId || '')
           ? { _id: req.user.facultyId }
           : { employeeId: req.user.facultyId }
       ).select('_id');
@@ -143,7 +151,7 @@ export async function getMeetings(req: AuthRequest, res: Response) {
     }
 
     if (studentId) {
-      const s = mongoose.Types.ObjectId.isValid(studentId)
+      const s = isValidId(studentId)
         ? await Student.findById(studentId)
         : await Student.findOne({ registerNumber: String(studentId).toUpperCase() });
       if (!s) return sendSuccess(res, []);
@@ -154,7 +162,7 @@ export async function getMeetings(req: AuthRequest, res: Response) {
     }
 
     if (mentorId) {
-      const f = mongoose.Types.ObjectId.isValid(mentorId)
+      const f = isValidId(mentorId)
         ? await Faculty.findById(mentorId)
         : await Faculty.findOne({ employeeId: mentorId });
       if (f) filter.mentor = f._id;
@@ -202,6 +210,26 @@ export async function getMeetings(req: AuthRequest, res: Response) {
         department_code: dept.code || '',
         mentor_name: mentorUser.fullName || '',
         mentor_cabin: mentor.cabinLocation || '',
+        photo_upload_time: (() => {
+          if (Array.isArray(m.evidence) && m.evidence.length > 0 && m.evidence[0]?.addedAt) {
+            const d = new Date(m.evidence[0].addedAt);
+            if (!isNaN(d.getTime())) return d.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hour12: true });
+          }
+          if (m.createdAt) {
+            const d = new Date(m.createdAt);
+            if (!isNaN(d.getTime())) return d.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hour12: true });
+          }
+          return m.meetingTime || '10:30 AM';
+        })(),
+        photo_upload_date: (() => {
+          if (Array.isArray(m.evidence) && m.evidence.length > 0 && m.evidence[0]?.addedAt) {
+            const d = new Date(m.evidence[0].addedAt);
+            if (!isNaN(d.getTime())) {
+              return `${String(d.getDate()).padStart(2, '0')}-${String(d.getMonth() + 1).padStart(2, '0')}-${d.getFullYear()}`;
+            }
+          }
+          return formatMeetingDate(m.meetingDate);
+        })(),
         created_at: m.createdAt,
       };
     });
@@ -255,7 +283,7 @@ export async function createMeetingRecord(req: AuthRequest, res: Response) {
   const normalizedDate = `${parsedDate.getFullYear()}-${String(parsedDate.getMonth() + 1).padStart(2, '0')}-${String(parsedDate.getDate()).padStart(2, '0')}`;
 
   try {
-    const student = mongoose.Types.ObjectId.isValid(studentId)
+    const student = isValidId(studentId)
       ? await Student.findById(studentId)
       : await Student.findOne({ registerNumber: String(studentId).toUpperCase() });
     if (!student) {
@@ -412,5 +440,441 @@ export async function createMeetingRecord(req: AuthRequest, res: Response) {
       return sendError(res, 'A duplicate meeting record already exists for this student and date.', 409);
     }
     return sendError(res, 'Failed to save meeting record.', 500);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Saturday Common Meeting Records (Requirement 1 & 2)
+// ---------------------------------------------------------------------------
+
+/**
+ * Log a common Saturday meeting for all assigned mentees.
+ * Saves a single SaturdayMeeting record with common meeting details,
+ * mutual exclusive PRESENT / ABSENT attendance per student,
+ * idempotent +2 achievement points for PRESENT students,
+ * and updates each student's individual role log.
+ */
+export async function createSaturdayCommonMeeting(req: AuthRequest, res: Response) {
+  try {
+    const facultyId = await resolveFacultyIdForUser(req.user);
+    if (!facultyId && req.user?.role !== ROLES.ADMIN) {
+      return sendError(res, 'Only faculty mentors and administrators can log Saturday common meetings.', 403);
+    }
+
+    const {
+      meetingDate,
+      meetingTime = '10:30 AM',
+      location = 'Faculty Cabin',
+      challengesDiscussed = '',
+      correctiveAction = '',
+      mentorRemarks = '',
+      attendanceList = [],
+      evidenceIds = [],
+      evidenceGroupId,
+    } = req.body;
+
+    if (!meetingDate) {
+      return sendError(res, 'Meeting date is required (YYYY-MM-DD).', 400);
+    }
+
+    const parsedDate = parseMeetingDate(meetingDate);
+    if (!parsedDate) {
+      return sendError(res, 'A valid Saturday meeting date (YYYY-MM-DD or DD-MM-YYYY) is required.', 400);
+    }
+    const normalizedDate = `${parsedDate.getFullYear()}-${String(parsedDate.getMonth() + 1).padStart(2, '0')}-${String(parsedDate.getDate()).padStart(2, '0')}`;
+
+    if (!Array.isArray(attendanceList) || attendanceList.length === 0) {
+      return sendError(res, 'Attendance list with student records is required.', 400);
+    }
+
+    // Validate that every item has studentId and attendanceStatus is PRESENT or ABSENT
+    for (const item of attendanceList) {
+      if (!item.studentId && !item.student) {
+        return sendError(res, 'Each attendance item must have a studentId.', 400);
+      }
+      const st = String(item.attendanceStatus || '').toUpperCase();
+      if (st !== 'PRESENT' && st !== 'ABSENT') {
+        return sendError(res, 'Attendance status must be mutually exclusive: PRESENT or ABSENT.', 400);
+      }
+    }
+
+    // Determine mentor doc
+    let mentorDoc: any = null;
+    if (facultyId) {
+      mentorDoc = await Faculty.findById(facultyId);
+    } else if (req.body.mentorId) {
+      mentorDoc = await Faculty.findById(req.body.mentorId);
+    }
+    if (!mentorDoc) {
+      return sendError(res, 'Faculty mentor not found.', 404);
+    }
+
+    // Resolve students
+    const studentIds = attendanceList.map((a: any) => a.studentId || a.student);
+    const students = await Student.find({
+      _id: { $in: studentIds.map((id: string) => toLocalId(id)) },
+    }).lean();
+
+    const studentMap = new Map((students as any[]).map((s: any) => [s._id.toString(), s]));
+
+    // Authorise every resolved student BEFORE creating/updating any meeting or
+    // achievement. One out-of-scope student rejects the whole submission, so a
+    // caller cannot smuggle a foreign student into a common session and award
+    // (or remove) their verified attendance points.
+    for (const student of students as any[]) {
+      const access = await checkStudentAccess(req.user, student);
+      if (!access.allowed) {
+        return sendError(res, access.message, access.status);
+      }
+    }
+
+    const formattedAttendanceList: any[] = [];
+    const presentStudentIds: LocalId[] = [];
+    const absentStudentIds: LocalId[] = [];
+
+    for (const item of attendanceList) {
+      const sId = String(item.studentId || item.student);
+      const student = studentMap.get(sId);
+      if (!student) continue;
+
+      const st = String(item.attendanceStatus).toUpperCase() as 'PRESENT' | 'ABSENT';
+      formattedAttendanceList.push({
+        student: student._id,
+        registerNumber: student.registerNumber,
+        studentName: student.fullName,
+        attendanceStatus: st,
+      });
+
+      if (st === 'PRESENT') {
+        presentStudentIds.push(student._id);
+      } else {
+        absentStudentIds.push(student._id);
+      }
+    }
+
+    // Format evidence refs if any
+    const evidenceRefs: any[] = Array.isArray(evidenceIds)
+      ? evidenceIds.map((id: string) => ({
+          evidenceId: String(id),
+          addedAt: new Date().toISOString(),
+          addedBy: String(req.user?.id || ''),
+        }))
+      : [];
+
+    // Create or update SaturdayMeeting record
+    const saturdayMeeting = await SaturdayMeeting.create({
+      mentor: mentorDoc._id,
+      meetingDate: normalizedDate,
+      meetingTime,
+      location,
+      challengesDiscussed,
+      correctiveAction,
+      mentorRemarks,
+      attendanceList: formattedAttendanceList,
+      presentStudentIds,
+      absentStudentIds,
+      totalStudents: formattedAttendanceList.length,
+      presentCount: presentStudentIds.length,
+      absentCount: absentStudentIds.length,
+      pointsAwardedPerPresentStudent: 2,
+      totalPointsAwarded: presentStudentIds.length * 2,
+      evidence: evidenceRefs,
+      evidenceGroupId: evidenceGroupId || undefined,
+    });
+
+    // Process students:
+    // For PRESENT students:
+    // 1. Create/update Meeting record with COMPLETED, PRESENT
+    // 2. Award +2 points via Achievement (idempotently)
+    // For ABSENT students:
+    // 1. Create/update Meeting record with COMPLETED, ABSENT (so it's recorded, but not attended)
+    // 2. 0 points
+    for (const item of formattedAttendanceList) {
+      const student = studentMap.get(item.student.toString());
+      if (!student) continue;
+
+      const isPresent = item.attendanceStatus === 'PRESENT';
+
+      let meeting = await Meeting.findOne({
+        student: student._id,
+        meetingDate: normalizedDate,
+      });
+
+      if (meeting) {
+        meeting.attendanceStatus = isPresent ? 'PRESENT' : 'ABSENT';
+        meeting.meetingStatus = 'COMPLETED';
+        meeting.challengesDiscussed = challengesDiscussed;
+        meeting.correctiveAction = correctiveAction;
+        meeting.mentorRemarks = mentorRemarks;
+        meeting.meetingTime = meetingTime;
+        meeting.location = location;
+        if (evidenceRefs.length > 0) {
+          meeting.evidence = evidenceRefs;
+          if (evidenceGroupId) meeting.evidenceGroupId = evidenceGroupId;
+        }
+        await meeting.save();
+      } else {
+        meeting = await Meeting.create({
+          student: student._id,
+          mentor: mentorDoc._id,
+          meetingDate: normalizedDate,
+          meetingTime,
+          location,
+          attendanceStatus: isPresent ? 'PRESENT' : 'ABSENT',
+          meetingStatus: 'COMPLETED',
+          challengesDiscussed,
+          correctiveAction,
+          mentorRemarks,
+          evidence: evidenceRefs,
+          evidenceGroupId: evidenceGroupId || undefined,
+        });
+      }
+
+      // Achievement points logic (unchanged business rule: one award per
+      // meeting record, never stacked by re-submitting the same meeting).
+      if (isPresent) {
+        const existingAch = await Achievement.findOne({
+          student: student._id,
+          meetingId: saturdayMeeting._id,
+        });
+
+        if (!existingAch) {
+          await Achievement.create({
+            student: student._id,
+            department: student.department,
+            registerNumber: student.registerNumber,
+            title: `Saturday Mentoring Meeting Attendance - ${normalizedDate}`,
+            category: 'Saturday Meeting Attendance',
+            description: `Attended Saturday mentor-mentee interaction on ${normalizedDate}`,
+            eventDate: normalizedDate,
+            verified: true,
+            verifiedAt: new Date(),
+            verificationStatus: 'Approved',
+            points: 2,
+            pointsAwarded: 2,
+            meetingId: saturdayMeeting._id,
+            createdBy: req.user?.id ? toLocalId(req.user.id) : undefined,
+          });
+        }
+      } else {
+        // If absent, ensure no points awarded for this meeting
+        await Achievement.deleteMany({
+          student: student._id,
+          meetingId: saturdayMeeting._id,
+        });
+      }
+    }
+
+    await logAudit({
+      userId: req.user!.id,
+      action: 'LOG_SATURDAY_COMMON_MEETING',
+      entity: 'SATURDAY_MEETING',
+      entityId: saturdayMeeting._id.toString(),
+      details: {
+        meetingDate: normalizedDate,
+        totalStudents: formattedAttendanceList.length,
+        presentCount: presentStudentIds.length,
+        absentCount: absentStudentIds.length,
+      },
+      req,
+    });
+
+    return sendSuccess(
+      res,
+      {
+        meetingId: saturdayMeeting._id.toString(),
+        meetingDate: normalizedDate,
+        totalStudents: formattedAttendanceList.length,
+        presentCount: presentStudentIds.length,
+        absentCount: absentStudentIds.length,
+        totalPointsAwarded: presentStudentIds.length * 2,
+      },
+      `Saturday meeting logged successfully. ${presentStudentIds.length} marked present (+2 points each), ${absentStudentIds.length} marked absent.`,
+      201
+    );
+  } catch (err: any) {
+    console.error('createSaturdayCommonMeeting error:', err);
+    return sendError(res, 'Failed to save Saturday common meeting: ' + (err?.message || 'Unknown error'), 500);
+  }
+}
+
+/**
+ * List Saturday meeting history for a mentor with attendance and evidence.
+ */
+export async function getSaturdayHistory(req: AuthRequest, res: Response) {
+  try {
+    const filter: Record<string, any> = {};
+
+    if (req.user?.role === ROLES.FACULTY) {
+      const facultyId = await resolveFacultyIdForUser(req.user);
+      if (facultyId) {
+        filter.mentor = facultyId;
+      } else {
+        return sendSuccess(res, []);
+      }
+    } else if (req.query.mentorId) {
+      const requestedMentorId = String(req.query.mentorId);
+      if (req.user?.role === ROLES.HOD) {
+        // A HOD may only read Saturday history for mentors in their own
+        // department. Faculty callers above always stay token-scoped and ignore
+        // this parameter; Admin/Principal remain broad.
+        const targetFaculty = isValidId(requestedMentorId)
+          ? await Faculty.findById(requestedMentorId)
+          : await Faculty.findOne({ employeeId: requestedMentorId });
+        if (
+          targetFaculty &&
+          (!req.user.departmentId ||
+            toIdString(targetFaculty.department) !== req.user.departmentId)
+        ) {
+          return sendError(res, 'Access denied: this mentor belongs to another department.', 403);
+        }
+      }
+      filter.mentor = toLocalId(requestedMentorId);
+    }
+
+    const meetings = await SaturdayMeeting.find(filter)
+      .populate({ path: 'mentor', populate: { path: 'user', select: 'fullName email' } })
+      .sort({ meetingDate: -1, createdAt: -1 });
+
+    const formatted = await Promise.all(
+      meetings.map(async (m: any) => {
+        const mentorUser = (m.mentor as any)?.user || {};
+        let evidenceViews: any[] = [];
+        if (Array.isArray(m.evidence) && m.evidence.length > 0) {
+          const evIds = m.evidence.map((e: any) => e.evidenceId).filter(Boolean);
+          if (evIds.length > 0) {
+            evidenceViews = await buildEvidenceViews(evIds);
+          }
+        }
+
+        // Upload time from evidence or createdAt
+        let photoUploadTime = '';
+        let photoUploadDate = '';
+        if (evidenceViews.length > 0 && evidenceViews[0]?.serverUploadedAt) {
+          const d = new Date(evidenceViews[0].serverUploadedAt);
+          if (!isNaN(d.getTime())) {
+            const day = String(d.getDate()).padStart(2, '0');
+            const month = String(d.getMonth() + 1).padStart(2, '0');
+            const yr = d.getFullYear();
+            photoUploadDate = `${day}-${month}-${yr}`;
+            photoUploadTime = d.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hour12: true });
+          }
+        }
+        if (!photoUploadTime && m.createdAt) {
+          const d = new Date(m.createdAt);
+          if (!isNaN(d.getTime())) {
+            const day = String(d.getDate()).padStart(2, '0');
+            const month = String(d.getMonth() + 1).padStart(2, '0');
+            const yr = d.getFullYear();
+            photoUploadDate = `${day}-${month}-${yr}`;
+            photoUploadTime = d.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hour12: true });
+          }
+        }
+
+        return {
+          id: m._id.toString(),
+          _id: m._id.toString(),
+          mentor_id: m.mentor?._id?.toString() || '',
+          mentor_name: mentorUser.fullName || '',
+          meeting_date: m.meetingDate,
+          meeting_date_formatted: formatMeetingDate(m.meetingDate),
+          meeting_time: m.meetingTime,
+          location: m.location,
+          challenges_discussed: m.challengesDiscussed || '',
+          corrective_action: m.correctiveAction || '',
+          mentor_remarks: m.mentorRemarks || '',
+          attendance_list: (m.attendanceList || []).map((a: any) => ({
+            student_id: a.student ? a.student.toString() : '',
+            register_number: a.registerNumber,
+            student_name: a.studentName,
+            attendance_status: a.attendanceStatus,
+          })),
+          present_student_ids: (m.presentStudentIds || []).map((id: any) => id.toString()),
+          absent_student_ids: (m.absentStudentIds || []).map((id: any) => id.toString()),
+          total_students: m.totalStudents || (m.attendanceList || []).length,
+          present_count: m.presentCount ?? (m.presentStudentIds || []).length,
+          absent_count: m.absentCount ?? (m.absentStudentIds || []).length,
+          points_awarded_per_present_student: m.pointsAwardedPerPresentStudent || 2,
+          total_points_awarded: m.totalPointsAwarded ?? (m.presentCount || 0) * 2,
+          evidence: evidenceViews,
+          photo_upload_time: photoUploadTime,
+          photo_upload_date: photoUploadDate,
+          created_at: m.createdAt,
+        };
+      })
+    );
+
+    return sendSuccess(res, formatted);
+  } catch (err: any) {
+    console.error('getSaturdayHistory error:', err);
+    return sendError(res, 'Failed to fetch Saturday meeting history.', 500);
+  }
+}
+
+/**
+ * List assigned mentees who need Saturday mentoring (pending list).
+ * A mentee is pending if they have never attended a Saturday meeting,
+ * or their latest recorded Saturday meeting attendance was ABSENT.
+ */
+export async function getSaturdayPendingList(req: AuthRequest, res: Response) {
+  try {
+    const facultyId = await resolveFacultyIdForUser(req.user);
+    if (!facultyId && req.user?.role !== ROLES.ADMIN) {
+      return sendError(res, 'Only faculty mentors can view their Saturday pending list.', 403);
+    }
+
+    let targetFacultyId = facultyId;
+    if (req.user?.role === ROLES.ADMIN && req.query.mentorId) {
+      targetFacultyId = toLocalId(String(req.query.mentorId));
+    }
+
+    if (!targetFacultyId) {
+      return sendSuccess(res, { pendingStudents: [], count: 0 });
+    }
+
+    // Find all ACTIVE assignments for this faculty mentor
+    const assignments = await MentorAssignment.find({
+      mentor: targetFacultyId,
+      status: 'ACTIVE',
+    }).populate({ path: 'student', populate: { path: 'department' } });
+
+    const studentDocs = assignments.map((a: any) => a.student).filter(Boolean);
+
+    // For each student, check their latest Saturday meeting attendance
+    const pendingStudents: any[] = [];
+
+    for (const stu of studentDocs) {
+      const latestMeet = await Meeting.findOne({
+        student: stu._id,
+      })
+        .sort({ meetingDate: -1, createdAt: -1 })
+        .lean();
+
+      // If no meeting recorded yet, or latest attendance was ABSENT, they are pending!
+      const isAttended = latestMeet && latestMeet.attendanceStatus === 'PRESENT' && latestMeet.meetingStatus === 'COMPLETED';
+
+      if (!isAttended) {
+        pendingStudents.push({
+          student_id: stu._id.toString(),
+          register_number: stu.registerNumber,
+          student_name: stu.fullName,
+          department_name: stu.department?.name || '',
+          year: stu.year || 1,
+          section: stu.section || '',
+          last_attendance_status: latestMeet?.attendanceStatus || 'NOT_LOGGED',
+          last_meeting_date: latestMeet?.meetingDate || null,
+          pending_reason: !latestMeet ? 'Never attended Saturday meeting' : 'Marked absent in latest Saturday meeting',
+        });
+      }
+    }
+
+    return sendSuccess(res, {
+      pendingStudents,
+      count: pendingStudents.length,
+      totalAssigned: studentDocs.length,
+    });
+  } catch (err: any) {
+    console.error('getSaturdayPendingList error:', err);
+    return sendError(res, 'Failed to fetch Saturday pending list.', 500);
   }
 }

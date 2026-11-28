@@ -1,9 +1,9 @@
 /**
  * Grammar & Spelling Assistant - full-stack runtime verification.
  * ---------------------------------------------------------------------------
- * Boots the REAL production entrypoint (src/index.ts) against a real mongod
- * process and drives the writing assistant over HTTP as a real mentor, then
- * reads back the actual MongoDB documents.
+ * Boots the REAL production entrypoint (src/index.ts) against a real local file
+ * store and drives the writing assistant over HTTP as a real mentor, then
+ * reads back the actual persisted records.
  *
  * Nothing is stubbed, and AI_API_KEY is deliberately absent so the assertions
  * hold on the degraded path a provider outage would take.
@@ -12,27 +12,20 @@
  * (nothing written until the user asks), Keep Original semantics, AI failure,
  * official-value preservation, RBAC, and that PDF generation is unaffected.
  *
+ * TEMPORARY LOCAL FILE STORAGE. Replace with a persistent database/storage
+ * implementation before production deployment.
+ *
  * Run: npx tsx src/tests/grammar-api.test.ts
  */
-import path from 'node:path';
-import fs from 'node:fs';
 import bcrypt from 'bcryptjs';
+import { isValidId, toLocalId, type LocalId } from '../services/localId.js';
+import { useTemporaryLocalStore } from './helpers/local-test-store.js';
 
-// Reuse the mongod binary already on this machine (no network needed).
-const BIN_DIR = path.join(process.env.USERPROFILE || '', '.cache', 'mongodb-binaries');
-if (fs.existsSync(BIN_DIR)) {
-  process.env.MONGOMS_DOWNLOAD_DIR = BIN_DIR;
-  process.env.MONGOMS_SYSTEM_BINARY = path.join(BIN_DIR, 'mongod-x64-win32-8.2.6.exe');
-}
-
-// mongod refuses to create indexes when its data directory has < 500 MB free,
-// so keep the data directory on a drive with real headroom.
-const WORK = 'A:\\mini projects\\New folder\\.runtime-verify';
-const DB_PATH = path.join(WORK, 'mongo-data');
-fs.mkdirSync(DB_PATH, { recursive: true });
-process.env.TMPDIR = WORK;
-process.env.TMP = WORK;
-process.env.TEMP = WORK;
+// The store resolves its directory at import time, so this must come first.
+const store = useTemporaryLocalStore('grammar-api');
+process.env.TMPDIR = store.dataDir;
+process.env.TMP = store.dataDir;
+process.env.TEMP = store.dataDir;
 
 const PORT = 5097;
 process.env.PORT = String(PORT);
@@ -122,19 +115,20 @@ async function loginAs(role: string, username: string, password: string): Promis
 }
 
 async function main() {
-  const { MongoMemoryServer } = await import('mongodb-memory-server');
-  const mongo = await MongoMemoryServer.create({ instance: { dbPath: DB_PATH } });
-  process.env.MONGODB_URI = mongo.getUri();
-
   const { connectDB } = await import('../config/database.js');
   await connectDB();
-  // The mongod data directory is reused between runs, so start from a clean db.
-  const mongooseMod = await import('mongoose');
-  await mongooseMod.default.connection.dropDatabase();
 
 // Seed one mentor, one HOD and one student, exactly as production does.
-  const { Faculty, Department, Batch, Student, User, MentorAssignment, StudentDocument, CounsellingRecord, StudentProgress } =
+  const { Faculty, Department, Batch, Student, User, MentorAssignment, StudentDocument, CounsellingRecord, StudentProgress, SystemSetting } =
     await import('../models/index.js');
+
+  // This suite saves real 5-domain records to verify grammar assistance; turn
+  // the admin switch on in the isolated store before the app boots.
+  await SystemSetting.findOneAndUpdate(
+    { key: 'five_domain_mentoring_enabled' },
+    { value: 'ENABLED' },
+    { upsert: true }
+  );
 
   const hash = bcrypt.hashSync('Mentor@123', 10);
   const dept: any = await Department.create({ name: 'Computer Science', code: 'CSE' });
@@ -243,6 +237,69 @@ async function main() {
   }
 
   // ---------------------------------------------------------------------------
+  console.log('\nMissing verb fragments (screenshot case) are fully corrected');
+  // ---------------------------------------------------------------------------
+  {
+    const input = 'student not attending class regularly';
+    const res = await http('POST', '/api/mentor/grammar-check', {
+      token: mentorToken,
+      body: { text: input },
+    });
+    const d = res.body?.data || res.body;
+    check('the endpoint returns 200', res.status === 200, `status=${res.status}`);
+    check(
+      'the saved suggestion adds the article and auxiliary',
+      d?.corrected === 'The student is not attending classes regularly.',
+      d?.corrected
+    );
+    check('the correction is a real change', d?.hasCorrections === true);
+    check('the original fragment is echoed back', d?.original === input);
+    check('the status is a documented value', d?.status === 'RULES_APPLIED', d?.status);
+  }
+
+  // ---------------------------------------------------------------------------
+  console.log('\nReported "coming" fragment (Mentoring form) is fully corrected');
+  // ---------------------------------------------------------------------------
+  {
+    const cases: Array<[string, string]> = [
+      ['he not coming tomorrow', 'He is not coming tomorrow.'],
+      ['student not coming tomorrow', 'The student is not coming tomorrow.'],
+      ['she not attending class', 'She is not attending class.'],
+      ['they not submitting assignments', 'They are not submitting assignments.'],
+    ];
+    for (const [input, expected] of cases) {
+      const res = await http('POST', '/api/mentor/grammar-check', {
+        token: mentorToken,
+        body: { text: input },
+      });
+      const d = res.body?.data || res.body;
+      check(
+        `HTTP: "${input}" -> "${expected}"`,
+        res.status === 200 && d?.corrected === expected,
+        `status=${res.status} corrected=${JSON.stringify(d?.corrected)}`
+      );
+      check(
+        `HTTP: "${input}" is reported as a real change`,
+        d?.hasCorrections === true && d?.status === 'RULES_APPLIED',
+        `hasCorrections=${d?.hasCorrections} status=${d?.status}`
+      );
+    }
+
+    // A clause that already carries its auxiliary is returned untouched.
+    const already = 'He is not coming tomorrow.';
+    const res = await http('POST', '/api/mentor/grammar-check', {
+      token: mentorToken,
+      body: { text: already },
+    });
+    const d = res.body?.data || res.body;
+    check(
+      'HTTP: an already-correct auxiliary clause is returned unchanged',
+      d?.corrected === already,
+      d?.corrected
+    );
+  }
+
+  // ---------------------------------------------------------------------------
   console.log('\nSpelling correction');
   // ---------------------------------------------------------------------------
   {
@@ -305,6 +362,7 @@ async function main() {
         studentId: student._id,
         counsellingDate: '2026-09-26',
         categories: ['Academic Development'],
+        discussionWith: ['student'],
         concernReason: corrected,
         discussionObservation: corrected,
         actionPlan: corrected,
@@ -337,6 +395,7 @@ async function main() {
         studentId: student._id,
         counsellingDate: '2026-09-27',
         categories: ['Academic Development'],
+        discussionWith: ['student', 'parent'],
         concernReason: keptOriginal,
         discussionObservation: keptOriginal,
         actionPlan: keptOriginal,
@@ -439,8 +498,7 @@ async function main() {
     check('PDF generation wrote no new record', counsellingAfterPdf === 2, `count=${counsellingAfterPdf}`);
   }
 
-  await mongoose_disconnect();
-  await mongo.stop();
+  await store.teardown();
 
   console.log(`\n=== ${pass} passed, ${fail} failed ===\n`);
   if (fail > 0) {
@@ -449,11 +507,6 @@ async function main() {
     process.exit(1);
   }
   process.exit(0);
-}
-
-async function mongoose_disconnect() {
-  const mongoose = await import('mongoose');
-  await mongoose.default.disconnect();
 }
 
 main().catch((err) => {

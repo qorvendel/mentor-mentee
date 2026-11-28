@@ -312,8 +312,8 @@ export const SearchableSchoolDropdown: React.FC<Props> = ({
   const typeBadge = (type?: string) => {
     if (!type) return null;
     const lc = type.toLowerCase();
-    const bg = lc.includes('govt') ? '#dbeafe' : lc.includes('aided') ? '#fef3c7' : lc.includes('custom') ? '#f3e8ff' : '#f1f5f9';
-    const color = lc.includes('govt') ? '#1e40af' : lc.includes('aided') ? '#92400e' : lc.includes('custom') ? '#7e22ce' : '#475569';
+    const bg = lc.includes('govt') ? 'var(--tone-info-bg)' : lc.includes('aided') ? 'var(--tone-warning-bg)' : lc.includes('custom') ? 'var(--tone-violet-bg)' : 'var(--tone-neutral-bg)';
+    const color = lc.includes('govt') ? 'var(--tone-info-fg)' : lc.includes('aided') ? 'var(--tone-warning-fg)' : lc.includes('custom') ? 'var(--tone-violet-fg)' : 'var(--tone-neutral-fg)';
     return (
       <span
         style={{
@@ -338,7 +338,7 @@ export const SearchableSchoolDropdown: React.FC<Props> = ({
     return (
       <>
         {/* Search bar inside panel */}
-        <div style={{ padding: '0.6rem', borderBottom: '1px solid #e2e8f0', backgroundColor: '#f8fafc' }}>
+        <div style={{ padding: '0.6rem', borderBottom: '1px solid #e2e8f0', backgroundColor: 'var(--surface-subtle)' }}>
           <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
             <input
               ref={autoFocusRef}
@@ -352,10 +352,10 @@ export const SearchableSchoolDropdown: React.FC<Props> = ({
                 flex: 1,
                 padding: '0.55rem 0.75rem',
                 fontSize: '0.925rem',
-                border: '1.5px solid #cbd5e1',
+                border: '1.5px solid var(--border-color-hover)',
                 borderRadius: '0.5rem',
                 outline: 'none',
-                background: '#fff',
+                background: 'var(--surface)',
               }}
             />
             {searchTerm && (
@@ -363,7 +363,7 @@ export const SearchableSchoolDropdown: React.FC<Props> = ({
                 type="button"
                 onClick={() => setSearchTerm('')}
                 style={{
-                  background: '#e2e8f0',
+                  background: 'var(--surface-sunken)',
                   border: 'none',
                   borderRadius: '50%',
                   width: '24px',
@@ -373,7 +373,7 @@ export const SearchableSchoolDropdown: React.FC<Props> = ({
                   alignItems: 'center',
                   justifyContent: 'center',
                   fontSize: '0.75rem',
-                  color: '#475569',
+                  color: 'var(--text-secondary)',
                 }}
                 title="Clear search"
               >
@@ -389,7 +389,7 @@ export const SearchableSchoolDropdown: React.FC<Props> = ({
               alignItems: 'center',
               marginTop: '0.4rem',
               fontSize: '0.75rem',
-              color: '#64748b',
+              color: 'var(--text-tertiary)',
             }}
           >
             <span>Can't find your school?</span>
@@ -399,7 +399,7 @@ export const SearchableSchoolDropdown: React.FC<Props> = ({
               style={{
                 background: 'none',
                 border: 'none',
-                color: '#2563eb',
+                color: 'var(--tone-info-fg)',
                 fontWeight: 600,
                 cursor: 'pointer',
                 padding: 0,
@@ -417,24 +417,24 @@ export const SearchableSchoolDropdown: React.FC<Props> = ({
             onClick={() => handleSelectCustom(searchTerm.trim())}
             style={{
               padding: '0.65rem 1rem',
-              backgroundColor: '#eff6ff',
-              borderBottom: '1px solid #bfdbfe',
+              backgroundColor: 'var(--surface-tint)',
+              borderBottom: '1px solid var(--tone-info-border)',
               cursor: 'pointer',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'space-between',
               transition: 'background 0.15s',
             }}
-            onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = '#dbeafe')}
-            onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = '#eff6ff')}
+            onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = 'var(--tone-info-bg)')}
+            onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = 'var(--surface-tint)')}
           >
             <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', minWidth: 0 }}>
               <span style={{ fontSize: '1rem' }}>✏️</span>
               <div style={{ minWidth: 0 }}>
-                <div style={{ fontSize: '0.85rem', fontWeight: 600, color: '#1e40af', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                <div style={{ fontSize: '0.85rem', fontWeight: 600, color: 'var(--tone-info-fg)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                   Use "{searchTerm.trim()}"
                 </div>
-                <div style={{ fontSize: '0.72rem', color: '#3b82f6' }}>
+                <div style={{ fontSize: '0.72rem', color: 'var(--tone-info-fg)' }}>
                   Click to select this as your custom school name
                 </div>
               </div>
@@ -451,11 +451,11 @@ export const SearchableSchoolDropdown: React.FC<Props> = ({
           style={{ listStyle: 'none', padding: 0, margin: 0, overflowY: 'auto', flex: 1, maxHeight: '280px' }}
         >
           {loading ? (
-            <li style={{ padding: '1.5rem', textAlign: 'center', color: '#64748b', fontSize: '0.9rem' }}>
+            <li style={{ padding: '1.5rem', textAlign: 'center', color: 'var(--text-tertiary)', fontSize: '0.9rem' }}>
               ⏳ Searching school database...
             </li>
           ) : schools.length === 0 ? (
-            <li style={{ padding: '1.5rem 1rem', textAlign: 'center', color: '#64748b', fontSize: '0.875rem', lineHeight: 1.6 }}>
+            <li style={{ padding: '1.5rem 1rem', textAlign: 'center', color: 'var(--text-tertiary)', fontSize: '0.875rem', lineHeight: 1.6 }}>
               {hasSearch ? (
                 <>
                   No pre-listed schools found matching "<strong>{searchTerm}</strong>".<br />
@@ -495,8 +495,8 @@ export const SearchableSchoolDropdown: React.FC<Props> = ({
                   style={{
                     padding: '0.75rem 1rem',
                     cursor: 'pointer',
-                    borderBottom: '1px solid #f1f5f9',
-                    backgroundColor: isSelected ? '#eff6ff' : isHighlighted ? '#f8fafc' : 'transparent',
+                    borderBottom: '1px solid var(--border-color)',
+                    backgroundColor: isSelected ? 'var(--surface-tint)' : isHighlighted ? 'var(--surface-hover)' : 'transparent',
                     transition: 'background 0.1s',
                     display: 'flex',
                     flexDirection: 'column',
@@ -504,14 +504,14 @@ export const SearchableSchoolDropdown: React.FC<Props> = ({
                   }}
                 >
                   <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: '0.5rem' }}>
-                    <span style={{ fontWeight: 600, fontSize: '0.875rem', color: '#1e293b', wordBreak: 'break-word', flex: 1, lineHeight: 1.35 }}>
+                    <span style={{ fontWeight: 600, fontSize: '0.875rem', color: 'var(--text-primary)', wordBreak: 'break-word', flex: 1, lineHeight: 1.35 }}>
                       {school.schoolName}
-                      {isSelected && <span style={{ marginLeft: '0.4rem', color: '#059669' }}>✓</span>}
+                      {isSelected && <span style={{ marginLeft: '0.4rem', color: 'var(--tone-success-fg)' }}>✓</span>}
                     </span>
                     {typeBadge(school.schoolType)}
                   </div>
                   {(school.city || school.district) && (
-                    <div style={{ fontSize: '0.78rem', color: '#64748b' }}>
+                    <div style={{ fontSize: '0.78rem', color: 'var(--text-tertiary)' }}>
                       📍 {school.city ? `${school.city}, ` : ''}{school.district}{school.pincode ? ` — ${school.pincode}` : ''}
                     </div>
                   )}
@@ -524,10 +524,10 @@ export const SearchableSchoolDropdown: React.FC<Props> = ({
         <div
           style={{
             padding: '0.4rem 0.75rem',
-            borderTop: '1px solid #e2e8f0',
-            backgroundColor: '#f8fafc',
+            borderTop: '1px solid var(--border-color)',
+            backgroundColor: 'var(--surface-subtle)',
             fontSize: '0.72rem',
-            color: '#94a3b8',
+            color: 'var(--text-tertiary)',
             display: 'flex',
             justifyContent: 'space-between',
           }}
@@ -560,8 +560,8 @@ export const SearchableSchoolDropdown: React.FC<Props> = ({
         alignItems: 'center',
         gap: '0.6rem',
         padding: '0.55rem 0.85rem',
-        background: disabled ? '#f8fafc' : '#ffffff',
-        border: error ? '1.5px solid #ef4444' : isOpen ? '1.5px solid #3b82f6' : '1px solid #cbd5e1',
+        background: disabled ? 'var(--surface-subtle)' : 'var(--input-bg)',
+        border: error ? '1.5px solid var(--tone-danger-fg)' : isOpen ? '1.5px solid var(--border-color-focus, var(--primary))' : '1px solid var(--input-border)',
         borderRadius: '0.5rem',
         cursor: disabled ? 'not-allowed' : 'pointer',
         boxShadow: isOpen ? '0 0 0 3px rgba(59,130,246,0.15)' : 'none',
@@ -576,15 +576,15 @@ export const SearchableSchoolDropdown: React.FC<Props> = ({
       {activeSchool ? (
         <div style={{ flex: 1, minWidth: 0, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.5rem' }}>
           <div style={{ minWidth: 0 }}>
-            <div style={{ fontWeight: 600, color: '#0f172a', fontSize: '0.875rem', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+            <div style={{ fontWeight: 600, color: 'var(--text-primary)', fontSize: '0.875rem', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
               {activeSchool.schoolName}
             </div>
             {(activeSchool.city || activeSchool.district) ? (
-              <div style={{ fontSize: '0.75rem', color: '#475569', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+              <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
                 📍 {activeSchool.city ? `${activeSchool.city}, ` : ''}{activeSchool.district}
               </div>
             ) : (
-              <div style={{ fontSize: '0.72rem', color: '#7e22ce' }}>✓ Custom school name entered</div>
+              <div style={{ fontSize: '0.72rem', color: 'var(--tone-info-fg)' }}>✓ Custom school name entered</div>
             )}
           </div>
           {!disabled && (
@@ -594,9 +594,9 @@ export const SearchableSchoolDropdown: React.FC<Props> = ({
                 onClick={handleClear}
                 title="Change or clear school"
                 style={{
-                  background: '#f1f5f9',
+                  background: 'var(--surface-sunken)',
                   border: 'none',
-                  color: '#64748b',
+                  color: 'var(--text-tertiary)',
                   cursor: 'pointer',
                   padding: '3px 7px',
                   borderRadius: '4px',
@@ -604,12 +604,12 @@ export const SearchableSchoolDropdown: React.FC<Props> = ({
                   lineHeight: 1,
                 }}
                 onMouseEnter={(e) => {
-                  e.currentTarget.style.color = '#ef4444';
-                  e.currentTarget.style.background = '#fee2e2';
+                  e.currentTarget.style.color = 'var(--tone-danger-fg)';
+                  e.currentTarget.style.background = 'var(--tone-danger-bg)';
                 }}
                 onMouseLeave={(e) => {
-                  e.currentTarget.style.color = '#64748b';
-                  e.currentTarget.style.background = '#f1f5f9';
+                  e.currentTarget.style.color = 'var(--text-tertiary)';
+                  e.currentTarget.style.background = 'var(--surface-sunken)';
                 }}
               >
                 ✕ Clear
@@ -619,10 +619,10 @@ export const SearchableSchoolDropdown: React.FC<Props> = ({
         </div>
       ) : (
         <div style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'space-between', minWidth: 0 }}>
-          <span style={{ color: '#94a3b8', fontSize: '0.875rem', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+          <span style={{ color: 'var(--text-tertiary)', fontSize: '0.875rem', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
             {placeholder}
           </span>
-          <span style={{ color: '#64748b', fontSize: '0.75rem', flexShrink: 0, marginLeft: '0.5rem' }}>▼ Select</span>
+          <span style={{ color: 'var(--text-tertiary)', fontSize: '0.75rem', flexShrink: 0, marginLeft: '0.5rem' }}>▼ Select</span>
         </div>
       )}
     </div>
@@ -635,7 +635,7 @@ export const SearchableSchoolDropdown: React.FC<Props> = ({
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.35rem' }}>
         {label && (
           <label htmlFor={inputId} className="form-label" style={{ margin: 0 }}>
-            {label} {required && <span style={{ color: '#ef4444' }}>*</span>}
+            {label} {required && <span style={{ color: 'var(--tone-danger-fg)' }}>*</span>}
           </label>
         )}
         <button
@@ -644,7 +644,7 @@ export const SearchableSchoolDropdown: React.FC<Props> = ({
           style={{
             background: 'none',
             border: 'none',
-            color: '#2563eb',
+            color: 'var(--tone-info-fg)',
             fontSize: '0.75rem',
             fontWeight: 600,
             cursor: 'pointer',
@@ -682,13 +682,13 @@ export const SearchableSchoolDropdown: React.FC<Props> = ({
               type="button"
               onClick={() => handleClear()}
               style={{
-                background: '#f1f5f9',
-                border: '1px solid #cbd5e1',
+                background: 'var(--surface-sunken)',
+                border: '1px solid var(--border-color-hover)',
                 padding: '0.55rem 0.75rem',
                 borderRadius: '0.375rem',
                 fontSize: '0.75rem',
                 cursor: 'pointer',
-                color: '#64748b',
+                color: 'var(--text-tertiary)',
                 whiteSpace: 'nowrap',
               }}
               title="Clear entry"
@@ -709,13 +709,13 @@ export const SearchableSchoolDropdown: React.FC<Props> = ({
             <div className="school-sheet-header">
               <div className="school-sheet-handle" />
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '0.75rem 1rem', borderBottom: '1px solid #e2e8f0' }}>
-                <span style={{ fontWeight: 700, color: '#0f172a', fontSize: '1rem' }}>
+                <span style={{ fontWeight: 700, color: 'var(--text-primary)', fontSize: '1rem' }}>
                   Select or Enter School
                 </span>
                 <button
                   type="button"
                   onClick={close}
-                  style={{ background: 'none', border: 'none', fontSize: '1.2rem', color: '#64748b', cursor: 'pointer', padding: '4px' }}
+                  style={{ background: 'none', border: 'none', fontSize: '1.2rem', color: 'var(--text-tertiary)', cursor: 'pointer', padding: '4px' }}
                 >
                   ✕
                 </button>
@@ -738,9 +738,9 @@ export const SearchableSchoolDropdown: React.FC<Props> = ({
             left: 0,
             right: 0,
             zIndex: 9999,
-            backgroundColor: '#ffffff',
+            backgroundColor: 'var(--surface)',
             borderRadius: '0.5rem',
-            border: '1px solid #cbd5e1',
+            border: '1px solid var(--border-color-hover)',
             boxShadow: '0 10px 25px -5px rgba(0,0,0,0.15), 0 8px 10px -6px rgba(0,0,0,0.1)',
             overflow: 'hidden',
             display: 'flex',
@@ -753,7 +753,7 @@ export const SearchableSchoolDropdown: React.FC<Props> = ({
 
       {/* Error message */}
       {error && (
-        <span style={{ color: '#ef4444', fontSize: '0.75rem', marginTop: '0.25rem', display: 'block' }}>
+        <span style={{ color: 'var(--tone-danger-fg)', fontSize: '0.75rem', marginTop: '0.25rem', display: 'block' }}>
           {error}
         </span>
       )}

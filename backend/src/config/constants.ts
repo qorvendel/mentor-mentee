@@ -3,6 +3,13 @@ export const ROLES = {
   HOD: 'HOD',
   FACULTY: 'FACULTY',
   STUDENT: 'STUDENT',
+  /**
+   * College-wide, READ-ONLY leadership role. A Principal may view the
+   * institution-wide mentoring summaries and drill-downs but never creates,
+   * edits, deletes, approves, exports or manages accounts. It holds no Admin
+   * privileges and is granted only the `/api/admin/overview/*` read surface.
+   */
+  PRINCIPAL: 'PRINCIPAL',
 } as const;
 
 export type Role = (typeof ROLES)[keyof typeof ROLES];
@@ -46,8 +53,23 @@ export const NOTIFICATION_TYPES = {
   MEETING_REMINDER_FRIDAY: 'MEETING_REMINDER_FRIDAY',
   MEETING_TODAY_SATURDAY: 'MEETING_TODAY_SATURDAY',
   PENDING_MEETING_UPDATE: 'PENDING_MEETING_UPDATE',
+  /** Actually stored by the meeting-record producer; kept alongside the legacy
+   *  constant above so consumers can filter the exact value without drift. */
+  MEETING_PENDING: 'MEETING_PENDING',
+  MEETING_REMINDER: 'MEETING_REMINDER',
+  PROFILE_COMPLETION: 'PROFILE_COMPLETION',
+  REASSIGNMENT: 'REASSIGNMENT',
+  GENERAL: 'GENERAL',
+  FOLLOW_UP_DUE_SOON: 'FOLLOW_UP_DUE_SOON',
+  FOLLOW_UP_OVERDUE: 'FOLLOW_UP_OVERDUE',
   MENTOR_ASSIGNMENT: 'MENTOR_ASSIGNMENT',
   SYSTEM_ANNOUNCEMENT: 'SYSTEM_ANNOUNCEMENT',
+  /**
+   * A notice a FACULTY member sends about their own department. It is stamped
+   * with the sender's department and delivered to that department's HOD (plus
+   * the Admin activity feed). It is the only type a client may create.
+   */
+  FACULTY_NOTIFICATION: 'FACULTY_NOTIFICATION',
 } as const;
 
 export const INSTITUTION_INFO = {

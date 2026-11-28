@@ -2,8 +2,8 @@ import { Request, Response } from 'express';
 import multer from 'multer';
 import path from 'path';
 import fs from 'fs';
-import mongoose from 'mongoose';
-import { StudentDocument, Student } from '../../models/index.js';
+import crypto from 'crypto';
+import { StudentDocument, Student, StudentProgress } from '../../models/index.js';
 import { sendSuccess, sendError } from '../../utils/response.js';
 import { AuthRequest } from '../../middleware/auth.middleware.js';
 import { logAudit } from '../../middleware/audit.middleware.js';
@@ -19,8 +19,21 @@ import {
   isTerminal,
   type RecordState,
 } from '../../utils/record-permission.util.js';
-import { syncStudentDetailsPdf } from './student-details-pdf.service.js';
-import { resolveWritableUploadsDir, locateStoredUpload } from '../../config/storage.js';
+import { syncStudentDetailsPdf, STUDENT_DETAILS_FORM_RENDER_VERSION } from './student-details-pdf.service.js';
+import {
+  resolveWritableUploadsDir,
+  locateStoredUpload,
+  sniffStoredFileType,
+} from '../../config/storage.js';
+// Reuse the ONE canonical certificate-unification routine the mentor review
+// screen already uses, so My Documents and the mentor view can never disagree
+// about which physical certificate each record represents (no duplicates).
+import {
+  buildUnifiedProgressRecords,
+  type UnifiedProgressRecord,
+} from '../student-progress/student-progress.controller.js';
+import { watermarkDocumentBuffer, isWatermarkableMime, WATERMARK_TEXT } from '../../services/document-watermark.service.js';
+import { isValidId, toLocalId, type LocalId } from '../../services/localId.js';
 
 // Ensure a writable upload directory exists (safe on read-only hosts such as Render)
 export const UPLOADS_DIR = resolveWritableUploadsDir('documents');
@@ -70,34 +83,6 @@ export const documentUploadMiddleware = multer({
 });
 
 /**
- * Verify the actual file signature. A caller can claim any MIME type, so the
- * bytes on disk are what decides whether a document is accepted.
- */
-function sniffFileType(filePath: string): 'application/pdf' | 'image/png' | 'image/jpeg' | null {
-  let fd: number | null = null;
-  try {
-    fd = fs.openSync(filePath, 'r');
-    const buf = Buffer.alloc(8);
-    const read = fs.readSync(fd, buf, 0, 8, 0);
-    if (read < 4) return null;
-    if (buf.slice(0, 4).toString('binary') === '%PDF') return 'application/pdf';
-    if (buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47) return 'image/png';
-    if (buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) return 'image/jpeg';
-    return null;
-  } catch {
-    return null;
-  } finally {
-    if (fd !== null) {
-      try {
-        fs.closeSync(fd);
-      } catch {
-        /* ignore */
-      }
-    }
-  }
-}
-
-/**
  * Resolve a stored fileUrl to an absolute path through the ONE shared uploads
  * resolver. This is the same function the Official Record Book generator uses, so
  * a file that can be previewed in Student Documents can also be embedded as an
@@ -110,13 +95,295 @@ function resolveStoredPath(
   return locateStoredUpload(fileUrl, meta)?.path ?? null;
 }
 
+/**
+ * Deterministic on-disk name of the watermarked companion for a stored file.
+ * Kept in one place so the upload path, the Student Details Form path and the
+ * lazy regeneration path can never disagree about where the copy lives.
+ */
+function watermarkedFileNameFor(storedFilename: string): string {
+  const ext = path.extname(storedFilename);
+  const stem = ext ? storedFilename.slice(0, -ext.length) : storedFilename;
+  return `${stem}-watermarked${ext || ''}`;
+}
+
+/**
+ * Generate (and write) a separate watermarked copy of an uploaded document,
+ * leaving the ORIGINAL bytes on disk untouched.
+ *
+ * Returns the fields to persist on the StudentDocument record. The watermark
+ * service never throws and never mutates the input, so a failure here is
+ * recorded as a status and the original remains the fallback.
+ */
+async function createWatermarkedCopy(
+  originalPath: string,
+  actualType: string,
+  storedFilename: string,
+  logContext: string
+): Promise<{
+  watermarkedFileUrl: string;
+  watermarkStatus: 'applied' | 'unsupported' | 'failed';
+  watermarkText: string;
+  watermarkAppliedAt?: Date;
+  reason?: string;
+}> {
+  try {
+    const original = fs.readFileSync(originalPath);
+    const result = await watermarkDocumentBuffer(original, actualType);
+    if (result.status !== 'applied' || !result.buffer) {
+      return {
+        watermarkedFileUrl: '',
+        watermarkStatus: result.status,
+        watermarkText: '',
+        reason: result.reason,
+      };
+    }
+
+    const watermarkedName = watermarkedFileNameFor(storedFilename);
+    const watermarkedPath = path.join(UPLOADS_DIR, watermarkedName);
+    fs.writeFileSync(watermarkedPath, result.buffer, { mode: 0o600 });
+
+    return {
+      watermarkedFileUrl: `/uploads/documents/${watermarkedName}`,
+      watermarkStatus: 'applied',
+      watermarkText: WATERMARK_TEXT,
+      watermarkAppliedAt: new Date(),
+    };
+  } catch (err: any) {
+    console.error(`createWatermarkedCopy(${logContext}) failed:`, err?.message);
+    return {
+      watermarkedFileUrl: '',
+      watermarkStatus: 'failed',
+      watermarkText: '',
+      reason: err?.message,
+    };
+  }
+}
+
+/**
+ * Return the watermarked copy for a document, generating it on demand when the
+ * record predates watermarking (or its copy was lost).
+ *
+ * Records created before this feature have no `watermarkedFileUrl`, so preview
+ * and download used to fall back to the untouched original and the institutional
+ * watermark was invisible for everything already on file. This lazily derives
+ * the copy from the ORIGINAL — which is never modified — and persists the new
+ * reference, so old and new records behave identically from then on. It is safe
+ * to call on every file request: an existing copy is returned immediately and an
+ * unsupported format or a corrupt original simply falls back to the original.
+ */
+async function ensureWatermarkedCopy(doc: any): Promise<string | null> {
+  // Already generated: prefer it, as long as the bytes are actually on disk.
+  if (doc?.watermarkedFileUrl) {
+    const existing = resolveStoredPath(doc.watermarkedFileUrl, {
+      fileName: path.basename(doc.watermarkedFileUrl),
+      fileType: doc.fileType,
+    });
+    if (existing && fs.existsSync(existing)) return existing;
+  }
+
+  // Only formats the watermark service can handle safely are regenerated; an
+  // unsupported record keeps serving its original untouched file.
+  if (!isWatermarkableMime(doc?.fileType)) return null;
+
+  const originalPath = resolveStoredPath(doc.fileUrl, {
+    fileName: doc.fileName,
+    fileSize: doc.fileSize,
+    fileType: doc.fileType,
+  });
+  if (!originalPath || !fs.existsSync(originalPath)) return null;
+
+  try {
+    const result = await watermarkDocumentBuffer(fs.readFileSync(originalPath), doc.fileType);
+    if (result.status !== 'applied' || !result.buffer) {
+      // Record the honest outcome so the UI can explain it, but still serve the
+      // original: a watermark failure must never hide the document.
+      doc.watermarkStatus = result.status;
+      await doc.save?.();
+      return null;
+    }
+
+    const watermarkedName = watermarkedFileNameFor(path.basename(originalPath));
+    const watermarkedPath = path.join(UPLOADS_DIR, watermarkedName);
+    fs.writeFileSync(watermarkedPath, result.buffer, { mode: 0o600 });
+
+    doc.watermarkedFileUrl = `/uploads/documents/${watermarkedName}`;
+    doc.watermarkStatus = 'applied';
+    doc.watermarkText = WATERMARK_TEXT;
+    doc.watermarkAppliedAt = new Date();
+    await doc.save?.();
+
+    return watermarkedPath;
+  } catch (err: any) {
+    console.error('ensureWatermarkedCopy failed:', err?.message);
+    return null;
+  }
+}
+
 /** Locate a Student by ObjectId or register number. */
+/**
+ * Resolve the file that should actually be SHOWN for a document.
+ *
+ * When a watermarked copy exists on disk it is preferred for preview and
+ * download, so the intended workflow always displays the KSRCE-watermarked
+ * version. The original stays on disk untouched as the permanent source of
+ * truth, and every file endpoint still passes the same ownership check first.
+ */
+export async function resolveServedDocumentPath(doc: any): Promise<string | null> {
+  // A watermarked copy — existing or freshly generated from the untouched
+  // original — is always preferred, so old and new records both display the
+  // KSRCE watermark. Every file endpoint still passes its ownership check first.
+  const watermarked = await ensureWatermarkedCopy(doc);
+  if (watermarked) return watermarked;
+
+  return resolveStoredPath(doc.fileUrl, {
+    fileName: doc.fileName,
+    fileSize: doc.fileSize,
+    fileType: doc.fileType,
+  });
+}
+
+/** Remove both the original and the watermarked copy, reporting any failure. */
+function unlinkDocumentCopies(doc: any): { removed: boolean; failed: string[] } {
+  const failed: string[] = [];
+  const candidates = new Set<string>();
+
+  const original = resolveStoredPath(doc.fileUrl, {
+    fileName: doc.fileName,
+    fileSize: doc.fileSize,
+    fileType: doc.fileType,
+  });
+  if (original) candidates.add(original);
+
+  if (doc.watermarkedFileUrl) {
+    const watermarked = resolveStoredPath(doc.watermarkedFileUrl, {
+      fileName: path.basename(doc.watermarkedFileUrl),
+      fileType: doc.fileType,
+    });
+    if (watermarked) candidates.add(watermarked);
+  }
+
+  for (const candidate of candidates) {
+    if (!fs.existsSync(candidate)) continue;
+    try {
+      fs.unlinkSync(candidate);
+    } catch (e: any) {
+      failed.push(candidate);
+      console.error('Failed to unlink stored document file:', candidate, e?.message);
+    }
+  }
+  return { removed: failed.length === 0, failed };
+}
+
 async function findStudent(idOrReg: string) {
-  if (mongoose.Types.ObjectId.isValid(idOrReg)) {
+  if (isValidId(idOrReg)) {
     const byId = await Student.findById(idOrReg);
     if (byId) return byId;
   }
   return Student.findOne({ registerNumber: String(idOrReg).toUpperCase() });
+}
+
+/**
+ * Certificates a student uploads through the achievement ("My Progress")
+ * module live in `StudentProgress`, NOT in `StudentDocument`. My Documents must
+ * still show them, so they are read through the SAME de-duplicating unification
+ * routine the mentor review screen already uses and normalised onto the
+ * document response shape.
+ *
+ * Important guarantees:
+ *   - No StudentDocument row is ever created for these, so nothing is
+ *     duplicated in storage.
+ *   - A certificate whose stored file already has a StudentDocument row is
+ *     excluded here (the unification routine folds it in), so it is listed
+ *     exactly once.
+ *   - These entries are DISPLAY-ONLY in this view. The record's lifecycle
+ *     (edit / submit / verify / delete) belongs to the achievement module, so
+ *     the capability set is deliberately read-only and never points at the
+ *     document endpoints.
+ */
+async function formatAchievementCertificates(studentId: any, req: AuthRequest): Promise<any[]> {
+  const unified = await buildUnifiedProgressRecords(studentId);
+
+  return unified
+    .filter((r) => r.source === 'PROGRESS')
+    .map((r: UnifiedProgressRecord) => {
+      const located = r.certificateUrl
+        ? locateStoredUpload(r.certificateUrl, { fileName: r.fileName })
+        : null;
+      const filePath = located?.path ?? null;
+      const available = Boolean(filePath && fs.existsSync(filePath));
+
+      let fileType = '';
+      let fileSize = 0;
+      if (available && filePath) {
+        try {
+          fileSize = fs.statSync(filePath).size;
+        } catch {
+          /* best effort — size is presentation only */
+        }
+        fileType = sniffStoredFileType(filePath) || '';
+      }
+      if (!fileType) {
+        const lower = String(r.fileName || r.certificateUrl || '').toLowerCase();
+        fileType = lower.endsWith('.pdf')
+          ? 'application/pdf'
+          : lower.endsWith('.png')
+          ? 'image/png'
+          : /\.(jpe?g)$/.test(lower)
+          ? 'image/jpeg'
+          : 'application/octet-stream';
+      }
+
+      const base = deriveRecordPermissions(r.status, req.user?.role);
+      const fileName = r.fileName || path.basename(r.certificateUrl || '') || 'Certificate';
+
+      return {
+        id: String(r._id),
+        _id: String(r._id),
+        studentId: String(r.studentId),
+        documentType: 'certificate',
+        isPrimary: false,
+        // Marks an achievement-module certificate. Older consumers ignore the
+        // extra fields, so this stays backward compatible.
+        source: 'progress',
+        sourceCollection: 'StudentProgress',
+        // Whether the bytes are actually on disk, so the UI can explain a
+        // genuinely missing file instead of rendering a broken preview.
+        fileAvailable: available,
+        fileName,
+        fileUrl: r.certificateUrl,
+        // Served by the document file endpoints, which resolve StudentProgress
+        // ids as well as StudentDocument ids (same ownership rules).
+        fileUrlDownload: `/api/documents/${r._id}/download`,
+        fileUrlView: `/api/documents/${r._id}/file`,
+        fileType,
+        fileSize,
+        watermarkStatus: 'unsupported',
+        watermarkText: '',
+        title: r.activityName || fileName,
+        category: r.category || 'Other',
+        eventName: r.eventName || '',
+        organizer: r.organization || '',
+        eventDate: r.date || '',
+        description: r.description || '',
+        verificationStatus: r.status,
+        permissions: {
+          ...base,
+          canEdit: false,
+          canDelete: false,
+          canSubmit: false,
+          canReview: false,
+          canConfirm: false,
+          canReject: false,
+          reason: base.reason ?? 'Manage this certificate from My Progress.',
+        },
+        rejectionReason: r.rejectionReason || '',
+        rejectedByName: null,
+        rejectedDate: null,
+        uploadedByName: null,
+        uploadedAt: r.createdAt,
+        updatedAt: r.createdAt,
+      };
+    });
 }
 
 // 1. Upload Student Certificate / Document
@@ -183,7 +450,7 @@ export async function uploadDocument(req: AuthRequest, res: Response) {
     }
 
     // Verify real file content, not just the declared MIME type.
-    const actualType = sniffFileType(file.path);
+    const actualType = sniffStoredFileType(file.path);
     if (!actualType || !ALLOWED_MIME.includes(actualType)) {
       cleanup();
       return sendError(
@@ -193,8 +460,78 @@ export async function uploadDocument(req: AuthRequest, res: Response) {
       );
     }
 
+    // ── Duplicate-submission detection (Step 13) ──────────────────────────
+    // Two honest identities, NEITHER of them title similarity alone:
+    //   1. CONTENT — the SHA-256 of the uploaded bytes TOGETHER with the same
+    //      declared title: the same physical certificate re-uploaded under its
+    //      own name is a duplicate, full stop. (Byte-identity with a DIFFERENT
+    //      title is allowed: an established contract registers one physical
+    //      file under distinct certificate names — a mixed document set — and
+    //      a title on its own must never block an upload.)
+    //   2. METADATA — the same (title, category, eventDate) TRIPLE for the same
+    //      student. All three must match exactly; a similar title on its own
+    //      never blocks anything, and this rule needs no stored hash, so it
+    //      also covers pre-Step-13 rows.
+    // Scoped to the DOCUMENT store on purpose: the cross-store merge (documents
+    // + progress ledger) keeps folding its own duplicates at read time exactly
+    // as before.
+    const contentHash = crypto
+      .createHash('sha256')
+      .update(fs.readFileSync(file.path))
+      .digest('hex');
+    const normText = (v: string) => v.trim().toLowerCase().replace(/\s+/g, ' ');
+    const normTitle = normText(effectiveTitle);
+    const normCategory = normText(effectiveCategory);
+    const normEventDate = (eventDate || '').trim();
+
+    const existingDocs = (await StudentDocument.find({
+      studentId: student._id,
+      isPrimary: false,
+      documentType: { $ne: 'student_details_form' },
+    }).lean()) as any[];
+
+    const dupByHash = existingDocs.find(
+      (d) =>
+        d.contentHash &&
+        d.contentHash === contentHash &&
+        normText(String(d.title || '')) === normTitle
+    );
+    const dupByMetadata =
+      normTitle && normCategory && normEventDate
+        ? existingDocs.find(
+            (d) =>
+              normText(String(d.title || '')) === normTitle &&
+              normText(String(d.category || '')) === normCategory &&
+              String(d.eventDate || '').trim() === normEventDate
+          )
+        : undefined;
+    const duplicate = dupByHash || dupByMetadata;
+    if (duplicate) {
+      cleanup();
+      return sendError(
+        res,
+        `This looks like a duplicate submission: ${
+          dupByHash
+            ? 'the identical file is'
+            : 'a record with the same title, category and event date is'
+        } already on file for this student ("${duplicate.title || duplicate.fileName}", status ${
+          duplicate.verificationStatus
+        }${
+          duplicate.uploadedAt
+            ? `, uploaded ${new Date(duplicate.uploadedAt).toLocaleDateString()}`
+            : ''
+        }). Review or resubmit the existing record instead of uploading it again.`,
+        409
+      );
+    }
+
     const fileUrl = `/uploads/documents/${file.filename}`;
     const docType = reqDocType === 'other' ? 'other' : 'certificate';
+
+    // A watermarked COPY is generated alongside the untouched original. A
+    // failure here never fails the upload: the status is recorded and the
+    // original remains usable.
+    const watermark = await createWatermarkedCopy(file.path, actualType, file.filename, 'uploadDocument');
 
     const newDoc = await StudentDocument.create({
       studentId: student._id,
@@ -204,13 +541,18 @@ export async function uploadDocument(req: AuthRequest, res: Response) {
       fileUrl,
       fileType: actualType,
       fileSize: file.size,
+      watermarkedFileUrl: watermark.watermarkedFileUrl,
+      watermarkStatus: watermark.watermarkStatus,
+      watermarkText: watermark.watermarkText,
+      watermarkAppliedAt: watermark.watermarkAppliedAt,
+      contentHash,
       title: effectiveTitle,
       category: effectiveCategory,
       eventName: eventName?.trim() || '',
       organizer: organizer?.trim() || '',
       eventDate: eventDate?.trim() || '',
       description: description?.trim() || '',
-      uploadedBy: req.user?.id ? new mongoose.Types.ObjectId(req.user.id) : undefined,
+      uploadedBy: req.user?.id ? toLocalId(req.user.id) : undefined,
       // An upload ALWAYS lands in PENDING. Uploading a certificate must never
       // make it verified — only a mentor confirmation of a SUBMITTED record
       // does that, and the value is hardcoded here so no request field, and no
@@ -253,6 +595,8 @@ export async function uploadDocument(req: AuthRequest, res: Response) {
         fileName: newDoc.fileName,
         fileType: newDoc.fileType,
         fileSize: newDoc.fileSize,
+        watermarkStatus: newDoc.watermarkStatus,
+        watermarkText: newDoc.watermarkText,
         verificationStatus: newDoc.verificationStatus,
         // Capabilities are computed on the server and sent to the client, so
         // the UI never has to decide what is editable.
@@ -265,7 +609,7 @@ export async function uploadDocument(req: AuthRequest, res: Response) {
   } catch (err: any) {
     cleanup();
     console.error('uploadDocument error:', err);
-    return sendError(res, 'Failed to save document metadata: ' + err.message, 500);
+    return sendError(res, 'Failed to save document metadata.', 500);
   }
 }
 
@@ -284,12 +628,17 @@ export async function getStudentDocuments(req: AuthRequest, res: Response) {
       return sendError(res, access.message, access.status);
     }
 
-    // Auto-generate the Student Details Form once when missing.
+    // Auto-generate the Student Details Form once when missing, and REFRESH it
+    // in place when it was produced by an older renderer version. The form is a
+    // derived artefact (never an uploaded certificate), so a refresh is safe and
+    // prevents a stale pre-fix PDF from being served after a backend update.
     const existingForm = await StudentDocument.findOne({
       studentId: student._id,
       $or: [{ isPrimary: true }, { documentType: 'student_details_form' }],
     });
     if (!existingForm && student.profileCompleted) {
+      await syncStudentDetailsPdf(student._id);
+    } else if (existingForm && existingForm.renderVersion !== STUDENT_DETAILS_FORM_RENDER_VERSION) {
       await syncStudentDetailsPdf(student._id);
     }
 
@@ -311,6 +660,8 @@ export async function getStudentDocuments(req: AuthRequest, res: Response) {
       fileUrlView: `/api/documents/${d._id.toString()}/file`,
       fileType: d.fileType || 'application/pdf',
       fileSize: d.fileSize || 0,
+      watermarkStatus: d.watermarkStatus || 'unsupported',
+      watermarkText: d.watermarkText || '',
       title: d.title || d.fileName,
       category: d.category || 'Other',
       eventName: d.eventName || '',
@@ -329,7 +680,12 @@ export async function getStudentDocuments(req: AuthRequest, res: Response) {
       updatedAt: d.updatedAt,
     }));
 
-    return sendSuccess(res, formatted);
+    // Achievement certificates live in StudentProgress, not StudentDocument.
+    // Merge them in (de-duped against the document store) so My Documents shows
+    // the student's uploaded certificates WITHOUT creating a duplicate record.
+    const achievementCertificates = await formatAchievementCertificates(student._id, req);
+
+    return sendSuccess(res, [...formatted, ...achievementCertificates]);
   } catch (err: any) {
     console.error('getStudentDocuments error:', err);
     return sendError(res, 'Failed to retrieve student documents.', 500);
@@ -337,48 +693,96 @@ export async function getStudentDocuments(req: AuthRequest, res: Response) {
 }
 
 /**
+ * Send stored bytes with the standard private-document headers. Shared by the
+ * StudentDocument and StudentProgress branches so both paths are identical.
+ */
+function sendStoredFile(
+  res: Response,
+  filePath: string,
+  mime: string | undefined | null,
+  disposition: 'inline' | 'attachment',
+  safeName: string
+) {
+  res.setHeader('Content-Type', mime || 'application/octet-stream');
+  res.setHeader('Content-Disposition', `${disposition}; filename="${safeName}"`);
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox");
+  // Private student data, and the served bytes can change (a watermark is
+  // generated on access for pre-fix records). Never let a browser reuse a
+  // previously cached copy.
+  res.setHeader('Cache-Control', 'no-store');
+  return res.sendFile(filePath);
+}
+
+/**
  * Serve a document's bytes after verifying the caller may access the owner.
  * `disposition` selects inline viewing (PDF/images) or forced download.
+ *
+ * A certificate uploaded through the achievement ("My Progress") module is
+ * stored as a `StudentProgress` row, not a `StudentDocument`. The same file
+ * endpoints therefore resolve BOTH id spaces, always passing the record's owner
+ * through the single canonical `checkStudentAccess` rule, so a progress
+ * certificate can be previewed/downloaded exactly like a document one without
+ * duplicating either record.
  */
 async function streamDocumentFile(req: AuthRequest, res: Response, disposition: 'inline' | 'attachment') {
   const documentId = req.params.documentId as string;
 
-  if (!mongoose.Types.ObjectId.isValid(documentId)) {
+  if (!isValidId(documentId)) {
     return sendError(res, 'Invalid document reference.', 400);
   }
 
   const doc = await StudentDocument.findById(documentId);
-  if (!doc) {
+  if (doc) {
+    const student = await Student.findById(doc.studentId);
+    if (!student) {
+      return sendError(res, 'The owning student record no longer exists.', 404);
+    }
+
+    const access = await checkStudentAccess(req.user, student);
+    if (!access.allowed) {
+      return sendError(res, access.message, access.status);
+    }
+
+    const filePath = await resolveServedDocumentPath(doc);
+    if (!filePath || !fs.existsSync(filePath)) {
+      return sendError(res, 'Physical file not found on server.', 404);
+    }
+
+    // Safe download filename: strip any path components the stored name may carry.
+    const safeName = path.basename(doc.fileName || 'document').replace(/["\r\n]/g, '_');
+    return sendStoredFile(res, filePath, doc.fileType, disposition, safeName);
+  }
+
+  // Not a document-store record: it may be an achievement certificate. Resolve
+  // it through StudentProgress under the exact same ownership rules, serving the
+  // ORIGINAL stored file (progress certificates are never watermarked).
+  const progress = await StudentProgress.findById(documentId);
+  if (!progress) {
     return sendError(res, 'Document not found.', 404);
   }
 
-  const student = await Student.findById(doc.studentId);
-  if (!student) {
+  const owner = await Student.findById(progress.studentId);
+  if (!owner) {
     return sendError(res, 'The owning student record no longer exists.', 404);
   }
 
-  const access = await checkStudentAccess(req.user, student);
+  const access = await checkStudentAccess(req.user, owner);
   if (!access.allowed) {
     return sendError(res, access.message, access.status);
   }
 
-  const filePath = resolveStoredPath(doc.fileUrl, {
-    fileName: doc.fileName,
-    fileSize: doc.fileSize,
-    fileType: doc.fileType,
-  });
+  const filePath =
+    locateStoredUpload(progress.certificateUrl, { fileName: progress.fileName })?.path ?? null;
   if (!filePath || !fs.existsSync(filePath)) {
     return sendError(res, 'Physical file not found on server.', 404);
   }
 
-  // Safe download filename: strip any path components the stored name may carry.
-  const safeName = path.basename(doc.fileName || 'document').replace(/["\r\n]/g, '_');
-
-  res.setHeader('Content-Type', doc.fileType || 'application/octet-stream');
-  res.setHeader('Content-Disposition', `${disposition}; filename="${safeName}"`);
-  res.setHeader('X-Content-Type-Options', 'nosniff');
-  res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox");
-  return res.sendFile(filePath);
+  const mime = progress.fileType || sniffStoredFileType(filePath) || 'application/octet-stream';
+  const safeName = path
+    .basename(progress.fileName || progress.certificateUrl || 'certificate')
+    .replace(/["\r\n]/g, '_');
+  return sendStoredFile(res, filePath, mime, disposition, safeName);
 }
 
 /** Inline view used by the certificate preview. Never forces a download. */
@@ -425,11 +829,7 @@ export async function serveLegacyUpload(req: AuthRequest, res: Response) {
       return sendError(res, access.message, access.status);
     }
 
-    const filePath = resolveStoredPath(doc.fileUrl, {
-      fileName: doc.fileName,
-      fileSize: doc.fileSize,
-      fileType: doc.fileType,
-    });
+    const filePath = await resolveServedDocumentPath(doc);
     if (!filePath || !fs.existsSync(filePath)) {
       return sendError(res, 'Physical file not found on server.', 404);
     }
@@ -443,6 +843,7 @@ export async function serveLegacyUpload(req: AuthRequest, res: Response) {
       `${wantsDownload ? 'attachment' : 'inline'}; filename="${safeName}"`
     );
     res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Cache-Control', 'no-store');
     return res.sendFile(filePath);
   } catch (err: any) {
     console.error('serveLegacyUpload error:', err);
@@ -455,7 +856,7 @@ export async function deleteDocument(req: AuthRequest, res: Response) {
   const documentId = req.params.documentId as string;
 
   try {
-    if (!mongoose.Types.ObjectId.isValid(documentId)) {
+    if (!isValidId(documentId)) {
       return sendError(res, 'Invalid document reference.', 400);
     }
 
@@ -507,20 +908,9 @@ export async function deleteDocument(req: AuthRequest, res: Response) {
     // Metadata first: if the unlink fails we must not leave a dangling record.
     await StudentDocument.findByIdAndDelete(documentId);
 
-    const filePath = resolveStoredPath(doc.fileUrl, {
-      fileName: doc.fileName,
-      fileSize: doc.fileSize,
-      fileType: doc.fileType,
-    });
-    let fileRemoved = true;
-    if (filePath && fs.existsSync(filePath)) {
-      try {
-        fs.unlinkSync(filePath);
-      } catch (e: any) {
-        fileRemoved = false;
-        console.error('Failed to unlink stored document file:', filePath, e.message);
-      }
-    }
+    // Remove BOTH the original and its watermarked copy.
+    const unlinkResult = unlinkDocumentCopies(doc);
+    const fileRemoved = unlinkResult.removed;
 
     await logAudit({
       userId: req.user!.id,
@@ -565,7 +955,7 @@ export async function updateDocument(req: AuthRequest, res: Response) {
   const documentId = req.params.documentId as string;
 
   try {
-    if (!mongoose.Types.ObjectId.isValid(documentId)) {
+    if (!isValidId(documentId)) {
       return sendError(res, 'Invalid document reference.', 400);
     }
 
@@ -708,7 +1098,7 @@ export async function verifyDocument(req: AuthRequest, res: Response) {
   }
 
   try {
-    if (!mongoose.Types.ObjectId.isValid(documentId)) {
+    if (!isValidId(documentId)) {
       return sendError(res, 'Invalid document reference.', 400);
     }
 
@@ -753,8 +1143,8 @@ export async function verifyDocument(req: AuthRequest, res: Response) {
     doc.verificationStatus = verificationStatus;
     if (verificationStatus === RECORD_STATE.REJECTED) {
       doc.rejectionReason = rejectionReason.trim();
-      doc.rejectedBy = req.user?.id && mongoose.Types.ObjectId.isValid(req.user.id)
-        ? new mongoose.Types.ObjectId(req.user.id)
+      doc.rejectedBy = req.user?.id && isValidId(req.user.id)
+        ? toLocalId(req.user.id)
         : undefined;
       doc.rejectedDate = new Date();
     } else {
@@ -813,7 +1203,7 @@ export async function submitDocument(req: AuthRequest, res: Response) {
   const documentId = req.params.documentId as string;
 
   try {
-    if (!mongoose.Types.ObjectId.isValid(documentId)) {
+    if (!isValidId(documentId)) {
       return sendError(res, 'Invalid document reference.', 400);
     }
 
@@ -913,18 +1303,8 @@ export async function deleteAllStudentDocuments(req: AuthRequest, res: Response)
       await StudentDocument.findByIdAndDelete(doc._id);
       deletedCount++;
 
-      const filePath = resolveStoredPath(doc.fileUrl, {
-        fileName: doc.fileName,
-        fileSize: doc.fileSize,
-        fileType: doc.fileType,
-      });
-      if (filePath && fs.existsSync(filePath)) {
-        try {
-          fs.unlinkSync(filePath);
-        } catch {
-          failedFiles.push(doc.fileName);
-        }
-      }
+      const unlinkResult = unlinkDocumentCopies(doc);
+      if (!unlinkResult.removed) failedFiles.push(doc.fileName);
     }
 
     await logAudit({

@@ -1,7 +1,6 @@
 import assert from 'assert';
 import bcrypt from 'bcryptjs';
 import ExcelJS from 'exceljs';
-import mongoose from 'mongoose';
 import { connectDB, closeDB } from '../config/database.js';
 import { ensureSystemBootstrap } from '../database/bootstrap.js';
 import {
@@ -14,6 +13,23 @@ import {
   StudentProgress,
 } from '../models/index.js';
 import { generateMentorMenteesExcel } from '../modules/mentorship/mentor-export.service.js';
+import { isValidId, toLocalId, type LocalId } from '../services/localId.js';
+
+/**
+ * Resolve a MENTOR MENTEE LIST column index by its header label (the export
+ * writes its header row at row 6). Header-based lookup keeps this script
+ * correct when columns are added to the export — the previous hard-coded
+ * indexes (Col 7 NPTEL, Col 11 Hackathon, ...) silently pointed at the wrong
+ * columns after EMAIL / DEPARTMENT / CGPA / SGPA / ARREAR STATUS were added.
+ */
+function colOf(sheet: ExcelJS.Worksheet, header: string): number {
+  let idx = -1;
+  sheet.getRow(6).eachCell((cell, colNum) => {
+    if (idx === -1 && (cell.value?.toString() || '').trim() === header) idx = colNum;
+  });
+  assert(idx > 0, `Column "${header}" must exist in MENTOR MENTEE LIST`);
+  return idx;
+}
 
 async function runProgressExcelSyncTest() {
   console.log('================================================================');
@@ -158,8 +174,8 @@ async function runProgressExcelSyncTest() {
     status: 'Pending',
   } as any);
 
-  assert(hackathonRecord._id, 'Hackathon record must be created in MongoDB');
-  console.log('✓ Hackathon record saved in MongoDB collection student_progress.');
+  assert(hackathonRecord._id, 'Hackathon record must be created in the file store');
+  console.log('✓ Hackathon record saved in the file store collection student_progress.');
 
   // Verify Mentor A exports Excel and Hackathon appears in HACKATHON PARTICIPATION
   console.log('Testing Mentor A Excel Export...');
@@ -172,10 +188,11 @@ async function runProgressExcelSyncTest() {
   let sheet1 = workbook.getWorksheet('MENTOR MENTEE LIST');
   assert(sheet1, 'Sheet MENTOR MENTEE LIST must exist');
 
-  // Find student row by Reg Number (Column 4)
+  // Find student row by Reg Number (header-resolved column)
   let studentRowNumber = -1;
+  const regCol = colOf(sheet1, 'REG NUMBER');
   sheet1.eachRow((row, rowNum) => {
-    const val = row.getCell(4).value;
+    const val = row.getCell(regCol).value;
     if (val && val.toString().trim() === regNo) {
       studentRowNumber = rowNum;
     }
@@ -184,26 +201,20 @@ async function runProgressExcelSyncTest() {
   assert(studentRowNumber > 0, `Student ${regNo} must appear in Excel export`);
   let stuRow = sheet1.getRow(studentRowNumber);
 
-  // Column headers in Sheet 1:
-  // Col 4: REG NUMBER
-  // Col 5: STUDENT NAME
-  // Col 7: NPTEL COMPLETED
-  // Col 8: GLOBAL CERTIFICATION
-  // Col 11: HACKATHON PARTICIPATION
-  // Col 12: SYMPOSIUM PARTICIPATION
-  // Col 16: AWARD
-  const hackathonCellVal = stuRow.getCell(11).value?.toString();
+  // Column lookup is header-based (colOf) — the export's layout is no longer
+  // assumed to match any hard-coded column numbers.
+  const hackathonCellVal = stuRow.getCell(colOf(sheet1, 'HACKATHON PARTICIPATION')).value?.toString();
   console.log(`Cell HACKATHON PARTICIPATION: "${hackathonCellVal}"`);
   assert(
     hackathonCellVal && hackathonCellVal.includes('Smart India Hackathon 2026'),
     'HACKATHON PARTICIPATION must contain Smart India Hackathon 2026'
   );
 
-  const nptelCellVal = stuRow.getCell(7).value?.toString();
+  const nptelCellVal = stuRow.getCell(colOf(sheet1, 'NPTEL COMPLETED')).value?.toString();
   console.log(`Cell NPTEL COMPLETED (empty category): "${nptelCellVal}"`);
   assert.strictEqual(nptelCellVal, 'NIL', 'Empty NPTEL must be NIL');
 
-  const globalCertVal = stuRow.getCell(8).value?.toString();
+  const globalCertVal = stuRow.getCell(colOf(sheet1, 'GLOBAL CERTIFICATION')).value?.toString();
   assert.strictEqual(globalCertVal, 'NIL', 'Empty GLOBAL CERTIFICATION must be NIL');
 
   console.log('✓ Step 1 Passed: Hackathon certificate automatically mapped into Excel with NIL for empty categories.');
@@ -306,24 +317,24 @@ async function runProgressExcelSyncTest() {
   sheet1 = workbook.getWorksheet('MENTOR MENTEE LIST')!;
   stuRow = sheet1.getRow(studentRowNumber);
 
-  // Check NPTEL (Col 7)
-  const nptelUpdatedVal = stuRow.getCell(7).value?.toString();
+  // Check NPTEL (header-resolved column)
+  const nptelUpdatedVal = stuRow.getCell(colOf(sheet1, 'NPTEL COMPLETED')).value?.toString();
   console.log(`Cell NPTEL COMPLETED: "${nptelUpdatedVal}"`);
   assert(
     nptelUpdatedVal && nptelUpdatedVal.includes('NPTEL Python Programming'),
     'NPTEL COMPLETED must contain NPTEL Python Programming'
   );
 
-  // Check Global Cert (Col 8)
-  const globalUpdatedVal = stuRow.getCell(8).value?.toString();
+  // Check Global Cert (header-resolved column)
+  const globalUpdatedVal = stuRow.getCell(colOf(sheet1, 'GLOBAL CERTIFICATION')).value?.toString();
   console.log(`Cell GLOBAL CERTIFICATION: "${globalUpdatedVal}"`);
   assert(
     globalUpdatedVal && globalUpdatedVal.includes('AWS Cloud Practitioner'),
     'GLOBAL CERTIFICATION must contain AWS Cloud Practitioner'
   );
 
-  // Check Hackathons (Col 11: Both records separated by \n in a single student row)
-  const hackathonsUpdatedVal = stuRow.getCell(11).value?.toString();
+  // Check Hackathons (both records separated by \n in a single student row)
+  const hackathonsUpdatedVal = stuRow.getCell(colOf(sheet1, 'HACKATHON PARTICIPATION')).value?.toString();
   console.log(`Cell HACKATHON PARTICIPATION:\n"${hackathonsUpdatedVal}"`);
   assert(
     hackathonsUpdatedVal &&
@@ -332,16 +343,16 @@ async function runProgressExcelSyncTest() {
     'HACKATHON PARTICIPATION must contain both hackathons combined in one cell'
   );
 
-  // Check Symposium (Col 12)
-  const symposiumUpdatedVal = stuRow.getCell(12).value?.toString();
+  // Check Symposium (header-resolved column)
+  const symposiumUpdatedVal = stuRow.getCell(colOf(sheet1, 'SYMPOSIUM PARTICIPATION')).value?.toString();
   console.log(`Cell SYMPOSIUM PARTICIPATION: "${symposiumUpdatedVal}"`);
   assert(
     symposiumUpdatedVal && symposiumUpdatedVal.includes('National Tech Symposium 2026'),
     'SYMPOSIUM PARTICIPATION must contain National Tech Symposium 2026'
   );
 
-  // Check Award (Col 16)
-  const awardUpdatedVal = stuRow.getCell(16).value?.toString();
+  // Check Award (header-resolved column)
+  const awardUpdatedVal = stuRow.getCell(colOf(sheet1, 'AWARD')).value?.toString();
   console.log(`Cell AWARD: "${awardUpdatedVal}"`);
   assert(
     awardUpdatedVal && awardUpdatedVal.includes('Best Innovation Award'),
@@ -385,10 +396,10 @@ async function runProgressExcelSyncTest() {
     changeReason: 'Departmental Mentor Load Balancing',
   });
 
-  // Verify records still exist in MongoDB
+  // Verify records still exist in the file store
   const remainingRecords = await StudentProgress.find({ registerNumber: regNo });
-  assert.strictEqual(remainingRecords.length, 6, 'All 6 progress records must remain in MongoDB after reassignment');
-  console.log(`✓ Verified: MongoDB still contains all ${remainingRecords.length} records. Nothing deleted.`);
+  assert.strictEqual(remainingRecords.length, 6, 'All 6 progress records must remain in the file store after reassignment');
+  console.log(`✓ Verified: the local file store still contains all ${remainingRecords.length} records. Nothing deleted.`);
 
   // Verify Old Mentor A's export no longer contains the student
   const exportResA = await generateMentorMenteesExcel(facultyMentorA._id.toString());
@@ -403,15 +414,17 @@ async function runProgressExcelSyncTest() {
   const sheet1B = wbB.getWorksheet('MENTOR MENTEE LIST')!;
   let foundInNewMentor = false;
   let newMentorRow: any = null;
+  const regColB = colOf(sheet1B, 'REG NUMBER');
+  const hackColB = colOf(sheet1B, 'HACKATHON PARTICIPATION');
   sheet1B.eachRow((row) => {
-    if (row.getCell(4).value?.toString() === regNo) {
+    if (row.getCell(regColB).value?.toString() === regNo) {
       foundInNewMentor = true;
       newMentorRow = row;
     }
   });
   assert(foundInNewMentor, 'New Mentor B must have the reassigned student in export');
   assert(
-    newMentorRow?.getCell(11).value?.toString().includes('Smart India Hackathon 2026'),
+    newMentorRow?.getCell(hackColB).value?.toString().includes('Smart India Hackathon 2026'),
     'New Mentor B must see all previous progress data in export'
   );
   console.log('✓ New Mentor B export automatically inherits all student progress data.');

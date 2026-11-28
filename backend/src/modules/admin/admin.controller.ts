@@ -1,7 +1,6 @@
 import { Response } from 'express';
 import bcrypt from 'bcryptjs';
 import fs from 'fs';
-import mongoose from 'mongoose';
 import {
   User,
   Student,
@@ -26,28 +25,52 @@ import { ROLES } from '../../config/constants.js';
 // second storage system or re-derive the uploads root.
 import { resolveStoredUploadPath } from '../../config/storage.js';
 import { RECORD_STATE } from '../../utils/record-permission.util.js';
+import { isValidId, toLocalId, type LocalId } from '../../services/localId.js';
+import { toIdString } from '../../utils/access.util.js';
+import { resolveTemporaryPassword } from '../../utils/temporary-password.util.js';
 
 // Dashboard Overview Statistics
 export async function getAdminDashboardStats(req: AuthRequest, res: Response) {
   try {
-    const totalStudents = await Student.countDocuments({ isActive: true });
-    const totalFaculty = await Faculty.countDocuments({ isActive: true });
-    const totalDepartments = await Department.countDocuments();
-    const assignedMentees = await MentorAssignment.countDocuments({ status: 'ACTIVE' });
-    const unassignedStudents = Math.max(0, totalStudents - assignedMentees);
-    const reassignmentsCount = await MentorAssignment.countDocuments({ status: 'COMPLETED' });
-    const totalMeetings = await Meeting.countDocuments({ meetingStatus: 'COMPLETED' });
-    const pendingMeetings = await Meeting.countDocuments({ meetingStatus: 'PENDING' });
+    // Every read below is independent, so issue them concurrently instead of
+    // awaiting them one after another (which added an event-loop turn per
+    // query and dominated the request's latency).
+    const [
+      totalStudents,
+      totalFaculty,
+      totalDepartments,
+      assignedMentees,
+      reassignmentsCount,
+      totalMeetings,
+      pendingMeetings,
+      studentsWithRecords,
+      allRecords,
+      counsellingSessions,
+      uploadedDocuments,
+      rawActivities,
+    ] = await Promise.all([
+      Student.countDocuments({ isActive: true }),
+      Faculty.countDocuments({ isActive: true }),
+      Department.countDocuments(),
+      MentorAssignment.countDocuments({ status: 'ACTIVE' }),
+      MentorAssignment.countDocuments({ status: 'COMPLETED' }),
+      Meeting.countDocuments({ meetingStatus: 'COMPLETED' }),
+      Meeting.countDocuments({ meetingStatus: 'PENDING' }),
+      // Active arrears are derived from the shared calculation utility, which
+      // treats the subject list as the source of truth. Summing the raw
+      // `arrearsCount` column here previously double-counted cleared arrears.
+      Student.find({ isActive: true }).select('_id clearedSubjects arrearHistory'),
+      AcademicRecord.find({}).select(
+        'student semesterNumber cgpa sgpa arrearsCount arrearsSubjects arrearSubjectDetails clearedSubjects'
+      ),
+      CounsellingRecord.countDocuments(),
+      StudentDocument.countDocuments(),
+      // Recent 10 audit activities.
+      AuditLog.find().populate('user').sort({ createdAt: -1 }).limit(10),
+    ]);
 
-    // Active arrears are derived from the shared calculation utility, which
-    // treats the subject list as the source of truth. Summing the raw
-    // `arrearsCount` column here previously double-counted cleared arrears.
-    const studentsWithRecords = await Student.find({ isActive: true }).select(
-      '_id clearedSubjects arrearHistory'
-    );
-    const allRecords = await AcademicRecord.find({}).select(
-      'student semesterNumber cgpa sgpa arrearsCount arrearsSubjects arrearSubjectDetails clearedSubjects'
-    );
+    const unassignedStudents = Math.max(0, totalStudents - assignedMentees);
+
     const recordsByStudent = new Map<string, any[]>();
     for (const r of allRecords) {
       const key = String(r.student);
@@ -63,17 +86,7 @@ export async function getAdminDashboardStats(req: AuthRequest, res: Response) {
       return total + stats.activeArrearsCount;
     }, 0);
 
-    // Real MongoDB calculation for Counselling Sessions & Documents
-    const counsellingSessions = await CounsellingRecord.countDocuments();
-    const uploadedDocuments = await StudentDocument.countDocuments();
-
-    // Recent 10 audit activities
-    const rawActivities = await AuditLog.find()
-      .populate('user')
-      .sort({ createdAt: -1 })
-      .limit(10);
-
-    const recentActivities = rawActivities.map((a: any) => ({
+    const recentActivities = (rawActivities as any[]).map((a: any) => ({
       id: a._id.toString(),
       action: a.action,
       entity: a.entity,
@@ -107,23 +120,35 @@ export async function getAdminDashboardStats(req: AuthRequest, res: Response) {
 // Departments Management
 export async function getDepartments(req: AuthRequest, res: Response) {
   try {
-    const depts = await Department.find().sort({ code: 1 });
+    // Load the counts once and tally in a single pass, instead of
+    // countDocuments-per-department (which re-scanned the whole student and
+    // faculty collections for each of the ~15 rows).
+    const [depts, students, faculty] = await Promise.all([
+      Department.find().sort({ code: 1 }),
+      Student.find({ isActive: true }).select('department').lean(),
+      Faculty.find({ isActive: true }).select('department').lean(),
+    ]);
 
-    const departmentsWithCounts = await Promise.all(
-      depts.map(async (d) => {
-        const studentCount = await Student.countDocuments({ department: d._id, isActive: true });
-        const facultyCount = await Faculty.countDocuments({ department: d._id, isActive: true });
-        return {
-          id: d._id.toString(),
-          _id: d._id.toString(),
-          code: d.code,
-          name: d.name,
-          created_at: d.createdAt,
-          student_count: studentCount,
-          faculty_count: facultyCount,
-        };
-      })
-    );
+    const studentCountByDept = new Map<string, number>();
+    for (const s of students as any[]) {
+      const key = s.department ? String(s.department) : '';
+      if (key) studentCountByDept.set(key, (studentCountByDept.get(key) ?? 0) + 1);
+    }
+    const facultyCountByDept = new Map<string, number>();
+    for (const f of faculty as any[]) {
+      const key = f.department ? String(f.department) : '';
+      if (key) facultyCountByDept.set(key, (facultyCountByDept.get(key) ?? 0) + 1);
+    }
+
+    const departmentsWithCounts = (depts as any[]).map((d) => ({
+      id: d._id.toString(),
+      _id: d._id.toString(),
+      code: d.code,
+      name: d.name,
+      created_at: d.createdAt,
+      student_count: studentCountByDept.get(String(d._id)) ?? 0,
+      faculty_count: facultyCountByDept.get(String(d._id)) ?? 0,
+    }));
 
     return sendSuccess(res, departmentsWithCounts);
   } catch (err: any) {
@@ -180,22 +205,28 @@ export async function createDepartment(req: AuthRequest, res: Response) {
 // Batches Management
 export async function getBatches(req: AuthRequest, res: Response) {
   try {
-    const batches = await Batch.find().sort({ startYear: -1 });
+    // Tallied in one pass (see getDepartments) rather than a countDocuments
+    // per batch over the whole student collection.
+    const [batches, students] = await Promise.all([
+      Batch.find().sort({ startYear: -1 }),
+      Student.find({ isActive: true }).select('batch').lean(),
+    ]);
 
-    const batchesWithCounts = await Promise.all(
-      batches.map(async (b) => {
-        const studentCount = await Student.countDocuments({ batch: b._id, isActive: true });
-        return {
-          id: b._id.toString(),
-          _id: b._id.toString(),
-          name: b.name,
-          start_year: b.startYear,
-          end_year: b.endYear,
-          is_active: b.isActive ? 1 : 0,
-          student_count: studentCount,
-        };
-      })
-    );
+    const studentCountByBatch = new Map<string, number>();
+    for (const s of students as any[]) {
+      const key = s.batch ? String(s.batch) : '';
+      if (key) studentCountByBatch.set(key, (studentCountByBatch.get(key) ?? 0) + 1);
+    }
+
+    const batchesWithCounts = (batches as any[]).map((b) => ({
+      id: b._id.toString(),
+      _id: b._id.toString(),
+      name: b.name,
+      start_year: b.startYear,
+      end_year: b.endYear,
+      is_active: b.isActive ? 1 : 0,
+      student_count: studentCountByBatch.get(String(b._id)) ?? 0,
+    }));
 
     return sendSuccess(res, batchesWithCounts);
   } catch (err: any) {
@@ -267,36 +298,44 @@ export async function getFacultyList(req: AuthRequest, res: Response) {
       .populate('department')
       .sort({ createdAt: -1 });
 
-    const list = await Promise.all(
-      facultyDocs.map(async (fac: any) => {
-        const menteeCount = await MentorAssignment.countDocuments({
-          mentor: fac._id,
-          status: 'ACTIVE',
-        });
+    // One pass over the ACTIVE assignments instead of a countDocuments per
+    // faculty row (which previously re-scanned the whole assignment collection
+    // once per mentor). The count per mentor is identical: distinct ACTIVE rows.
+    const facultyIds = (facultyDocs as any[]).map((fac) => String(fac._id));
+    const activeAssignments = facultyIds.length
+      ? await MentorAssignment.find({ mentor: { $in: facultyIds }, status: 'ACTIVE' })
+          .select('mentor')
+          .lean()
+      : [];
+    const menteeCountByMentor = new Map<string, number>();
+    for (const assignment of activeAssignments as any[]) {
+      const key = String(assignment.mentor);
+      menteeCountByMentor.set(key, (menteeCountByMentor.get(key) ?? 0) + 1);
+    }
 
-        const user = fac.user || {};
-        const dept = fac.department || {};
+    const list = (facultyDocs as any[]).map((fac: any) => {
+      const user = fac.user || {};
+      const dept = fac.department || {};
 
-        return {
-          id: fac._id.toString(),
-          _id: fac._id.toString(),
-          user_id: user._id ? user._id.toString() : '',
-          employee_id: fac.employeeId,
-          designation: fac.designation,
-          cabin_location: fac.cabinLocation,
-          phone_number: fac.phoneNumber,
-          is_active: fac.isActive ? 1 : 0,
-          full_name: user.fullName || '',
-          email: user.email || '',
-          username: user.username || '',
-          role: user.role || 'FACULTY',
-          department_id: dept._id ? dept._id.toString() : '',
-          department_name: dept.name || '',
-          department_code: dept.code || '',
-          mentee_count: menteeCount,
-        };
-      })
-    );
+      return {
+        id: fac._id.toString(),
+        _id: fac._id.toString(),
+        user_id: user._id ? user._id.toString() : '',
+        employee_id: fac.employeeId,
+        designation: fac.designation,
+        cabin_location: fac.cabinLocation,
+        phone_number: fac.phoneNumber,
+        is_active: fac.isActive ? 1 : 0,
+        full_name: user.fullName || '',
+        email: user.email || '',
+        username: user.username || '',
+        role: user.role || 'FACULTY',
+        department_id: dept._id ? dept._id.toString() : '',
+        department_name: dept.name || '',
+        department_code: dept.code || '',
+        mentee_count: menteeCountByMentor.get(String(fac._id)) ?? 0,
+      };
+    });
 
     // Sort by full_name
     list.sort((a, b) => a.full_name.localeCompare(b.full_name));
@@ -335,7 +374,7 @@ export async function createFaculty(req: AuthRequest, res: Response) {
 
     // Resolve department
     let deptDoc = null;
-    if (mongoose.Types.ObjectId.isValid(departmentId)) {
+    if (isValidId(departmentId)) {
       deptDoc = await Department.findById(departmentId);
     }
     if (!deptDoc) {
@@ -347,7 +386,9 @@ export async function createFaculty(req: AuthRequest, res: Response) {
       return sendError(res, 'Valid department is required.', 400);
     }
 
-    const passwordHash = await bcrypt.hash(password || 'Password@123', 10);
+    const { password: effectivePassword, generated: mustChangePassword } =
+      resolveTemporaryPassword(password);
+    const passwordHash = await bcrypt.hash(effectivePassword, 10);
 
     const user = await User.create({
       username: uName,
@@ -357,6 +398,7 @@ export async function createFaculty(req: AuthRequest, res: Response) {
       fullName: fullName.trim(),
       department: deptDoc._id,
       isActive: true,
+      mustChangePassword,
     });
 
     const faculty = await Faculty.create({
@@ -386,6 +428,10 @@ export async function createFaculty(req: AuthRequest, res: Response) {
         userId: user._id.toString(),
         fullName: user.fullName,
         employeeId: faculty.employeeId,
+        // One-time delivery to the authenticated admin. The account is flagged
+        // for mandatory change on first login, so this value is not reusable
+        // after the faculty member chooses their own password.
+        ...(mustChangePassword ? { temporaryPassword: effectivePassword } : {}),
       },
       'Faculty created successfully.',
       201
@@ -434,6 +480,42 @@ export async function toggleFacultyStatus(req: AuthRequest, res: Response) {
 }
 
 // Delete faculty member and terminate active mentor assignments
+/**
+ * Remove a Faculty member and their login account, terminating any ACTIVE
+ * mentee assignments first so no student is left pointing at a deleted mentor.
+ *
+ * Single-record delete (`deleteFaculty`) and the bulk-delete endpoint BOTH call
+ * this, so the two paths can never diverge. Uploaded files are untouched.
+ */
+export async function cascadeDeleteFaculty(faculty: any): Promise<{
+  facultyId: any;
+  userId: any;
+  employeeId: string;
+  fullName: string;
+}> {
+  const userId = (faculty.user as any)?._id || faculty.user;
+  const employeeId = faculty.employeeId;
+  const fullName = (faculty.user as any)?.fullName || employeeId;
+
+  // Terminate active mentee assignments for this mentor so students are
+  // unassigned safely rather than orphaned.
+  await MentorAssignment.updateMany(
+    { mentor: faculty._id, status: 'ACTIVE' },
+    {
+      status: 'TERMINATED',
+      assignedUntil: new Date(),
+      changeReason: 'Faculty mentor profile deleted by Administrator',
+    }
+  );
+
+  await Promise.all([
+    Faculty.deleteOne({ _id: faculty._id }),
+    User.deleteOne({ _id: userId }),
+  ]);
+
+  return { facultyId: faculty._id, userId, employeeId, fullName };
+}
+
 export async function deleteFaculty(req: AuthRequest, res: Response) {
   const facultyId = req.params.facultyId as string;
   try {
@@ -442,25 +524,7 @@ export async function deleteFaculty(req: AuthRequest, res: Response) {
       return sendError(res, 'Faculty member not found.', 404);
     }
 
-    const facUserId = (faculty.user as any)?._id || faculty.user;
-    const empId = faculty.employeeId;
-    const facName = (faculty.user as any)?.fullName || empId;
-
-    // Terminate active mentee assignments for this mentor so students are unassigned safely
-    await MentorAssignment.updateMany(
-      { mentor: faculty._id, status: 'ACTIVE' },
-      {
-        status: 'TERMINATED',
-        assignedUntil: new Date(),
-        changeReason: 'Faculty mentor profile deleted by Administrator',
-      }
-    );
-
-    // Delete faculty profile and user login account
-    await Promise.all([
-      Faculty.deleteOne({ _id: faculty._id }),
-      User.deleteOne({ _id: facUserId }),
-    ]);
+    const { employeeId: empId, fullName: facName } = await cascadeDeleteFaculty(faculty);
 
     await logAudit({
       userId: req.user!.id,
@@ -482,11 +546,150 @@ export async function deleteFaculty(req: AuthRequest, res: Response) {
   }
 }
 
+/**
+ * PATCH /api/admin/faculty/:facultyId/department — ADMIN only.
+ *
+ * Reassigns a Faculty member (and their login `User`) to a different academic
+ * department. This is a *scope* move, not a mentor reassignment:
+ *
+ *   - `Faculty.department` and `User.department` are both updated, so HOD
+ *     visibility and the department scope of future logins follow the new
+ *     department immediately.
+ *   - Existing ACTIVE `MentorAssignment` rows are deliberately NOT touched:
+ *     mentees never move with the faculty. The Admin reassigns mentees
+ *     afterwards through the existing Mentor Reassignment flow
+ *     (`POST /api/mentorship/reassign`), so every historical mentoring /
+ *     counselling / academic record keeps its original author.
+ *   - Department isolation is never weakened: the faculty's mentee access
+ *     stays derived from their ACTIVE assignments (not the department), and a
+ *     re-login issues a token with the new `departmentId` claim.
+ */
+export async function reassignFacultyDepartment(req: AuthRequest, res: Response) {
+  if (req.user?.role !== ROLES.ADMIN) {
+    return sendError(res, 'You are not authorized to perform this operation.', 403);
+  }
+  const facultyId = req.params.facultyId as string;
+  const { departmentId } = req.body || {};
+
+  if (!isValidId(facultyId)) {
+    return sendError(res, 'Faculty member not found.', 404);
+  }
+  if (!departmentId || typeof departmentId !== 'string' || !departmentId.trim()) {
+    return sendError(res, 'A new department is required.', 400);
+  }
+
+  try {
+    const faculty: any = await Faculty.findById(facultyId).populate('user').populate('department');
+    if (!faculty) {
+      return sendError(res, 'Faculty member not found.', 404);
+    }
+
+    // Resolve the target department the same way `createFaculty` does: by id,
+    // or fall back to a department code / name.
+    let newDept: any = null;
+    if (isValidId(departmentId.trim())) {
+      newDept = await Department.findById(departmentId.trim());
+    }
+    if (!newDept) {
+      newDept = await Department.findOne({
+        $or: [{ code: departmentId.trim().toUpperCase() }, { name: departmentId.trim() }],
+      });
+    }
+    if (!newDept) {
+      return sendError(res, 'Valid department is required.', 400);
+    }
+
+    const prevDept: any = faculty.department || {};
+    if (toIdString(prevDept._id) === toIdString(newDept._id)) {
+      return sendError(res, `${faculty.employeeId} is already assigned to the ${newDept.name} department.`, 400);
+    }
+
+    const user: any = faculty.user;
+    if (user && user._id) {
+      // `user` here is a populated snapshot — mutate the persisted document
+      // instead, so the local file store (plain-object populate) and any real
+      // database-backed store both update the User row correctly.
+      const userDoc: any = await User.findById(user._id);
+      if (userDoc) {
+        userDoc.department = newDept._id;
+        await userDoc.save();
+      }
+    }
+
+    faculty.department = newDept._id;
+    await faculty.save();
+
+    // Mentees are deliberately preserved — count them so the Admin can see how
+    // many assignments still need a manual mentor reassignment.
+    const unchagedMentees = await MentorAssignment.countDocuments({
+      mentor: faculty._id,
+      status: 'ACTIVE',
+    });
+
+    await logAudit({
+      userId: req.user!.id,
+      action: 'REASSIGN_FACULTY_DEPARTMENT',
+      entity: 'FACULTY',
+      entityId: faculty._id.toString(),
+      details: {
+        employeeId: faculty.employeeId,
+        fullName: user?.fullName || faculty.employeeId,
+        previousDepartmentId: toIdString(prevDept._id) || '',
+        previousDepartmentName: prevDept.name || '',
+        newDepartmentId: toIdString(newDept._id),
+        newDepartmentName: newDept.name,
+        activeMenteesPreserved: unchagedMentees,
+      },
+      req,
+    });
+
+    const row = {
+      id: faculty._id.toString(),
+      _id: faculty._id.toString(),
+      user_id: user && user._id ? user._id.toString() : '',
+      employee_id: faculty.employeeId,
+      designation: faculty.designation,
+      cabin_location: faculty.cabinLocation,
+      phone_number: faculty.phoneNumber,
+      is_active: faculty.isActive ? 1 : 0,
+      full_name: user?.fullName || '',
+      email: user?.email || '',
+      username: user?.username || '',
+      role: user?.role || 'FACULTY',
+      department_id: toIdString(newDept._id),
+      department_name: newDept.name || '',
+      department_code: newDept.code || '',
+      mentee_count: unchagedMentees,
+    };
+
+    return sendSuccess(
+      res,
+      {
+        faculty: row,
+        previousDepartment: {
+          id: toIdString(prevDept._id) || '',
+          name: prevDept.name || '',
+          code: prevDept.code || '',
+        },
+        newDepartment: { id: toIdString(newDept._id), name: newDept.name, code: newDept.code },
+        unchangedMentees: unchagedMentees,
+      },
+      `Faculty ${user?.fullName || faculty.employeeId} moved from ${prevDept.name || 'the previous department'} to ${newDept.name}. Existing mentee assignments are preserved and must be reassigned manually.`
+    );
+  } catch (err: any) {
+    console.error('reassignFacultyDepartment error:', err);
+    return sendError(res, 'Failed to reassign faculty department.', 500);
+  }
+}
+
 // System Settings Management (Saturday Schedule)
 export async function getSystemSettings(req: AuthRequest, res: Response) {
   try {
     const settings = await SystemSetting.find();
-    const settingsMap: Record<string, string> = {};
+    const settingsMap: Record<string, string> = {
+      my_growth_plan_enabled: 'DISABLED',
+      five_domain_mentoring_enabled: 'DISABLED',
+    };
     const list = settings.map((s) => {
       settingsMap[s.key] = s.value;
       return {
@@ -505,10 +708,10 @@ export async function getSystemSettings(req: AuthRequest, res: Response) {
 }
 
 export async function updateSystemSettings(req: AuthRequest, res: Response) {
-  const { meetingDay, meetingTime, meetingLocation } = req.body;
+  const { meetingDay, meetingTime, meetingLocation, fiveDomainMentoringEnabled } = req.body;
 
   try {
-    const userId = req.user?.id ? (mongoose.Types.ObjectId.isValid(req.user.id) ? new mongoose.Types.ObjectId(req.user.id) : undefined) : undefined;
+    const userId = req.user?.id ? (isValidId(req.user.id) ? toLocalId(req.user.id) : undefined) : undefined;
 
     if (meetingDay) {
       await SystemSetting.findOneAndUpdate(
@@ -524,6 +727,27 @@ export async function updateSystemSettings(req: AuthRequest, res: Response) {
         { upsert: true }
       );
     }
+    const growthPlanSetting = req.body.growthPlanEnabled ?? req.body.myGrowthPlanEnabled;
+    if (growthPlanSetting !== undefined) {
+      const val = (growthPlanSetting === true || String(growthPlanSetting).toUpperCase() === 'ENABLED') ? 'ENABLED' : 'DISABLED';
+      await SystemSetting.findOneAndUpdate(
+        { key: 'my_growth_plan_enabled' },
+        { value: val, updatedBy: userId },
+        { upsert: true }
+      );
+    }
+    if (fiveDomainMentoringEnabled !== undefined) {
+      const val =
+        fiveDomainMentoringEnabled === true ||
+        String(fiveDomainMentoringEnabled).toUpperCase() === 'ENABLED'
+          ? 'ENABLED'
+          : 'DISABLED';
+      await SystemSetting.findOneAndUpdate(
+        { key: 'five_domain_mentoring_enabled' },
+        { value: val, updatedBy: userId },
+        { upsert: true }
+      );
+    }
     if (meetingLocation) {
       await SystemSetting.findOneAndUpdate(
         { key: 'saturday_meeting_location' },
@@ -536,11 +760,11 @@ export async function updateSystemSettings(req: AuthRequest, res: Response) {
       userId: req.user!.id,
       action: 'UPDATE_SYSTEM_SETTINGS',
       entity: 'SETTINGS',
-      details: { meetingDay, meetingTime, meetingLocation },
+      details: { meetingDay, meetingTime, meetingLocation, fiveDomainMentoringEnabled },
       req,
     });
 
-    return sendSuccess(res, null, 'Institutional Saturday meeting configuration updated successfully.');
+    return sendSuccess(res, null, 'Institutional settings updated successfully.');
   } catch (err: any) {
     console.error('updateSystemSettings error:', err);
     return sendError(res, 'Failed to update system settings.', 500);
@@ -558,11 +782,21 @@ export async function getMenteesByMentor(req: AuthRequest, res: Response) {
   const { search = '', page = '1', limit = '50' } = req.query as Record<string, string>;
 
   try {
-    if (!mentorId || !mongoose.Types.ObjectId.isValid(mentorId)) {
+    if (!mentorId || !isValidId(mentorId)) {
       return sendError(res, 'Mentor not found', 404);
     }
     const faculty = await Faculty.findById(mentorId);
     if (!faculty) return sendError(res, 'Mentor not found', 404);
+
+    // A HOD may only drill into a mentor who belongs to their own department.
+    // Without this, the shared callback passes the OTHER department's
+    // mentor id to a HOD and returns that mentor's full mentee record
+    // (including CGPA, arrears and counselling counts).
+    if (req.user?.role === ROLES.HOD && req.user.departmentId) {
+      if (toIdString(faculty.department) !== req.user.departmentId) {
+        return sendError(res, 'Mentor not found', 404);
+      }
+    }
 
     const activeAssignments = await MentorAssignment.find({
       mentor: faculty._id,
@@ -690,6 +924,11 @@ export async function getStudentsForAssignment(req: AuthRequest, res: Response) 
     }
     if (department) filter.department = department;
     if (batch) filter.batch = batch;
+    // A HOD may only list their OWN department's students, no matter what the
+    // client passes as the `department` query parameter.
+    if (req.user?.role === ROLES.HOD && req.user.departmentId) {
+      filter.department = req.user.departmentId;
+    }
 
     const pageNum = Math.max(1, parseInt(page, 10));
     const limitNum = Math.min(100, Math.max(1, parseInt(limit, 10)));
@@ -777,8 +1016,8 @@ export async function assignMenteesToMentor(req: AuthRequest, res: Response) {
     }
 
     const assignerId =
-      req.user?.id && mongoose.Types.ObjectId.isValid(req.user.id)
-        ? new mongoose.Types.ObjectId(req.user.id)
+      req.user?.id && isValidId(req.user.id)
+        ? toLocalId(req.user.id)
         : undefined;
     const mentorUser: any = mentor.user;
     const fromDate = new Date().toISOString().split('T')[0];
@@ -787,7 +1026,7 @@ export async function assignMenteesToMentor(req: AuthRequest, res: Response) {
 
     for (const sid of studentIds) {
       let student: any = null;
-      if (mongoose.Types.ObjectId.isValid(sid)) student = await Student.findById(sid);
+      if (isValidId(sid)) student = await Student.findById(sid);
       if (!student) student = await Student.findOne({ registerNumber: sid });
       if (!student) { results.notFound.push(sid); continue; }
 

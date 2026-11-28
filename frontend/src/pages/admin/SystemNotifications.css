@@ -1,0 +1,265 @@
+/* ==========================================================================
+   SYSTEM NOTIFICATIONS & MENTORING ALERTS — page-local presentation fixes
+   ==========================================================================
+   Every rule below is scoped to `.sys-notifications-page`. The page renders
+   the shared, role-aware NotificationCentre, so this stylesheet deliberately
+   does NOT change `frontend/src/styles/index.css`, the shared `ew-*` classes,
+   or the HOD / Faculty instances of the same component. Only the ADMIN
+   notifications tab receives these corrections.
+
+   Theme colours come from the existing KSRCE navy / gold design tokens.
+   ========================================================================== */
+
+/* --- Notification Centre card & header ---------------------------------- */
+.sys-notifications-page section[aria-label='Notification Centre'] {
+  min-width: 0;
+  background: var(--surface, #ffffff);
+  border: 1px solid var(--surface-border, var(--color-slate-200));
+  border-radius: var(--radius-lg, 14px);
+  box-shadow: var(--shadow-sm);
+  padding: var(--space-5, 1.25rem);
+}
+
+.sys-notifications-page .ew-card-head {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3, 0.75rem) var(--space-4, 1rem);
+  min-width: 0;
+  padding-bottom: var(--space-4, 1rem);
+  border-bottom: 1px solid var(--surface-border, var(--color-slate-200));
+}
+
+.sys-notifications-page .ew-card-head > div:first-child {
+  flex: 1 1 16rem;
+  min-width: 0;
+}
+
+.sys-notifications-page .ew-card-head > div:last-child {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: var(--space-2, 0.5rem);
+  margin-left: auto;
+  min-width: 0;
+}
+
+.sys-notifications-page .ew-card-title {
+  align-items: center;
+  gap: var(--space-2, 0.5rem);
+  line-height: var(--leading-snug, 1.35);
+}
+
+.sys-notifications-page .ew-card-title > svg {
+  flex-shrink: 0;
+  color: var(--accent-text, var(--color-gold-700));
+}
+
+.sys-notifications-page .ew-card-head .ew-chip {
+  white-space: nowrap;
+}
+
+/* --- Summary: three separate statistic cards ----------------------------- */
+.sys-notifications-page .ew-stats {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-4, 1rem);
+  margin: var(--space-5, 1.25rem) 0;
+  min-width: 0;
+}
+
+.sys-notifications-page .ew-stat {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.25rem;
+  min-width: 0;
+  padding: var(--space-3, 0.75rem) var(--space-4, 1rem);
+  background: var(--surface-subtle, var(--color-slate-50));
+  border: 1px solid var(--surface-border, var(--color-slate-200));
+  border-left: 3px solid var(--accent, var(--color-gold-500));
+  border-radius: var(--radius-md, 10px);
+}
+
+.sys-notifications-page .ew-stat-label,
+.sys-notifications-page .ew-stat-value,
+.sys-notifications-page .ew-stat-hint {
+  display: block;
+  max-width: 100%;
+}
+
+.sys-notifications-page .ew-stat-label {
+  font-size: 0.7rem;
+  font-weight: 800;
+  letter-spacing: 0.07em;
+  line-height: 1.3;
+  text-transform: uppercase;
+  color: var(--color-slate-500, var(--text-tertiary));
+}
+
+.sys-notifications-page .ew-stat-value {
+  font-size: var(--text-3xl, 1.875rem);
+  font-weight: 800;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+  color: var(--heading, var(--color-navy-800));
+}
+
+.sys-notifications-page .ew-stat-hint {
+  font-size: var(--text-xs, 0.7rem);
+  line-height: 1.45;
+  color: var(--color-slate-600, var(--text-secondary));
+  overflow-wrap: anywhere;
+}
+
+/* --- Filter bar ---------------------------------------------------------- */
+.sys-notifications-page .ew-filters {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3, 0.75rem);
+  margin-bottom: var(--space-4, 1rem);
+  padding: var(--space-3, 0.75rem) var(--space-4, 1rem);
+  background: var(--surface-subtle, var(--color-slate-50));
+  border: 1px solid var(--surface-border, var(--color-slate-200));
+  border-radius: var(--radius-md, 10px);
+}
+
+.sys-notifications-page .ew-filters .ew-select {
+  flex: 0 1 13rem;
+  width: auto;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.sys-notifications-page .ew-filters .ew-check {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 0.45rem;
+  min-height: var(--touch-target-sm, 36px);
+  margin: 0;
+  font-size: var(--text-sm, 0.78rem);
+  font-weight: 500;
+  color: var(--text-secondary, var(--color-slate-700));
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.sys-notifications-page .ew-filters .ew-check input[type='checkbox'] {
+  flex-shrink: 0;
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--accent, var(--color-gold-500));
+  cursor: pointer;
+}
+
+/* --- "You are all caught up" empty state ---------------------------------
+   EmptyState.tsx applies several inline styles; the page-scoped !important
+   declarations are the only way to refine them without editing that shared
+   component (which other pages also use). */
+.sys-notifications-page .empty-state {
+  max-width: 100%;
+  margin: var(--space-5, 1.25rem) 0 var(--space-4, 1rem) !important;
+  padding: var(--space-8, 2rem) var(--space-5, 1.25rem) !important;
+  background: linear-gradient(180deg, var(--surface, #ffffff) 0%, var(--surface-subtle, var(--color-slate-50)) 100%) !important;
+  border: 1px solid var(--surface-border, var(--color-slate-200)) !important;
+  border-left: 3px solid var(--accent, var(--color-gold-500)) !important;
+  border-radius: var(--radius-lg, 14px) !important;
+  box-shadow: var(--shadow-sm);
+}
+
+.sys-notifications-page .empty-state > div[aria-hidden='true'] {
+  background: var(--tone-gold-bg, var(--color-gold-50)) !important;
+  color: var(--accent-text, var(--color-gold-700)) !important;
+}
+
+.sys-notifications-page .empty-state h4 {
+  margin: 0 0 var(--space-1, 0.25rem) !important;
+  font-size: var(--text-lg, 1.05rem) !important;
+  line-height: var(--leading-snug, 1.35);
+}
+
+.sys-notifications-page .empty-state p {
+  max-width: 56ch;
+  margin: 0 !important;
+  line-height: var(--leading-relaxed, 1.65);
+}
+
+/* --- Bottom informational banner ---------------------------------------- */
+.sys-notifications-page .ew-availability[role='note'] {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2, 0.5rem);
+  margin: var(--space-5, 1.25rem) 0 0;
+  padding: var(--space-3, 0.75rem) var(--space-4, 1rem);
+  background: var(--surface-subtle, var(--color-slate-50));
+  border: 1px solid var(--surface-border, var(--color-slate-200));
+  border-left: 3px solid var(--accent, var(--color-gold-500));
+  border-radius: var(--radius-md, 10px);
+  color: var(--text-secondary, var(--color-slate-700));
+  font-size: var(--text-xs, 0.7rem);
+  line-height: 1.6;
+}
+
+.sys-notifications-page .ew-availability[role='note'] > svg {
+  flex-shrink: 0;
+  margin-top: 2px;
+  color: var(--accent-text, var(--color-gold-700));
+}
+
+.sys-notifications-page .ew-availability[role='note'] strong {
+  color: var(--heading, var(--color-navy-800));
+}
+
+/* --- Compact screens ----------------------------------------------------- */
+@media (max-width: 640px) {
+  .sys-notifications-page section[aria-label='Notification Centre'] {
+    padding: var(--space-4, 1rem);
+  }
+
+  .sys-notifications-page .ew-card-head > div:first-child,
+  .sys-notifications-page .ew-card-head > div:last-child {
+    flex: 1 1 100%;
+    width: 100%;
+    margin-left: 0;
+  }
+
+  .sys-notifications-page .ew-stats {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-2, 0.5rem);
+    margin: var(--space-4, 1rem) 0;
+  }
+
+  .sys-notifications-page .ew-stat {
+    padding: var(--space-3, 0.75rem);
+  }
+
+  .sys-notifications-page .ew-stat-value {
+    font-size: var(--text-2xl, 1.5rem);
+  }
+
+  .sys-notifications-page .empty-state {
+    padding: var(--space-6, 1.5rem) var(--space-4, 1rem) !important;
+  }
+}
+
+@media (max-width: 480px) {
+  .sys-notifications-page .ew-filters {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .sys-notifications-page .ew-filters .ew-select {
+    flex: 1 1 auto;
+    width: 100%;
+  }
+
+  .sys-notifications-page .ew-filters .ew-check {
+    align-self: flex-start;
+  }
+}

@@ -168,6 +168,22 @@ Related: `PROJECT_PROGRESS.md` (overall project status / deployment state).
   `backend/src/tests/runtime-verification.test.ts` (new regression check).
 - **Schema changes:** none.
 
+### ENTRY-004 — Admin → Mentoring Records: "Assigned Mentor" showed `Unassigned` for every student; search + pager added
+- **Date/time:** 2026-10-16.
+- **Severity:** High — the Admin mentoring directory reported no student as mentored despite 103 ACTIVE assignments in storage, and the screen had no search.
+- **Symptom:** `Admin → Mentoring Records → Student Mentoring Directory` rendered **every** row as `Unassigned`, a blank Department cell and `0 Arrears`. `backend/data/mentor_assignments.json` holds 112 assignment rows (103 ACTIVE, 1 COMPLETED, 8 TERMINATED) covering 103 of the 157 students, so the column contradicted the data.
+- **Root cause:** the table bound `s.mentor_name`, `s.dept_code`, `s.arrear_count` — **none of which exist** on `GET /api/students`. `getStudents` (`backend/src/modules/students/student.controller.ts`) already joins ACTIVE `MentorAssignment → mentor(Faculty) → user` and returns `current_mentor_name`, `department_code`, `total_arrears`, `assignment_id`, `assignment_status`. Because `students` is typed `any[]`, `tsc` never caught the mismatch and each cell silently fell back. **The storage and the backend join were correct — only the binding was wrong**, so nothing had to be created or re-assigned. The same wrong-field triple was also present in the Monthly Progress tab, the PDF roster (table + `<select>`), the Documents tab rows and the `AdminStudentDocuments` header; Student Master separately printed the sentinel **"Not Assigned" in green** (truthiness test on the string `'Not Assigned'`).
+- **Fix (display/payload only — no assignment written anywhere):**
+  - `backend/src/modules/students/student.controller.ts` — added `mentor_employee_id: activeMentor?.employeeId || ''` to the existing enrichment (same populated mentor; `''` exactly when `assignment_status === 'UNASSIGNED'`) so mentor employee ID is displayable/searchable in one payload. No route/filter/sort/pagination/RBAC change.
+  - `frontend/src/utils/studentMentor.ts` (**new**) — `hasActiveMentor()` (assignment id + `ACTIVE` + real name must all agree) and `mentorLabel()` (name or `Unassigned`); one shared truth rule, so the `'Not Assigned'` sentinel can never render.
+  - `frontend/src/utils/studentSearch.ts` (**new**) — `studentMatchesQuery()`, mirroring `facultyMatchesQuery`: case-insensitive, trimmed, blank = all, partial, **every** whitespace token must match; vocabulary = student name, register number, department code + name, batch, mentor name, mentor employee ID; the `'Not Assigned'` sentinel is excluded from the haystack (so `assigned` cannot match the whole unassigned cohort).
+  - `frontend/src/pages/admin/AdminDashboard.tsx` — Mentoring Records tab: professional search bar (`.card`/`.form-control`/`Search` icon, aria-labelled input, visible **X** clear button, `aria-live` "Showing X of Y students", **250 ms debounce** before the applied query, page reset to 1); shared `EmptyState` for no matches quoting the query plus a **Clear Search** action; **client-side pagination** (`STUDENT_PAGE_SIZES` 25/50/100/250, "Showing X–Y of Z (Page a of b)", Prev/Next with the page clamped to `mentoringSafePage` so narrowing the search can never strand the table on an empty page); correct bindings (`department_code`, `total_arrears`) and a mentor cell showing a `badge-success` name + employee-ID subline, or `badge-warning` `Unassigned` only when there is no ACTIVE assignment. Filtering runs over the already-loaded, role-scoped roster → **zero network requests per keystroke**. The same wrong-field triple was corrected in Monthly Progress, the PDF roster, the Documents tab and `AdminStudentDocuments`; Student Master's desktop badge and mobile row now go through `mentorLabel`.
+- **Files changed:** `backend/src/modules/students/student.controller.ts`,
+  `frontend/src/utils/studentMentor.ts` (new), `frontend/src/utils/studentSearch.ts` (new),
+  `frontend/src/pages/admin/AdminDashboard.tsx`, `frontend/src/pages/admin/AdminStudentDocuments.tsx`.
+- **Preserved:** columns/headers/styling/action buttons/register-number sorting; backend RBAC (Admin college-wide, HOD own department); local JSON storage (no MongoDB); achievement points, dashboards and every mentor-assignment workflow; **no `MentorAssignment` created, modified or terminated**.
+- **Schema changes:** none (payload gained one read-only field).
+
 ### ENTRY-000 (earlier session) — UTF-8 mojibake / encoding remediation
 - Removed corrupted characters from `MentorStudentProfileView.tsx` (`â€¢`, `â€”`, `â†’`, etc.).
 - Fixed duplicate `"+ +"` button text; corrected CSV `Content-Type` charset.
@@ -176,6 +192,28 @@ Related: `PROJECT_PROGRESS.md` (overall project status / deployment state).
 ---
 
 ## 3. Verification Results
+
+Verification for **ENTRY-004** (recorded 2026-10-16). Runs against the **real running backend on `:5050`**
+over the real `backend/data` store (admin login → `GET /api/students`), plus the **shipped** frontend
+helpers imported directly and five existing regression suites.
+
+| Check | Result |
+|---|---|
+| Real `GET /api/students` (admin token) | **PASS** — 157 rows == 157 stored students; `mentor_employee_id` present on every row |
+| Assignment join vs `students.json` + `mentor_assignments.json` + `faculties.json` + `users.json` | **PASS 18/18** — 103/103 assigned rows carry the exact ACTIVE mentor name + employee ID; 54/54 unassigned rows have `assignment_status: UNASSIGNED`, `assignment_id: null`, `mentor_employee_id: ''` and label `Unassigned`; the `'Not Assigned'` sentinel never reaches the UI |
+| Search matcher (`studentMatchesQuery`) on real records | **PASS** — blank/whitespace → all 157; dept code `IT` → all 157 present; unknown code → 0; employee ID `1133` → exactly its 9 mentees (lowercase query identical); mentor name partial (`BALAMURUGAN` → 9 incl. the known mentee); register fragment (`731524` → 100); name case-insensitive/partial; multi-token `IT BALAMURUGAN` → 9 rows satisfying **every** token; `assigned` → **0** unassigned rows |
+| Pager arithmetic (same formulas as the tab) | **PASS** — 157 rows @25/page → 7 pages, last page 7 rows, every row reachable |
+| `npm run test:directory` | **PASS 16/16** — full-roster reachability, honest `total`, server-side search/filters compose, STUDENT → 403, **HOD scoped to its own department**, no secrets leaked, all 11 bound columns present |
+| `npm run test:hod` | **PASS 33/33** — HOD department scope, mentor assign/reassign/end with history retained |
+| `npm run test:critical` | **PASS 12/12 steps** — reassignment COMPLETED → ACTIVE lineage, zero data loss |
+| `npm run test:admin-stat-details` | **PASS 9/9** — assigned/unassigned reconciliation, ADMIN-only endpoints |
+| `npm run test:admin-routes` | **PASS 8/8** — overview endpoints 200; HOD 403 / anonymous 401 |
+| backend `tsc --noEmit` / frontend `tsc --noEmit` | **PASS** — exit 0 |
+| frontend `npm run build` (`tsc && vite build`) | **PASS** — exit 0 |
+| Vite dev transform of changed modules | **PASS** — `AdminDashboard.tsx`, `studentSearch.ts`, `studentMentor.ts`, `AdminStudentDocuments.tsx` → 200, no transform error |
+
+Not run (unchanged by this entry, and several write to production data): `test:export` (known
+pre-existing failure, §4), `test:grammar*`, `test:ai-assistant`, `test:bulk-*`.
 
 Verification for **ENTRY-003** (recorded 2026-09-30). The suite boots the real `src/index.ts` against a
 real in-memory mongod and drives real HTTP as real role users, asserting both the response **and** the
@@ -336,3 +374,4 @@ Render-specific environmental constraints to keep in mind:
 | 001 | 2026-09-30 | PASS | Render boot crash on read-only FS — root cause found, fixed (`5888d25`), verified locally. Express 5 and Sapling ruled out with evidence. Awaiting redeploy confirmation. |
 | 002 | 2026-09-30 | PASS | Admin-only global "Delete All Documents" — atomic record purge + stored-file removal via the existing storage helper, partial failures reported, audit-logged, admin-gated UI. Build green; 401/403 verified. |
 | 003 | 2026-09-30 | PASS | Student "My Profile" - the Academic & Admission fields were missing from the student allow-list, so the single page-wide form always 403'd and *no* section could save. Allow-list corrected; Institutional Identity stays locked behind the existing Request Edit workflow. Runtime suite 34/34, directory 16/16, dashboard repro 5/5. |
+| 004 | 2026-10-16 | PASS | Admin → Mentoring Records showed `Unassigned` for every student: the table bound `mentor_name`/`dept_code`/`arrear_count`, which the `/api/students` payload never had (it returns `current_mentor_name`/`department_code`/`total_arrears`). Added `mentor_employee_id` to the payload, shared `hasActiveMentor`/`mentorLabel` + `studentMatchesQuery` helpers, and rebuilt the tab with a debounced search bar (name / reg no / department / mentor name / mentor employee ID), X clear, empty state and a clamped client-side pager; same wrong-field bug fixed in Monthly Progress, PDF roster, Documents and the documents header. No assignment written, RBAC untouched. Real-data check 18/18 (103/103 assigned, 54/54 unassigned), directory 16/16, hod 33/33, critical 12/12, admin-stat-details 9/9, admin-routes 8/8, both builds green. |

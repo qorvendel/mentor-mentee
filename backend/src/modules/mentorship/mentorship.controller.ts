@@ -1,5 +1,4 @@
 import { Response } from 'express';
-import mongoose from 'mongoose';
 import {
   Student,
   Faculty,
@@ -8,10 +7,13 @@ import {
   Notification,
 } from '../../models/index.js';
 import { sendSuccess, sendError } from '../../utils/response.js';
+import { loadAccessibleStudent, toIdString } from '../../utils/access.util.js';
 import { AuthRequest } from '../../middleware/auth.middleware.js';
 import { logAudit } from '../../middleware/audit.middleware.js';
 import { ROLES } from '../../config/constants.js';
 import { generateMentorMenteesExcel } from './mentor-export.service.js';
+import { isValidId, toLocalId, type LocalId } from '../../services/localId.js';
+import { sendUniversalExport, type UniversalExportTable } from '../../utils/universal-export.util.js';
 
 // Initial Mentor Allocation
 export async function assignMentor(req: AuthRequest, res: Response) {
@@ -23,7 +25,7 @@ export async function assignMentor(req: AuthRequest, res: Response) {
 
   try {
     let student = null;
-    if (mongoose.Types.ObjectId.isValid(studentId)) {
+    if (isValidId(studentId)) {
       student = await Student.findById(studentId);
     }
     if (!student) {
@@ -34,7 +36,7 @@ export async function assignMentor(req: AuthRequest, res: Response) {
     }
 
     let mentor = null;
-    if (mongoose.Types.ObjectId.isValid(mentorId)) {
+    if (isValidId(mentorId)) {
       mentor = await Faculty.findById(mentorId).populate('user');
     }
     if (!mentor) {
@@ -42,6 +44,19 @@ export async function assignMentor(req: AuthRequest, res: Response) {
     }
     if (!mentor || !mentor.isActive) {
       return sendError(res, 'Active faculty member not found.', 404);
+    }
+
+    // A HOD may only create assignments inside their own department. Without
+    // this the shared endpoint lets a department head assign across
+    // departments (or into a foreign department's roster) in one call.
+    if (req.user?.role === ROLES.HOD) {
+      if (
+        !req.user.departmentId ||
+        toIdString(student.department) !== req.user.departmentId ||
+        toIdString(mentor.department) !== req.user.departmentId
+      ) {
+        return sendError(res, 'Student or mentor is not in your department.', 404);
+      }
     }
 
     // Check if student already has an active mentor
@@ -59,8 +74,8 @@ export async function assignMentor(req: AuthRequest, res: Response) {
     }
 
     const fromDate = assignedFrom || new Date().toISOString().split('T')[0];
-    const assignerId = req.user?.id && mongoose.Types.ObjectId.isValid(req.user.id)
-      ? new mongoose.Types.ObjectId(req.user.id)
+    const assignerId = req.user?.id && isValidId(req.user.id)
+      ? toLocalId(req.user.id)
       : undefined;
 
     const assignment = await MentorAssignment.create({
@@ -139,7 +154,7 @@ export async function reassignMentor(req: AuthRequest, res: Response) {
 
   try {
     let student = null;
-    if (mongoose.Types.ObjectId.isValid(studentId)) {
+    if (isValidId(studentId)) {
       student = await Student.findById(studentId);
     }
     if (!student) {
@@ -150,7 +165,7 @@ export async function reassignMentor(req: AuthRequest, res: Response) {
     }
 
     let newMentor = null;
-    if (mongoose.Types.ObjectId.isValid(newMentorId)) {
+    if (isValidId(newMentorId)) {
       newMentor = await Faculty.findById(newMentorId).populate('user');
     }
     if (!newMentor) {
@@ -160,18 +175,30 @@ export async function reassignMentor(req: AuthRequest, res: Response) {
       return sendError(res, 'Target new faculty mentor not found or inactive.', 404);
     }
 
+    // Same department rule as `assignMentor`: a HOD cannot move a student to a
+    // mentor outside their own department, nor touch a foreign student.
+    if (req.user?.role === ROLES.HOD) {
+      if (
+        !req.user.departmentId ||
+        toIdString(student.department) !== req.user.departmentId ||
+        toIdString(newMentor.department) !== req.user.departmentId
+      ) {
+        return sendError(res, 'Student or mentor is not in your department.', 404);
+      }
+    }
+
     const currentAssignment = await MentorAssignment.findOne({
       student: student._id,
       status: 'ACTIVE',
     }).populate({ path: 'mentor', populate: { path: 'user' } });
 
-    if (currentAssignment && currentAssignment.mentor._id.toString() === newMentor._id.toString()) {
+    if (currentAssignment && toIdString(currentAssignment.mentor) === newMentor._id.toString()) {
       return sendError(res, 'The student is already actively assigned to this mentor.', 400);
     }
 
     const changeDate = effectiveDate || new Date().toISOString().split('T')[0];
-    const assignerId = req.user?.id && mongoose.Types.ObjectId.isValid(req.user.id)
-      ? new mongoose.Types.ObjectId(req.user.id)
+    const assignerId = req.user?.id && isValidId(req.user.id)
+      ? toLocalId(req.user.id)
       : undefined;
 
     // 1. If an existing active assignment exists, transition it to COMPLETED with assignedUntil
@@ -274,15 +301,13 @@ export async function getMentorshipHistory(req: AuthRequest, res: Response) {
   const studentId = req.params.studentId as string;
 
   try {
-    let student = null;
-    if (mongoose.Types.ObjectId.isValid(studentId)) {
-      student = await Student.findById(studentId);
-    }
+    // Both /api/mentorship/history/:studentId and its /api/mentor alias reach
+    // this handler. Resolve AND authorise the target student through the shared
+    // utility so only self / active mentor / department HOD / broad read roles
+    // can see another student's identifiable mentor history.
+    const { student, decision } = await loadAccessibleStudent(req.user, studentId);
     if (!student) {
-      student = await Student.findOne({ registerNumber: studentId });
-    }
-    if (!student) {
-      return sendError(res, 'Student not found.', 404);
+      return sendError(res, decision.message, decision.status);
     }
 
     const assignments = await MentorAssignment.find({ student: student._id })
@@ -356,7 +381,69 @@ export async function exportMentorMenteesExcel(req: AuthRequest, res: Response) 
       return sendError(res, 'Target mentor ID could not be identified.', 400);
     }
 
+    // A HOD may only export a mentor who belongs to their own department; the
+    // shared export would otherwise hand any department head another
+    // department's full mentee Excel with personal and academic data.
+    if (req.user?.role === ROLES.HOD && req.user.departmentId && targetMentorId !== 'ALL') {
+      const targetFaculty = isValidId(targetMentorId)
+        ? await Faculty.findById(targetMentorId)
+        : await Faculty.findOne({ employeeId: targetMentorId });
+      if (!targetFaculty || toIdString(targetFaculty.department) !== req.user.departmentId) {
+        return sendError(res, 'Mentor not found', 404);
+      }
+    }
+
     const requestedYear = req.query.academicYear as string;
+    const format = String(req.query.format || 'xlsx').trim().toLowerCase();
+
+    if (format === 'csv' || format === 'pdf') {
+      const isAll = targetMentorId === 'ALL';
+      const assignFilter: any = { status: 'ACTIVE' };
+      if (!isAll) assignFilter.mentor = targetMentorId;
+      const assignments = await MentorAssignment.find(assignFilter).populate('student mentor').lean();
+      if (assignments.length === 0) {
+        return sendError(res, 'No mentees are currently assigned to you.', 404);
+      }
+      const studentIds = assignments.map((a: any) => a.student?._id || a.student);
+      const students = await Student.find({ _id: { $in: studentIds } }).populate('department batch').sort({ registerNumber: 1 }).lean();
+
+      const table: UniversalExportTable = {
+        title: 'Assigned Mentees Roster',
+        subtitle: `Academic Year: ${requestedYear || 'Current'}`,
+        columns: [
+          'Register Number',
+          'Student Name',
+          'Department',
+          'Batch',
+          'Residential Type',
+          'Mobile',
+          'Email',
+        ],
+        rows: (students as any[]).map((s) => [
+          s.registerNumber,
+          s.fullName,
+          s.department?.code || s.department?.name || '',
+          s.batch?.name || '',
+          s.residentialType || 'DAY_SCHOLAR',
+          s.mobileNumber || '',
+          s.email || '',
+        ]),
+      };
+
+      await logAudit({
+        userId: req.user!.id,
+        action: `EXPORT_MENTOR_MENTEES_${format.toUpperCase()}`,
+        entity: 'MENTOR_ASSIGNMENT',
+        details: {
+          mentorId: targetMentorId,
+          menteeCount: students.length,
+          format,
+        },
+        req,
+      });
+
+      return await sendUniversalExport(res, table, format, 'Mentor_Mentees_Roster');
+    }
     const result = await generateMentorMenteesExcel(targetMentorId, requestedYear);
 
     if (result.count === 0 || !result.buffer) {
@@ -390,7 +477,7 @@ export async function exportMentorMenteesExcel(req: AuthRequest, res: Response) 
     return res.status(200).send(result.buffer);
   } catch (err: any) {
     console.error('exportMentorMenteesExcel error:', err);
-    return sendError(res, err.message || 'Failed to generate mentor mentee Excel report.', 500);
+    return sendError(res, 'Failed to generate mentor mentee Excel report.', 500);
   }
 }
 

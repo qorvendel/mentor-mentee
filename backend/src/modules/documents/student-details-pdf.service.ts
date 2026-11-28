@@ -1,9 +1,62 @@
 import fs from 'fs';
 import path from 'path';
-import mongoose from 'mongoose';
 import { Student, StudentDocument } from '../../models/index.js';
 import { generateStudentPdf } from '../pdf/pdf.service.js';
 import { resolveWritableUploadsDir } from '../../config/storage.js';
+import { watermarkDocumentBuffer, WATERMARK_TEXT } from '../../services/document-watermark.service.js';
+import { isValidId, toLocalId, type LocalId } from '../../services/localId.js';
+
+interface WatermarkedFormCopy {
+  watermarkedFileUrl: string;
+  watermarkStatus: 'applied' | 'unsupported' | 'failed';
+  watermarkText: string;
+  watermarkAppliedAt?: Date;
+}
+
+/**
+ * Bump this whenever the record-book PDF renderer changes in a way that alters
+ * the stored Student Details Form. Existing forms stamped with a different value
+ * are regenerated (in place) on next access, so a stale PDF produced by an older
+ * backend is never served to the user.
+ */
+export const STUDENT_DETAILS_FORM_RENDER_VERSION = '2026-10-12-removed-headings';
+
+/**
+ * Build a separate watermarked copy of the generated Student Details Form.
+ *
+ * The form is system-generated, so the "original" here is the unwatermarked
+ * PDF generated above; it is kept on disk unchanged and the watermarked copy is
+ * what preview/download serve. A watermark failure never fails the sync.
+ */
+async function buildWatermarkedFormCopy(
+  pdfBuffer: Buffer,
+  diskFileName: string,
+  uploadsDir: string
+): Promise<WatermarkedFormCopy> {
+  try {
+    const result = await watermarkDocumentBuffer(pdfBuffer, 'application/pdf');
+    if (result.status !== 'applied' || !result.buffer) {
+      return {
+        watermarkedFileUrl: '',
+        watermarkStatus: result.status,
+        watermarkText: '',
+      };
+    }
+    const ext = path.extname(diskFileName);
+    const stem = ext ? diskFileName.slice(0, -ext.length) : diskFileName;
+    const watermarkedName = `${stem}-watermarked${ext || ''}`;
+    fs.writeFileSync(path.join(uploadsDir, watermarkedName), result.buffer, { mode: 0o600 });
+    return {
+      watermarkedFileUrl: `/uploads/documents/${watermarkedName}`,
+      watermarkStatus: 'applied',
+      watermarkText: WATERMARK_TEXT,
+      watermarkAppliedAt: new Date(),
+    };
+  } catch (err: any) {
+    console.error('buildWatermarkedFormCopy error:', err?.message);
+    return { watermarkedFileUrl: '', watermarkStatus: 'failed', watermarkText: '' };
+  }
+}
 
 /**
  * Synchronizes the Student Details Form PDF for a given student.
@@ -18,12 +71,12 @@ import { resolveWritableUploadsDir } from '../../config/storage.js';
  * 5. NEVER deletes or modifies uploaded student certificates.
  */
 export async function syncStudentDetailsPdf(
-  studentIdOrRegNo: string | mongoose.Types.ObjectId,
-  uploadedByUserId?: string | mongoose.Types.ObjectId
+  studentIdOrRegNo: string | LocalId,
+  uploadedByUserId?: string | LocalId
 ) {
   try {
     let student: any = null;
-    if (mongoose.Types.ObjectId.isValid(studentIdOrRegNo)) {
+    if (isValidId(studentIdOrRegNo)) {
       student = await Student.findById(studentIdOrRegNo);
     }
     if (!student && typeof studentIdOrRegNo === 'string') {
@@ -34,8 +87,12 @@ export async function syncStudentDetailsPdf(
       return null;
     }
 
-    // Generate KSRCE Student Details PDF Buffer
-    const pdfBytes = await generateStudentPdf(student._id.toString());
+    // Generate KSRCE Student Details PDF Buffer. The HTML/CSS renderer already
+    // knows how to bake the watermark into the page background, but the stored
+    // form copy keeps the existing document-watermark service workflow (below)
+    // so the file is watermarked exactly once — the record book download is the
+    // one that carries the in-renderer CSS watermark.
+    const pdfBytes = await generateStudentPdf(student._id.toString(), 'full', { watermark: false });
 
     const UPLOADS_DIR = resolveWritableUploadsDir('documents');
 
@@ -44,10 +101,12 @@ export async function syncStudentDetailsPdf(
     const diskPath = path.join(UPLOADS_DIR, diskFileName);
 
     // Save physical PDF file (overwrites existing file if already present)
-    fs.writeFileSync(diskPath, Buffer.from(pdfBytes));
+    fs.writeFileSync(diskPath, Buffer.from(pdfBytes), { mode: 0o600 });
 
     const fileUrl = `/uploads/documents/${diskFileName}`;
     const fileName = 'Student Details Form.pdf';
+
+    const watermark = await buildWatermarkedFormCopy(Buffer.from(pdfBytes), diskFileName, UPLOADS_DIR);
 
     // Find if primary Student Details Form already exists
     let primaryDoc = await StudentDocument.findOne({
@@ -64,10 +123,15 @@ export async function syncStudentDetailsPdf(
       primaryDoc.fileUrl = fileUrl;
       primaryDoc.fileType = 'application/pdf';
       primaryDoc.fileSize = pdfBytes.byteLength;
+      primaryDoc.watermarkedFileUrl = watermark.watermarkedFileUrl;
+      primaryDoc.watermarkStatus = watermark.watermarkStatus;
+      primaryDoc.watermarkText = watermark.watermarkText;
+      primaryDoc.watermarkAppliedAt = watermark.watermarkAppliedAt;
+      primaryDoc.renderVersion = STUDENT_DETAILS_FORM_RENDER_VERSION;
       primaryDoc.verificationStatus = 'Verified';
       primaryDoc.uploadedAt = new Date();
-      if (uploadedByUserId && mongoose.Types.ObjectId.isValid(uploadedByUserId)) {
-        primaryDoc.uploadedBy = new mongoose.Types.ObjectId(uploadedByUserId);
+      if (uploadedByUserId && isValidId(uploadedByUserId)) {
+        primaryDoc.uploadedBy = toLocalId(uploadedByUserId);
       }
       await primaryDoc.save();
       return primaryDoc;
@@ -83,9 +147,14 @@ export async function syncStudentDetailsPdf(
         fileUrl,
         fileType: 'application/pdf',
         fileSize: pdfBytes.byteLength,
+        watermarkedFileUrl: watermark.watermarkedFileUrl,
+        watermarkStatus: watermark.watermarkStatus,
+        watermarkText: watermark.watermarkText,
+        watermarkAppliedAt: watermark.watermarkAppliedAt,
+        renderVersion: STUDENT_DETAILS_FORM_RENDER_VERSION,
         uploadedBy:
-          uploadedByUserId && mongoose.Types.ObjectId.isValid(uploadedByUserId)
-            ? new mongoose.Types.ObjectId(uploadedByUserId)
+          uploadedByUserId && isValidId(uploadedByUserId)
+            ? toLocalId(uploadedByUserId)
             : undefined,
         verificationStatus: 'Verified',
         uploadedAt: new Date(),
