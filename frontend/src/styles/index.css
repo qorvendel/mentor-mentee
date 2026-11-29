@@ -1392,6 +1392,35 @@ div.desktop-only.table-responsive {
   gap: 0.6rem;
 }
 
+/* Shared department / academic-year scope filters. */
+.scope-filter-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 0.6rem;
+  width: 100%;
+}
+
+.scope-filter-field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  flex: 1 1 12rem;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.scope-filter-field .form-control {
+  width: 100%;
+  min-height: var(--touch-target, 42px);
+}
+
+@media (max-width: 640px) {
+  .scope-filter-field {
+    flex-basis: 100%;
+  }
+}
+
 .ew-search {
   position: relative;
   display: inline-flex;

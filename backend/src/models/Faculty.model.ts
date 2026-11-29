@@ -1,9 +1,13 @@
 import { defineModel, getModel, Schema, LocalId, type LocalDocument } from '../services/localModel.js';
+import { ACADEMIC_YEAR_PATTERN } from '../utils/academicYear.util.js';
 
 export interface IFaculty extends LocalDocument {
   user: LocalId;
   employeeId: string;
   department: LocalId;
+  departmentId?: LocalId;
+  departmentCode?: string;
+  academicYear?: string;
   designation: string;
   cabinLocation: string;
   phoneNumber?: string;
@@ -34,6 +38,23 @@ const FacultySchema = new Schema<IFaculty>(
       type: 'ObjectId',
       ref: 'Department',
       required: true,
+      index: true,
+    },
+    departmentId: {
+      type: 'ObjectId',
+      ref: 'Department',
+      index: true,
+    },
+    departmentCode: {
+      type: String,
+      uppercase: true,
+      trim: true,
+      index: true,
+    },
+    academicYear: {
+      type: String,
+      trim: true,
+      pattern: ACADEMIC_YEAR_PATTERN,
       index: true,
     },
     designation: {

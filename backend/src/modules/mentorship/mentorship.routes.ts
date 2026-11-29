@@ -1,5 +1,11 @@
 import { Router } from 'express';
-import { assignMentor, reassignMentor, getMentorshipHistory, exportMentorMenteesExcel } from './mentorship.controller.js';
+import {
+  assignMentor,
+  reassignMentor,
+  getMentorshipHistory,
+  listMentorAssignments,
+  exportMentorMenteesExcel,
+} from './mentorship.controller.js';
 import {
   getAiCounsellingSuggestion,
   askMentorAiBotController,
@@ -22,6 +28,14 @@ router.use(authenticate);
 // Bulk mentee assignment (template / validate / assign / report). Declared
 // before the single-student routes so its `/bulk/*` paths are never shadowed.
 router.use('/bulk', bulkAssignmentRoutes);
+
+// Paginated assignment directory. Declared before any /:id-style route so the
+// literal `/assignments` path can never be swallowed by a parameter route.
+router.get(
+  '/assignments',
+  authorize(ROLES.ADMIN, ROLES.HOD, ROLES.FACULTY),
+  listMentorAssignments
+);
 
 // Download Overall Mentee Data as Institutional Excel (.xlsx) (Faculty, Admin, HOD)
 router.get('/export/mentees', authorize(ROLES.FACULTY, ROLES.HOD, ROLES.ADMIN), exportMentorMenteesExcel);

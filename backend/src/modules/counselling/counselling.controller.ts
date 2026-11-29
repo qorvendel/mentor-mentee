@@ -7,6 +7,7 @@ import {
   MentorAssignment,
   Notification,
   Meeting,
+  Department,
   DISCUSSION_WITH_PARTICIPANTS,
   RECORD_KINDS,
   type DiscussionWith,
@@ -19,7 +20,23 @@ import { COUNSELLING_CATEGORIES, COUNSELLING_5_CATEGORIES, CounsellingCategory, 
 import { generateCounsellingSuggestion } from './ai-counselling.service.js';
 import { askMentorAiBot, correctGrammarAndSpelling } from './ai-assistant.service.js';
 import { isValidId, toLocalId, newLocalId, type LocalId } from '../../services/localId.js';
-import { checkStudentAccess, isActiveMentorOf, resolveFacultyIdForUser } from '../../utils/access.util.js';
+import {
+  checkStudentAccess,
+  isActiveMentorOf,
+  resolveFacultyIdForUser,
+  toIdString,
+} from '../../utils/access.util.js';
+import { isValidAcademicYear } from '../../utils/academicYear.util.js';
+import {
+  academicYearFromDate,
+  accessibleStudentIds,
+  buildRecordScopeFilter,
+  parseRecordScopeQuery,
+  resolveRecordScope,
+  scopeErrorMessage,
+  scopeFieldsForWrite,
+  withAccessibleStudentFilter,
+} from '../../utils/recordScope.util.js';
 import {
   EvidenceValidationError,
   appendEvidenceRefs,
@@ -243,6 +260,100 @@ function normaliseIsoDate(raw: unknown): string | null {
   return parsed.toISOString().slice(0, 10);
 }
 
+function parseListPaging(page: unknown, limit: unknown, defaultLimit = 25) {
+  const pageNum = Math.max(1, parseInt(String(page || '1'), 10) || 1);
+  const rawLimit = parseInt(String(limit || String(defaultLimit)), 10);
+  const limitNum = Math.min(200, Math.max(1, Number.isNaN(rawLimit) ? defaultLimit : rawLimit));
+  return { pageNum, limitNum };
+}
+
+/**
+ * Department + session fields for a NEW mentoring record. The linked student's
+ * Department master is authoritative; an explicit student session wins over the
+ * date-derived July–June session. Existing rows are never back-filled.
+ */
+async function scopeFieldsForStudentRecord(student: any, date: unknown) {
+  const departmentId = toIdString(student?.department) || toIdString(student?.departmentId) || '';
+  const department = departmentId
+    ? await Department.findById(departmentId).select('code').lean()
+    : null;
+  const source =
+    department || (departmentId ? { _id: departmentId, code: student?.departmentCode } : null);
+  const academicYear = isValidAcademicYear(student?.academicYear)
+    ? student.academicYear
+    : academicYearFromDate(date);
+  return scopeFieldsForWrite(source, academicYear);
+}
+
+/** Shared row mapping for the per-student and the scoped list surface. */
+async function formatCounsellingRecord(c: any) {
+  const mentor = c.mentor || c.mentorId || {};
+  const mentorUser = mentor.user || {};
+  const discussionWith: DiscussionWith[] = normaliseRefsAsParticipants(c.discussionWith);
+  const recordKind: MentoringRecordKind = (RECORD_KINDS as readonly string[]).includes(String(c.recordKind))
+    ? c.recordKind
+    : 'INDIVIDUAL';
+  const evidenceRefs = normaliseEvidenceRefs(c.evidence);
+  const evidence = await buildEvidenceViews(evidenceRefs.map((ref) => ref.evidenceId));
+  const studentId = toIdString(c.student) || toIdString(c.studentId) || '';
+
+  return {
+    id: c._id.toString(),
+    _id: c._id.toString(),
+    student_id: studentId,
+    studentId,
+    mentor_id: mentor._id ? mentor._id.toString() : '',
+    mentorId: mentor._id ? mentor._id.toString() : '',
+    date: c.date || c.sessionDate,
+    session_date: c.sessionDate || c.date,
+    counselling_date: c.sessionDate || c.date,
+    counsellingDate: c.sessionDate || c.date,
+    categories: Array.isArray(c.categories) && c.categories.length > 0
+      ? c.categories
+      : (c.category ? c.category.split(',').map((s: string) => s.trim()).filter(Boolean) : ['Academic Development']),
+    category: c.category || (Array.isArray(c.categories) ? c.categories.join(', ') : 'Academic Development'),
+    discussion_with: discussionWith,
+    discussionWith,
+    discussion_with_label: describeDiscussionWith(discussionWith),
+    record_kind: recordKind,
+    recordKind,
+    evidence,
+    evidence_count: evidence.length,
+    evidenceCount: evidence.length,
+    evidence_group_id: c.evidenceGroupId || null,
+    concern_reason: c.concernReason || '',
+    concernReason: c.concernReason || '',
+    discussion_observation: c.discussionObservation || c.challengeObserved || '',
+    discussionObservation: c.discussionObservation || c.challengeObserved || '',
+    challenge_observed: c.challengeObserved || c.discussionObservation || '',
+    challengeObserved: c.challengeObserved || c.discussionObservation || '',
+    skill_needing_improvement: c.skillNeedingImprovement || '',
+    skillNeedingImprovement: c.skillNeedingImprovement || '',
+    action_plan: c.actionPlan || c.correctiveAction || '',
+    actionPlan: c.actionPlan || c.correctiveAction || '',
+    corrective_action: c.correctiveAction || c.actionPlan || '',
+    correctiveAction: c.correctiveAction || c.actionPlan || '',
+    expected_improvement: c.expectedImprovement || '',
+    expectedImprovement: c.expectedImprovement || '',
+    ai_generated: 0,
+    aiGenerated: false,
+    student_feedback: c.studentFeedback || '',
+    mentor_remarks: c.mentorRemarks || '',
+    mentorRemarks: c.mentorRemarks || '',
+    follow_up_date: c.followUpDate || '',
+    followUpDate: c.followUpDate || '',
+    status: c.status || 'Completed',
+    student_acknowledgement_status: c.studentAcknowledgementStatus || 'ACKNOWLEDGED',
+    mentor_signature_status: c.mentorSignatureStatus || 'SIGNED',
+    mentor_name: mentorUser.fullName || '',
+    mentor_designation: mentor.designation || '',
+    created_at: c.createdAt,
+    ...(c.departmentId ? { departmentId: String(c.departmentId), department_id: String(c.departmentId) } : {}),
+    ...(c.departmentCode ? { departmentCode: c.departmentCode, department_code: c.departmentCode } : {}),
+    ...(c.academicYear ? { academicYear: c.academicYear, academic_year: c.academicYear } : {}),
+  };
+}
+
 /**
  * Ingest any evidence photos attached to a mentoring submission.
  * Returns the freshly stored records; an empty array when none were attached.
@@ -410,6 +521,68 @@ export async function updateEvidencePlaceName(req: AuthRequest, res: Response) {
 }
 
 
+/**
+ * Scoped mentoring-record list for Admin / HOD / Faculty / Principal.
+ * Role scope is resolved from the student set, never from a query string.
+ */
+export async function getAllCounsellingRecords(req: AuthRequest, res: Response) {
+  try {
+    const q = req.query as Record<string, any>;
+    const { pageNum, limitNum } = parseListPaging(q.page, q.limit);
+    const requested = parseRecordScopeQuery(q);
+    const scope = Object.keys(requested).length
+      ? await resolveRecordScope(req.user, requested)
+      : {};
+    const accessible = await accessibleStudentIds(req.user);
+
+    const extra: Record<string, any> = {};
+    if (q.studentId) {
+      const student = await findStudentByIdOrRegister(String(q.studentId).trim());
+      if (!student) {
+        return sendSuccess(res, { records: [], total: 0, page: pageNum, limit: limitNum, pages: 1 });
+      }
+      const studentId = String(student._id);
+      if (accessible !== null && !accessible.includes(studentId)) {
+        return sendError(res, 'Access denied: student is outside your scope.', 403);
+      }
+      // CounsellingRecord stores both references; older rows may carry only one.
+      extra.$or = [{ student: student._id }, { studentId: student._id }];
+    }
+
+    const scoped = buildRecordScopeFilter(scope, extra);
+    let filter = withAccessibleStudentFilter(scoped, accessible, 'studentId');
+    if (accessible !== null) {
+      // Replace the single-path constraint with an alias-aware equivalent so a
+      // row that only carries `student` is not silently dropped.
+      const { studentId: _ignored, ...rest } = filter;
+      const and = Array.isArray(rest.$and) ? [...rest.$and] : rest.$and ? [rest.$and] : [];
+      and.push({ $or: [{ studentId: { $in: accessible } }, { student: { $in: accessible } }] });
+      filter = { ...rest, $and: and };
+    }
+
+    const total = await CounsellingRecord.countDocuments(filter);
+    const records = await CounsellingRecord.find(filter)
+      .populate({ path: 'mentor', populate: { path: 'user' } })
+      .populate({ path: 'mentorId', populate: { path: 'user' } })
+      .sort({ sessionDate: -1, date: -1, createdAt: -1 })
+      .skip((pageNum - 1) * limitNum)
+      .limit(limitNum);
+
+    return sendSuccess(res, {
+      records: await Promise.all(records.map((c: any) => formatCounsellingRecord(c))),
+      total,
+      page: pageNum,
+      limit: limitNum,
+      pages: Math.max(1, Math.ceil(total / limitNum)),
+    });
+  } catch (err: any) {
+    const scopeError = scopeErrorMessage(err);
+    if (scopeError) return sendError(res, scopeError.message, scopeError.statusCode);
+    console.error('getAllCounsellingRecords error:', err);
+    return sendError(res, 'Failed to fetch mentoring records.', 500);
+  }
+}
+
 // 1. Get Mentoring Records for a Specific Student (Strictly scoped)
 export async function getCounsellingRecords(req: AuthRequest, res: Response) {
   const studentId = req.params.studentId as string;
@@ -435,74 +608,7 @@ export async function getCounsellingRecords(req: AuthRequest, res: Response) {
       .populate({ path: 'mentorId', populate: { path: 'user' } })
       .sort({ sessionDate: -1, date: -1, createdAt: -1 });
 
-    const formatted = await Promise.all(
-      records.map(async (c: any) => {
-        const mentor = c.mentor || c.mentorId || {};
-        const mentorUser = mentor.user || {};
-        const discussionWith: DiscussionWith[] = normaliseRefsAsParticipants(c.discussionWith);
-        const recordKind: MentoringRecordKind = (RECORD_KINDS as readonly string[]).includes(String(c.recordKind))
-          ? c.recordKind
-          : 'INDIVIDUAL';
-        const evidenceRefs = normaliseEvidenceRefs(c.evidence);
-        const evidence = await buildEvidenceViews(evidenceRefs.map((ref) => ref.evidenceId));
-
-        return {
-          id: c._id.toString(),
-          _id: c._id.toString(),
-          student_id: student._id.toString(),
-          studentId: student._id.toString(),
-          mentor_id: mentor._id ? mentor._id.toString() : '',
-          mentorId: mentor._id ? mentor._id.toString() : '',
-          date: c.date || c.sessionDate,
-          session_date: c.sessionDate || c.date,
-          counselling_date: c.sessionDate || c.date,
-          counsellingDate: c.sessionDate || c.date,
-          categories: Array.isArray(c.categories) && c.categories.length > 0
-            ? c.categories
-            : (c.category ? c.category.split(',').map((s: string) => s.trim()).filter(Boolean) : ['Academic Development']),
-          category: c.category || (Array.isArray(c.categories) ? c.categories.join(', ') : 'Academic Development'),
-          // Who the mentor held this discussion with (student / parent / both).
-          discussion_with: discussionWith,
-          discussionWith,
-          discussion_with_label: describeDiscussionWith(discussionWith),
-          // Individual discussion evidence and Saturday common meeting evidence
-          // are both supported and coexist on the same student.
-          record_kind: recordKind,
-          recordKind,
-          evidence,
-          evidence_count: evidence.length,
-          evidenceCount: evidence.length,
-          evidence_group_id: c.evidenceGroupId || null,
-          concern_reason: c.concernReason || '',
-          concernReason: c.concernReason || '',
-          discussion_observation: c.discussionObservation || c.challengeObserved || '',
-          discussionObservation: c.discussionObservation || c.challengeObserved || '',
-          challenge_observed: c.challengeObserved || c.discussionObservation || '',
-          challengeObserved: c.challengeObserved || c.discussionObservation || '',
-          skill_needing_improvement: c.skillNeedingImprovement || '',
-          skillNeedingImprovement: c.skillNeedingImprovement || '',
-          action_plan: c.actionPlan || c.correctiveAction || '',
-          actionPlan: c.actionPlan || c.correctiveAction || '',
-          corrective_action: c.correctiveAction || c.actionPlan || '',
-          correctiveAction: c.correctiveAction || c.actionPlan || '',
-          expected_improvement: c.expectedImprovement || '',
-          expectedImprovement: c.expectedImprovement || '',
-          ai_generated: 0,
-          aiGenerated: false,
-          student_feedback: c.studentFeedback || '',
-          mentor_remarks: c.mentorRemarks || '',
-          mentorRemarks: c.mentorRemarks || '',
-          follow_up_date: c.followUpDate || '',
-          followUpDate: c.followUpDate || '',
-          status: c.status || 'Completed',
-          student_acknowledgement_status: c.studentAcknowledgementStatus || 'ACKNOWLEDGED',
-          mentor_signature_status: c.mentorSignatureStatus || 'SIGNED',
-          mentor_name: mentorUser.fullName || '',
-          mentor_designation: mentor.designation || '',
-          created_at: c.createdAt,
-        };
-      })
-    );
+    const formatted = await Promise.all(records.map((c: any) => formatCounsellingRecord(c)));
 
     return sendSuccess(res, formatted);
   } catch (err: any) {
@@ -640,6 +746,7 @@ export async function createCounsellingRecord(req: AuthRequest, res: Response) {
       return sendError(res, mentorResolution.message, mentorResolution.status);
     }
     const mentorDoc = mentorResolution.mentor;
+    const scopeFields = await scopeFieldsForStudentRecord(student, effectiveDate);
 
     // Evidence: compression to <= 200 KB is enforced before anything is written to disk.
     let storedEvidence: StoredEvidence[] = [];
@@ -656,6 +763,7 @@ export async function createCounsellingRecord(req: AuthRequest, res: Response) {
       record = await CounsellingRecord.create({
         student: student._id,
         studentId: student._id,
+        ...scopeFields,
         mentor: mentorDoc._id,
         mentorId: mentorDoc._id,
         sessionDate: effectiveDate,
@@ -724,6 +832,7 @@ export async function createCounsellingRecord(req: AuthRequest, res: Response) {
         recordId: record._id.toString(),
         _id: record._id.toString(),
         studentId: student._id.toString(),
+        ...scopeFields,
         categories: record.categories,
         category: record.category,
         discussionWith: record.discussionWith,
@@ -1132,6 +1241,7 @@ export async function saveSaturdayCommonEvidence(req: AuthRequest, res: Response
 
     try {
       for (const student of students) {
+        const scopeFields = await scopeFieldsForStudentRecord(student, effectiveDate);
         // Upsert the common record for THIS student on THIS date. Existing
         // evidence from an earlier Saturday upload is appended to, not replaced.
         let record: any = await CounsellingRecord.findOne({
@@ -1155,6 +1265,7 @@ export async function saveSaturdayCommonEvidence(req: AuthRequest, res: Response
           record = await CounsellingRecord.create({
             student: student._id,
             studentId: student._id,
+            ...scopeFields,
             mentor: mentorDoc?._id,
             mentorId: mentorDoc?._id,
             sessionDate: effectiveDate,

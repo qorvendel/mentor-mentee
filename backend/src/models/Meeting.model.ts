@@ -1,4 +1,5 @@
 import { defineModel, getModel, Schema, LocalId, type LocalDocument } from '../services/localModel.js';
+import { ACADEMIC_YEAR_PATTERN } from '../utils/academicYear.util.js';
 import type { MentoringEvidenceRef } from './CounsellingRecord.model.js';
 
 export type AttendanceStatus = 'PRESENT' | 'ABSENT' | 'ON_DUTY';
@@ -7,6 +8,9 @@ export type MeetingStatus = 'SCHEDULED' | 'COMPLETED' | 'PENDING' | 'PENDING_UPD
 export interface IMeeting extends LocalDocument {
   student: LocalId;
   mentor: LocalId;
+  departmentId?: LocalId;
+  departmentCode?: string;
+  academicYear?: string;
   meetingDate: string; // YYYY-MM-DD
   meetingTime: string;
   location: string;
@@ -43,6 +47,23 @@ const MeetingSchema = new Schema<IMeeting>(
       type: 'ObjectId',
       ref: 'Faculty',
       required: true,
+      index: true,
+    },
+    departmentId: {
+      type: 'ObjectId',
+      ref: 'Department',
+      index: true,
+    },
+    departmentCode: {
+      type: String,
+      uppercase: true,
+      trim: true,
+      index: true,
+    },
+    academicYear: {
+      type: String,
+      trim: true,
+      pattern: ACADEMIC_YEAR_PATTERN,
       index: true,
     },
     meetingDate: {

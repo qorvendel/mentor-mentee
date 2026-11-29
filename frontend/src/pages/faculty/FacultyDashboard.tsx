@@ -25,6 +25,11 @@ import {
   MenteeWarningBadge,
 } from '../../components/mentor/MentorSmartOverview';
 import { getProfileCompletion } from '../../utils/profileCompletion';
+import {
+  ScopeFilterBar,
+  type DepartmentOption,
+  type ScopeSelection,
+} from '../../components/common/ScopeFilterBar';
 import { NetworkErrorState } from '../error/NetworkErrorState';
 import { ServiceUnavailableState } from '../error/ServiceUnavailableState';
 import { ServerErrorState } from '../error/ServerErrorState';
@@ -80,6 +85,13 @@ export const FacultyDashboard: React.FC<FacultyDashboardProps> = ({ currentTab, 
   // Search & Filter states (Section 8)
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedDeptFilter, setSelectedDeptFilter] = useState('');
+  // Department / academic-year scope sent to the students, meetings and export
+  // APIs. The server still restricts rows to this mentor's own mentees.
+  const [facultyScope, setFacultyScope] = useState<ScopeSelection>({
+    departmentId: '',
+    departmentCode: '',
+    academicYear: '',
+  });
   const [selectedYearFilter, setSelectedYearFilter] = useState('');
   const [selectedSectionFilter, setSelectedSectionFilter] = useState('');
   const [selectedArrearFilter, setSelectedArrearFilter] = useState<'ALL' | 'ARREARS' | 'CLEAR'>('ALL');
@@ -134,7 +146,9 @@ export const FacultyDashboard: React.FC<FacultyDashboardProps> = ({ currentTab, 
 
       const filename = await api.mentorship.downloadOverallMenteesUniversal({
         mentorId: user?.facultyId || '',
-        academicYear: customYear || exportAcademicYear || undefined,
+        ...(facultyScope.departmentId ? { departmentId: facultyScope.departmentId } : {}),
+        ...(facultyScope.departmentCode ? { departmentCode: facultyScope.departmentCode } : {}),
+        academicYear: customYear || exportAcademicYear || facultyScope.academicYear || undefined,
         format,
       });
 
@@ -176,10 +190,15 @@ export const FacultyDashboard: React.FC<FacultyDashboardProps> = ({ currentTab, 
   const loadData = async () => {
     setLoading(true);
     setLoadError(null);
+    const scopeParams = {
+      ...(facultyScope.departmentId ? { departmentId: facultyScope.departmentId } : {}),
+      ...(facultyScope.departmentCode ? { departmentCode: facultyScope.departmentCode } : {}),
+      ...(facultyScope.academicYear ? { academicYear: facultyScope.academicYear } : {}),
+    };
     try {
       const [menteesRes, meetingsRes, scheduleRes, satHistRes, satPendRes, gpStatusRes] = await Promise.all([
-        api.students.list({ mentorId: user?.facultyId || '' }),
-        api.meetings.list({ mentorId: user?.facultyId || '' }),
+        api.students.list({ mentorId: user?.facultyId || '', ...scopeParams }),
+        api.meetings.list({ mentorId: user?.facultyId || '', ...scopeParams }),
         api.meetings.getSchedule(),
         api.meetings.getSaturdayHistory({ mentorId: user?.facultyId || '' }).catch(() => ({ success: false, data: [] })),
         api.meetings.getSaturdayPending({ mentorId: user?.facultyId || '' }).catch(() => ({ success: false, data: [] })),
@@ -235,7 +254,7 @@ export const FacultyDashboard: React.FC<FacultyDashboardProps> = ({ currentTab, 
     // Only identity changes should reload the portal. Rebuilding preferences or
     // other user fields must not trigger six fresh API calls.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [user?.id, user?.facultyId]);
+  }, [user?.id, user?.facultyId, facultyScope.departmentId, facultyScope.departmentCode, facultyScope.academicYear]);
 
   const loadSentNotes = async () => {
     setSentNotesLoading(true);
@@ -382,11 +401,24 @@ export const FacultyDashboard: React.FC<FacultyDashboardProps> = ({ currentTab, 
   }
 
   // Computed filter options
-  const uniqueDepartments = Array.from(
-    new Set(mentees.map((m) => m.department_name || m.department_code).filter(Boolean))
-  );
   const uniqueYears = Array.from(new Set(mentees.map((m) => m.year || 2))).sort();
   const uniqueSections = Array.from(new Set(mentees.map((m) => m.section || 'A'))).sort();
+  // Department options for the API-backed scope bar, derived from the rows this
+  // mentor may already see (no new authorization surface is introduced).
+  const scopeDepartments: DepartmentOption[] = Array.from(
+    new Map(
+      mentees
+        .filter((m) => m.department_id || m.department_code || m.department_name)
+        .map((m) => {
+          const key = String(m.department_id || m.department_code || m.department_name);
+          return [key, {
+            id: key,
+            name: m.department_name || m.department_code || m.department_id || key,
+            code: m.department_code || '',
+          }] as const;
+        })
+    ).values()
+  );
 
   // Filtered mentees (Section 8)
   const filteredMentees = mentees.filter((m) => {
@@ -400,7 +432,8 @@ export const FacultyDashboard: React.FC<FacultyDashboardProps> = ({ currentTab, 
     const matchesDept =
       !selectedDeptFilter ||
       m.department_name === selectedDeptFilter ||
-      m.department_code === selectedDeptFilter;
+      m.department_code === selectedDeptFilter ||
+      m.department_id === selectedDeptFilter;
 
     const matchesYear =
       !selectedYearFilter ||
@@ -1065,19 +1098,16 @@ export const FacultyDashboard: React.FC<FacultyDashboardProps> = ({ currentTab, 
                 />
               </div>
 
-              {/* Department Filter */}
-              <div>
-                <select
-                  className="form-control"
-                  style={{ fontSize: '0.85rem' }}
-                  value={selectedDeptFilter}
-                  onChange={(e) => setSelectedDeptFilter(e.target.value)}
-                >
-                  <option value="">All Departments</option>
-                  {uniqueDepartments.map((dept: any) => (
-                    <option key={dept} value={dept}>{dept}</option>
-                  ))}
-                </select>
+              {/* Department + academic-year scope (resolved by the APIs). */}
+              <div style={{ gridColumn: '1 / -1' }}>
+                <ScopeFilterBar
+                  value={facultyScope}
+                  departments={scopeDepartments}
+                  onChange={(next) => {
+                    setFacultyScope(next);
+                    setSelectedDeptFilter(next.departmentId || next.departmentCode);
+                  }}
+                />
               </div>
 
               {/* Year Filter */}
@@ -1152,6 +1182,7 @@ export const FacultyDashboard: React.FC<FacultyDashboardProps> = ({ currentTab, 
                   onClick={() => {
                     setSearchQuery('');
                     setSelectedDeptFilter('');
+                    setFacultyScope({ departmentId: '', departmentCode: '', academicYear: '' });
                     setSelectedYearFilter('');
                     setSelectedSectionFilter('');
                     setSelectedArrearFilter('ALL');
@@ -1421,6 +1452,18 @@ export const FacultyDashboard: React.FC<FacultyDashboardProps> = ({ currentTab, 
               </button>
             }
           />
+
+          {/* Department / academic-year scope is shared with the mentee list. */}
+          <div className="card" style={{ padding: '1rem', marginBottom: '1.25rem' }}>
+            <ScopeFilterBar
+              value={facultyScope}
+              departments={scopeDepartments}
+              onChange={(next) => {
+                setFacultyScope(next);
+                setSelectedDeptFilter(next.departmentId || next.departmentCode);
+              }}
+            />
+          </div>
 
           {/* Dedicated Saturday Common Meeting Log History (Requirement 1 & 2) */}
           <div className="card" style={{ marginBottom: '1.5rem' }}>

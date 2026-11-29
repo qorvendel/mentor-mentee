@@ -36,6 +36,7 @@ import { SelectionCheckbox } from '../../components/bulk/SelectionCheckbox';
 import { facultyMatchesQuery } from '../../utils/facultySearch';
 import { studentMatchesQuery } from '../../utils/studentSearch';
 import { hasActiveMentor, mentorLabel } from '../../utils/studentMentor';
+import { ScopeFilterBar, type ScopeSelection, type DepartmentOption } from '../../components/common/ScopeFilterBar';
 import { renderBloodGroupOptions, normalizeBloodGroup } from '../../utils/bloodGroup';
 import {
   DashboardSkeleton,
@@ -150,10 +151,71 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
   const [directoryTotalPages, setDirectoryTotalPages] = useState(1);
   const [directorySearchInput, setDirectorySearchInput] = useState('');
   const [directorySearch, setDirectorySearch] = useState('');
-  const [directoryDept, setDirectoryDept] = useState('');
+  // Department + academic year are resolved by the Students API. The same
+  // selection is reused by the student export and the Student Documents view.
+  const [directoryScope, setDirectoryScope] = useState<ScopeSelection>({
+    departmentId: '',
+    departmentCode: '',
+    academicYear: '',
+  });
   const [directoryBatch, setDirectoryBatch] = useState('');
   const [directoryLoading, setDirectoryLoading] = useState(false);
   const [directoryError, setDirectoryError] = useState<string | null>(null);
+
+  // Faculty / Mentor Master and the meetings monitor keep their own scope.
+  const [facultyScope, setFacultyScope] = useState<ScopeSelection>({
+    departmentId: '',
+    departmentCode: '',
+    academicYear: '',
+  });
+  const [meetingScope, setMeetingScope] = useState<ScopeSelection>({
+    departmentId: '',
+    departmentCode: '',
+    academicYear: '',
+  });
+  const facultyScopeRef = useRef(facultyScope);
+  facultyScopeRef.current = facultyScope;
+  const meetingScopeRef = useRef(meetingScope);
+  meetingScopeRef.current = meetingScope;
+
+  const scopeDepartments: DepartmentOption[] = departments.map((d: any) => ({
+    id: d.id,
+    name: d.name,
+    code: d.code,
+  }));
+
+  /** Drop blank scope values so endpoints can keep their unfiltered default. */
+  const scopeParams = (scope: ScopeSelection): Record<string, string> => ({
+    ...(scope.departmentId ? { departmentId: scope.departmentId } : {}),
+    ...(scope.departmentCode ? { departmentCode: scope.departmentCode } : {}),
+    ...(scope.academicYear ? { academicYear: scope.academicYear } : {}),
+  });
+
+  const loadFaculty = useCallback(async () => {
+    try {
+      const res = await api.admin.getFaculty(facultyScopeRef.current);
+      if (res.success) setFaculty(res.data);
+    } catch (err) {
+      console.error('Failed to load faculty directory:', err);
+    }
+  }, []);
+
+  const loadMeetings = useCallback(async () => {
+    try {
+      const res = await api.meetings.list(scopeParams(meetingScopeRef.current));
+      if (res.success && Array.isArray(res.data)) setMeetings(res.data);
+    } catch (err) {
+      console.error('Failed to load meetings:', err);
+    }
+  }, []);
+
+  useEffect(() => {
+    loadFaculty();
+  }, [loadFaculty, facultyScope.departmentId, facultyScope.departmentCode, facultyScope.academicYear]);
+
+  useEffect(() => {
+    loadMeetings();
+  }, [loadMeetings, meetingScope.departmentId, meetingScope.departmentCode, meetingScope.academicYear]);
 
   // ── Faculty / Mentors + Mentor Assignment Desk search ──────────────────────
   // Client-side over the already-loaded, role-scoped `faculty` list (the API
@@ -202,7 +264,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
         limit: String(directoryLimit),
       };
       if (directorySearch.trim()) params.search = directorySearch.trim();
-      if (directoryDept) params.departmentId = directoryDept;
+      if (directoryScope.departmentId) params.departmentId = directoryScope.departmentId;
+      if (directoryScope.departmentCode) params.departmentCode = directoryScope.departmentCode;
+      if (directoryScope.academicYear) params.academicYear = directoryScope.academicYear;
       if (directoryBatch) params.batchId = directoryBatch;
       // NOTE: `isActive` is deliberately never sent - inactive/deactivated
       // students must stay visible because no explicit filter is selected.
@@ -229,7 +293,15 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
     } finally {
       setDirectoryLoading(false);
     }
-  }, [directoryPage, directoryLimit, directorySearch, directoryDept, directoryBatch]);
+  }, [
+    directoryPage,
+    directoryLimit,
+    directorySearch,
+    directoryScope.departmentId,
+    directoryScope.departmentCode,
+    directoryScope.academicYear,
+    directoryBatch,
+  ]);
 
   // Debounce the search box so typing does not fire a request per keystroke.
   useEffect(() => {
@@ -430,12 +502,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
         await Promise.all([
           api.admin.getStats(),
           api.students.list(),
-          api.admin.getFaculty(),
+          api.admin.getFaculty(facultyScopeRef.current),
           api.admin.getDepartments(),
           api.admin.getBatches(),
           api.audit.list({ limit: '30' }),
           api.admin.getSettings(),
-          api.meetings.list().catch(() => ({ success: false, data: [] })),
+          api.meetings.list(scopeParams(meetingScopeRef.current)).catch(() => ({ success: false, data: [] })),
           api.notifications.list().catch(() => ({ success: false, data: { notifications: [] } })),
           api.schools.list({ limit: 100 }).catch(() => ({ success: false, data: { schools: [] } })),
           api.admin.getEditRequests().catch(() => ({ success: false, data: [] })),
@@ -801,7 +873,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
   /** Current student filter as query params, matching the directory request. */
   const currentStudentFilterParams = (): Record<string, string> => ({
     ...(directorySearch ? { search: directorySearch } : {}),
-    ...(directoryDept ? { departmentId: directoryDept } : {}),
+    ...scopeParams(directoryScope),
     ...(directoryBatch ? { batchId: directoryBatch } : {}),
   });
 
@@ -971,7 +1043,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
   useEffect(() => {
     studentSelection.clear();
     setStudentEligibleTotal(null);
-  }, [directorySearch, directoryDept, directoryBatch]);
+  }, [directorySearch, directoryScope.departmentId, directoryScope.departmentCode, directoryScope.academicYear, directoryBatch]);
 
   // The faculty / mentor search narrows the eligible population the same way, so
   // any prior selection would refer to rows that are now hidden: clear it on
@@ -979,7 +1051,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
   // strictly to the results the user can currently see.
   useEffect(() => {
     facultySelection.clear();
-  }, [facultySearch]);
+  }, [facultySearch, facultyScope.departmentId, facultyScope.departmentCode, facultyScope.academicYear]);
 
   // Reset student details view and both selections when the sidebar tab changes
   useEffect(() => {
@@ -1075,6 +1147,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
     return (
       <AdminStudentDocuments
         student={documentsStudent}
+        scope={directoryScope}
+        departments={scopeDepartments}
         onBack={() => setDocumentsStudent(null)}
       />
     );
@@ -1266,7 +1340,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
                 </button>
                 <ExportDropdown
                   onExport={async (fmt) => {
-                    await api.reports.exportStudents({ format: fmt });
+                    await api.reports.exportStudents({ format: fmt, ...scopeParams(directoryScope) });
                   }}
                   label="Export Student Roster"
                 />
@@ -1334,7 +1408,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
               <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
                 <ExportDropdown
                   onExport={async (fmt) => {
-                    await api.reports.exportStudents({ format: fmt, departmentId: directoryDept || undefined });
+                    await api.reports.exportStudents({ format: fmt, ...scopeParams(directoryScope) });
                   }}
                   label="Export Students"
                 />
@@ -1360,20 +1434,16 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
                 />
               </div>
 
-              <select
-                className="form-control"
-                style={{ width: '180px' }}
-                value={directoryDept}
-                onChange={(e) => {
-                  setDirectoryDept(e.target.value);
-                  setDirectoryPage(1);
-                }}
-              >
-                <option value="">All Departments</option>
-                {departments.map((d) => (
-                  <option key={d.id} value={d.id}>{d.name} ({d.code})</option>
-                ))}
-              </select>
+              <div style={{ flex: '2 1 26rem', minWidth: 0 }}>
+                <ScopeFilterBar
+                  value={directoryScope}
+                  departments={scopeDepartments}
+                  onChange={(next) => {
+                    setDirectoryScope(next);
+                    setDirectoryPage(1);
+                  }}
+                />
+              </div>
 
               <select
                 className="form-control"
@@ -1787,7 +1857,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
               <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
                 <ExportDropdown
                   onExport={async (fmt) => {
-                    await api.reports.exportFaculty({ format: fmt });
+                    await api.reports.exportFaculty({ format: fmt, ...scopeParams(facultyScope) });
                   }}
                   label="Export Faculty"
                 />
@@ -1800,9 +1870,15 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
 
           {/* Faculty / Mentors search — client-side over the already-loaded,
               role-scoped list. Matches name, employee ID, email, designation
-              and department; partial and case-insensitive. */}
+              and department; partial and case-insensitive. Department and
+              academic year are resolved by the faculty list API. */}
           <div className="card" style={{ padding: '1rem', marginBottom: '1.25rem' }}>
             <div style={{ display: 'flex', gap: '1rem', flexWrap: 'wrap', alignItems: 'center' }}>
+              <ScopeFilterBar
+                value={facultyScope}
+                departments={scopeDepartments}
+                onChange={(next) => setFacultyScope(next)}
+              />
               <div style={{ flex: 1, minWidth: '240px', position: 'relative' }}>
                 <Search size={16} style={{ position: 'absolute', left: '10px', top: '10px', color: 'var(--color-slate-400)' }} />
                 <input
@@ -2530,7 +2606,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
             actions={
               <ExportDropdown
                 onExport={async (fmt) => {
-                  await api.reports.exportStudents({ format: fmt });
+                  await api.reports.exportStudents({ format: fmt, ...scopeParams(directoryScope) });
                 }}
                 label="Export Mentee Roster"
               />
@@ -3269,6 +3345,14 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
               ✓ {notifTriggerSuccess}
             </div>
           )}
+
+          <div className="card" style={{ padding: '1rem', marginBottom: '1.25rem' }}>
+            <ScopeFilterBar
+              value={meetingScope}
+              departments={scopeDepartments}
+              onChange={(next) => setMeetingScope(next)}
+            />
+          </div>
 
           <div className="card">
             <div className="table-responsive">

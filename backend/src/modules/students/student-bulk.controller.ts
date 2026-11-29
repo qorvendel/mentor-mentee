@@ -25,8 +25,16 @@ import {
 import { sendSuccess, sendError } from '../../utils/response.js';
 import { AuthRequest } from '../../middleware/auth.middleware.js';
 import { logAudit } from '../../middleware/audit.middleware.js';
-import { ROLES } from '../../config/constants.js';
-import { checkStudentAccess } from '../../utils/access.util.js';
+import { checkStudentAccess, toIdString } from '../../utils/access.util.js';
+import {
+  ScopeQueryError,
+  buildRecordScopeFilter,
+  parseRecordScopeQuery,
+  resolveRecordScope,
+  scopeErrorMessage,
+  type RecordScope,
+} from '../../utils/recordScope.util.js';
+import { parseStudyYear, parseSection } from '../../utils/validation.util.js';
 import { isValidId } from '../../services/localId.js';
 import { cascadeDeleteStudent } from './student.controller.js';
 import { resolveServedDocumentPath } from '../documents/document.controller.js';
@@ -43,15 +51,20 @@ import {
 /** Upper bound on ids returned by the "Select All" helper. */
 const MAX_SELECTION_IDS = 5000;
 
-/**
- * Department scope for the caller, mirroring `getStudents`. ADMIN is
- * unrestricted; HOD is pinned to its own department.
- */
-function studentScopeFilter(user: AuthRequest['user']): Record<string, any> {
-  if (user?.role === ROLES.HOD && user.departmentId) {
-    return { department: user.departmentId };
+/** Older clients put a department code in `departmentId`; resolve it before the shared parser validates scope. */
+async function normaliseScopeQuery(query: Record<string, any>): Promise<Record<string, any>> {
+  const next = { ...query };
+  const raw = next.departmentId ?? next.department;
+  if (raw && !isValidId(String(raw))) {
+    const dept = await Department.findOne({
+      $or: [{ code: String(raw).trim().toUpperCase() }, { name: String(raw).trim() }],
+    });
+    if (dept) {
+      if (next.departmentId !== undefined) next.departmentId = toIdString(dept._id) ?? undefined;
+      else next.department = toIdString(dept._id) ?? undefined;
+    }
   }
-  return {};
+  return next;
 }
 
 /** Build the same filtered student query the directory uses (ADMIN/HOD view). */
@@ -59,35 +72,39 @@ async function buildStudentFilter(
   user: AuthRequest['user'],
   query: Record<string, any>
 ): Promise<Record<string, any>> {
-  const filter: Record<string, any> = { ...studentScopeFilter(user) };
-  const { search, departmentId, batchId, isActive } = query;
+  const scope: RecordScope = await resolveRecordScope(
+    user,
+    parseRecordScopeQuery(await normaliseScopeQuery(query))
+  );
+  const extra: Record<string, any> = {};
+  const { batchId, isActive } = query;
 
-  if (departmentId) {
-    if (isValidId(String(departmentId))) {
-      filter.department = departmentId;
-    } else {
-      const d = await Department.findOne({
-        $or: [{ code: String(departmentId).toUpperCase() }, { name: String(departmentId) }],
-      });
-      if (d) filter.department = d._id;
-    }
+  if (query.year !== undefined && String(query.year).trim() !== '') {
+    const yearResult = parseStudyYear(query.year);
+    if (!yearResult.ok) throw new ScopeQueryError(yearResult.error as string);
+    extra.year = yearResult.value;
+  }
+  if (query.section !== undefined && String(query.section).trim() !== '') {
+    const sectionResult = parseSection(query.section);
+    if (!sectionResult.ok) throw new ScopeQueryError(sectionResult.error as string);
+    extra.section = sectionResult.value;
   }
   if (batchId) {
     if (isValidId(String(batchId))) {
-      filter.batch = batchId;
+      extra.batch = batchId;
     } else {
       const b = await Batch.findOne({ name: String(batchId) });
-      if (b) filter.batch = b._id;
+      if (b) extra.batch = b._id;
     }
   }
   if (isActive !== undefined && isActive !== '') {
-    filter.isActive = isActive === 'true' || isActive === '1';
+    extra.isActive = isActive === 'true' || isActive === '1';
   }
-  if (search && String(search).trim() !== '') {
-    const regex = new RegExp(String(search).trim(), 'i');
-    filter.$or = [{ fullName: regex }, { registerNumber: regex }, { email: regex }];
+  if (query.search && String(query.search).trim() !== '') {
+    const regex = new RegExp(String(query.search).trim(), 'i');
+    extra.$or = [{ fullName: regex }, { registerNumber: regex }, { email: regex }];
   }
-  return filter;
+  return buildRecordScopeFilter(scope, extra);
 }
 
 /** Normalise and validate the `ids` payload shared by delete/download. */
@@ -138,6 +155,8 @@ export async function getStudentSelectionIds(req: AuthRequest, res: Response) {
       total,
     });
   } catch (err: any) {
+    const detail = scopeErrorMessage(err);
+    if (detail) return sendError(res, detail.message, detail.statusCode);
     console.error('getStudentSelectionIds error:', err);
     return sendError(res, 'Failed to resolve the selectable student set.', 500);
   }
@@ -225,6 +244,26 @@ export async function bulkDownloadStudentDocuments(req: AuthRequest, res: Respon
     return sendError(res, parsed.error, 400);
   }
 
+  // The document selector reuses the Student Master filters. A student outside
+  // those filters is reported as not found, keeping the existing manifest shape.
+  let selectionFilter: Record<string, any> | null = null;
+  try {
+    const query = req.query as Record<string, any>;
+    const filterKeys = [
+      'departmentId', 'department', 'departmentCode', 'academicYear', 'academic_year',
+      'year', 'section', 'search', 'batchId', 'isActive',
+    ];
+    const hasFilters = filterKeys.some(
+      (key) => query[key] !== undefined && String(query[key]).trim() !== ''
+    );
+    if (hasFilters) selectionFilter = await buildStudentFilter(req.user, query);
+  } catch (err: any) {
+    const detail = scopeErrorMessage(err);
+    if (detail) return sendError(res, detail.message, detail.statusCode);
+    console.error('bulkDownloadStudentDocuments filter error:', err);
+    return sendError(res, 'Failed to resolve the document selection filters.', 500);
+  }
+
   try {
     const entries: BulkArchiveEntry[] = [];
     const manifest: BulkManifestRow[] = [];
@@ -245,7 +284,9 @@ export async function bulkDownloadStudentDocuments(req: AuthRequest, res: Respon
         continue;
       }
 
-      const student: any = await Student.findById(id);
+      const student: any = selectionFilter
+        ? await Student.findOne({ _id: id, ...selectionFilter })
+        : await Student.findById(id);
       if (!student) {
         manifest.push({
           recordType: 'Student',

@@ -37,6 +37,7 @@ import { EmptyState } from '../../components/common/EmptyState';
 import { FacultyMentorCard } from '../../components/faculty/FacultyMentorCard';
 import { FacultyDetailView } from '../../components/faculty/FacultyDetailView';
 import { facultyMatchesQuery } from '../../utils/facultySearch';
+import { ScopeFilterBar, type ScopeSelection } from '../../components/common/ScopeFilterBar';
 import { BulkAssignMentees } from '../../components/mentorship/BulkAssignMentees';
 import { SnhDashboard } from '../../components/snh/SnhDashboard';
 import {
@@ -294,6 +295,13 @@ export const HodDashboard: React.FC<HodDashboardProps> = ({ currentTab, onSelect
   // access). Kept separate from the student search so the lists do not
   // cross-filter.
   const [facultySearch, setFacultySearch] = useState('');
+  // HOD scope is academic-year only: the server pins the department to the
+  // authenticated HOD's own department, so no department selector is offered.
+  const [scope, setScope] = useState<ScopeSelection>({
+    departmentId: '',
+    departmentCode: '',
+    academicYear: '',
+  });
   const [selectedStudentId, setSelectedStudentId] = useState<string | null>(null);
 
   // Reporting month driving the monthly analytics (dashboard, pie, mentor-wise,
@@ -336,11 +344,11 @@ export const HodDashboard: React.FC<HodDashboardProps> = ({ currentTab, onSelect
       const [dash, ov, stu, fac, mw, notes, meets] = await Promise.all([
         api.hod.dashboard({ month }),
         api.hod.departmentOverview(),
-        api.hod.students.list(),
-        api.hod.faculty.list(),
+        api.hod.students.list(scope.academicYear ? { academicYear: scope.academicYear } : {}),
+        api.hod.faculty.list(scope.academicYear ? { academicYear: scope.academicYear } : {}),
         api.hod.mentorWise({ month }),
         api.hod.facultyNotifications(),
-        api.meetings.list(),
+        api.meetings.list(scope.academicYear ? { academicYear: scope.academicYear } : {}),
       ]);
       setDashboard(dash.data);
       setOverview(ov.data);
@@ -355,8 +363,9 @@ export const HodDashboard: React.FC<HodDashboardProps> = ({ currentTab, onSelect
     } finally {
       setLoading(false);
     }
-    // The selected reporting month scopes the dashboard + mentor-wise payloads.
-  }, [month]);
+    // The selected reporting month scopes the dashboard + mentor-wise payloads;
+    // the academic year scopes the students, faculty and meetings lists.
+  }, [month, scope.academicYear]);
 
   useEffect(() => {
     loadData();
@@ -909,7 +918,7 @@ export const HodDashboard: React.FC<HodDashboardProps> = ({ currentTab, onSelect
                 </button>
                 <ExportDropdown
                   onExport={async (fmt) => {
-                    await api.reports.exportStudents({ format: fmt });
+                    await api.reports.exportStudents({ format: fmt, ...(scope.academicYear ? { academicYear: scope.academicYear } : {}) });
                   }}
                   label="Export Department Roster"
                 />
@@ -1048,7 +1057,7 @@ export const HodDashboard: React.FC<HodDashboardProps> = ({ currentTab, onSelect
               <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
                 <ExportDropdown
                   onExport={async (fmt) => {
-                    await api.reports.exportStudents({ format: fmt });
+                    await api.reports.exportStudents({ format: fmt, ...(scope.academicYear ? { academicYear: scope.academicYear } : {}) });
                   }}
                   label="Export Mentees"
                 />
@@ -1069,6 +1078,14 @@ export const HodDashboard: React.FC<HodDashboardProps> = ({ currentTab, onSelect
               </div>
             }
           />
+
+          <div className="card" style={{ padding: '1rem', marginBottom: '1.25rem' }}>
+            <ScopeFilterBar
+              value={scope}
+              onChange={setScope}
+              showDepartment={false}
+            />
+          </div>
 
           <div className="card">
             <div className="table-responsive">
@@ -1148,7 +1165,7 @@ export const HodDashboard: React.FC<HodDashboardProps> = ({ currentTab, onSelect
               <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
                 <ExportDropdown
                   onExport={async (fmt) => {
-                    await api.reports.exportFaculty({ format: fmt });
+                    await api.reports.exportFaculty({ format: fmt, ...(scope.academicYear ? { academicYear: scope.academicYear } : {}) });
                   }}
                   label="Export Faculty"
                 />
@@ -1158,6 +1175,14 @@ export const HodDashboard: React.FC<HodDashboardProps> = ({ currentTab, onSelect
               </div>
             }
           />
+
+          <div className="card" style={{ padding: '1rem', marginBottom: '1.25rem' }}>
+            <ScopeFilterBar
+              value={scope}
+              onChange={setScope}
+              showDepartment={false}
+            />
+          </div>
 
           {/* Mentor search — client-side over the already-loaded, department
               scoped faculty list. Matches name, employee ID, email, designation
@@ -1336,6 +1361,13 @@ export const HodDashboard: React.FC<HodDashboardProps> = ({ currentTab, onSelect
             title="Department Saturday Meeting Logs"
             subtitle="Attendance, venue and challenges recorded in your department's Saturday mentoring meetings."
           />
+          <div className="card" style={{ padding: '1rem', marginBottom: '1.25rem' }}>
+            <ScopeFilterBar
+              value={scope}
+              onChange={setScope}
+              showDepartment={false}
+            />
+          </div>
           <div className="card">
             <div className="table-responsive">
               <table className="table">
@@ -1389,7 +1421,7 @@ export const HodDashboard: React.FC<HodDashboardProps> = ({ currentTab, onSelect
             actions={
               <ExportDropdown
                 onExport={async (fmt) => {
-                  await api.reports.exportStudents({ format: fmt });
+                  await api.reports.exportStudents({ format: fmt, ...(scope.academicYear ? { academicYear: scope.academicYear } : {}) });
                 }}
                 label="Export Department Roster"
               />

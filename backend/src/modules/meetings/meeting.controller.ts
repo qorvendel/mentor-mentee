@@ -8,6 +8,7 @@ import {
   Notification,
   SaturdayMeeting,
   Achievement,
+  Department,
 } from '../../models/index.js';
 import { sendSuccess, sendError } from '../../utils/response.js';
 import { AuthRequest } from '../../middleware/auth.middleware.js';
@@ -25,6 +26,15 @@ import {
   toIdString,
 } from '../../utils/access.util.js';
 import { isValidId, toLocalId, type LocalId } from '../../services/localId.js';
+import { isValidAcademicYear } from '../../utils/academicYear.util.js';
+import {
+  academicYearFromDate,
+  buildRecordScopeFilter,
+  parseRecordScopeQuery,
+  resolveRecordScope,
+  scopeErrorMessage,
+  scopeFieldsForWrite,
+} from '../../utils/recordScope.util.js';
 import { buildEvidenceViews } from '../counselling/evidence.service.js';
 
 /** Latest meeting record for a student (the one notifications are built from). */
@@ -33,6 +43,20 @@ async function latestMeetingFor(studentId: any) {
     .sort({ meetingDate: -1, createdAt: -1 })
     .select('meetingDate meetingTime location meetingStatus')
     .lean();
+}
+
+/** Department + session fields for a NEW meeting row. Never back-fills legacy rows. */
+async function scopeFieldsForStudentRecord(student: any, date: unknown) {
+  const departmentId = toIdString(student?.department) || toIdString(student?.departmentId) || '';
+  const department = departmentId
+    ? await Department.findById(departmentId).select('code').lean()
+    : null;
+  const source =
+    department || (departmentId ? { _id: departmentId, code: student?.departmentCode } : null);
+  const academicYear = isValidAcademicYear(student?.academicYear)
+    ? student.academicYear
+    : academicYearFromDate(date);
+  return scopeFieldsForWrite(source, academicYear);
 }
 
 /**
@@ -109,6 +133,9 @@ export async function getSaturdaySchedule(req: AuthRequest, res: Response) {
 export async function getMeetings(req: AuthRequest, res: Response) {
   try {
     const { studentId, mentorId, date, status } = req.query as Record<string, string>;
+    const requested = parseRecordScopeQuery(req.query as Record<string, any>);
+    const hasScopeFilter = Object.keys(requested).length > 0;
+    const scope = hasScopeFilter ? await resolveRecordScope(req.user, requested) : {};
 
     const filter: any = {};
 
@@ -171,7 +198,9 @@ export async function getMeetings(req: AuthRequest, res: Response) {
     if (date) filter.meetingDate = date;
     if (status) filter.meetingStatus = status;
 
-    const meetingDocs = await Meeting.find(filter)
+    const effectiveFilter = hasScopeFilter ? buildRecordScopeFilter(scope, filter) : filter;
+
+    const meetingDocs = await Meeting.find(effectiveFilter)
       .populate({ path: 'student', populate: { path: 'department' } })
       .populate({ path: 'mentor', populate: { path: 'user' } })
       .sort({ meetingDate: -1, createdAt: -1 });
@@ -210,6 +239,9 @@ export async function getMeetings(req: AuthRequest, res: Response) {
         department_code: dept.code || '',
         mentor_name: mentorUser.fullName || '',
         mentor_cabin: mentor.cabinLocation || '',
+        ...(m.departmentId ? { departmentId: String(m.departmentId) } : {}),
+        ...(m.departmentCode ? { departmentCode: m.departmentCode } : {}),
+        ...(m.academicYear ? { academicYear: m.academicYear, academic_year: m.academicYear } : {}),
         photo_upload_time: (() => {
           if (Array.isArray(m.evidence) && m.evidence.length > 0 && m.evidence[0]?.addedAt) {
             const d = new Date(m.evidence[0].addedAt);
@@ -236,6 +268,8 @@ export async function getMeetings(req: AuthRequest, res: Response) {
 
     return sendSuccess(res, meetings);
   } catch (err: any) {
+    const scopeError = scopeErrorMessage(err);
+    if (scopeError) return sendError(res, scopeError.message, scopeError.statusCode);
     console.error('getMeetings error:', err);
     return sendError(res, 'Failed to fetch meetings ledger.', 500);
   }
@@ -354,9 +388,12 @@ export async function createMeetingRecord(req: AuthRequest, res: Response) {
       );
     }
 
+    const scopeFields = await scopeFieldsForStudentRecord(student, normalizedDate);
+
     const meeting = await Meeting.create({
       student: student._id,
       mentor: mentorDoc._id,
+      ...scopeFields,
       meetingDate: normalizedDate,
       meetingTime: finalTime,
       location: finalLocation,
@@ -417,6 +454,7 @@ export async function createMeetingRecord(req: AuthRequest, res: Response) {
       {
         meetingId: meeting._id.toString(),
         studentId: student._id.toString(),
+        ...scopeFields,
         meetingDate: normalizedDate,
         meeting_title: label.title,
         notificationSent,
@@ -592,6 +630,7 @@ export async function createSaturdayCommonMeeting(req: AuthRequest, res: Respons
     for (const item of formattedAttendanceList) {
       const student = studentMap.get(item.student.toString());
       if (!student) continue;
+      const scopeFields = await scopeFieldsForStudentRecord(student, normalizedDate);
 
       const isPresent = item.attendanceStatus === 'PRESENT';
 
@@ -617,6 +656,7 @@ export async function createSaturdayCommonMeeting(req: AuthRequest, res: Respons
         meeting = await Meeting.create({
           student: student._id,
           mentor: mentorDoc._id,
+          ...scopeFields,
           meetingDate: normalizedDate,
           meetingTime,
           location,

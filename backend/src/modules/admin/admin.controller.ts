@@ -28,6 +28,16 @@ import { RECORD_STATE } from '../../utils/record-permission.util.js';
 import { isValidId, toLocalId, type LocalId } from '../../services/localId.js';
 import { toIdString } from '../../utils/access.util.js';
 import { resolveTemporaryPassword } from '../../utils/temporary-password.util.js';
+import {
+  parseRecordScopeQuery,
+  scopeErrorMessage,
+  resolveRecordScope,
+  buildRecordScopeFilter,
+  academicYearForNewRecord,
+  withRecordScope,
+  normalizeDepartmentCode,
+  type RecordScope,
+} from '../../utils/recordScope.util.js';
 
 // Dashboard Overview Statistics
 export async function getAdminDashboardStats(req: AuthRequest, res: Response) {
@@ -286,11 +296,53 @@ export async function createBatch(req: AuthRequest, res: Response) {
 // Faculty Management
 export async function getFacultyList(req: AuthRequest, res: Response) {
   try {
-    const filter: any = {};
+    let scope: RecordScope;
+    try {
+      // HOD requests are pinned to their own department by the shared resolver;
+      // Admin may combine any of the department / session filters.
+      scope = await resolveRecordScope(
+        req.user,
+        parseRecordScopeQuery(req.query as Record<string, any>)
+      );
+    } catch (err: any) {
+      const scopeError = scopeErrorMessage(err);
+      if (scopeError) return sendError(res, scopeError.message, scopeError.statusCode);
+      throw err;
+    }
 
-    // HOD is scoped to their department
-    if (req.user?.role === 'HOD' && req.user.departmentId) {
-      filter.department = req.user.departmentId;
+    const filter: any = buildRecordScopeFilter(scope);
+
+    const query = req.query as Record<string, any>;
+    const rawYear = query.year;
+    let yearFilter: number | undefined;
+    if (rawYear !== undefined && rawYear !== null && String(rawYear).trim() !== '') {
+      yearFilter = Number(rawYear);
+      if (!Number.isInteger(yearFilter) || yearFilter < 1 || yearFilter > 4) {
+        return sendError(res, 'year must be a number from 1 to 4.', 400);
+      }
+    }
+    const sectionFilter = String(query.section ?? '').trim().toUpperCase() || undefined;
+
+    // Faculty carry no year/section of their own: narrow to mentors who
+    // currently guide students in the requested class instead.
+    if (yearFilter !== undefined || sectionFilter) {
+      const classStudentFilter: any = { isActive: true };
+      if (yearFilter !== undefined) classStudentFilter.year = yearFilter;
+      if (sectionFilter) classStudentFilter.section = sectionFilter;
+      const classStudents = await Student.find(
+        buildRecordScopeFilter(scope, classStudentFilter)
+      )
+        .select('_id')
+        .lean();
+      const assignments = classStudents.length
+        ? await MentorAssignment.find({
+            student: { $in: classStudents.map((s: any) => s._id) },
+            status: 'ACTIVE',
+          })
+            .select('mentor')
+            .lean()
+        : [];
+      filter._id = { $in: assignments.map((a: any) => a.mentor) };
     }
 
     const facultyDocs = await Faculty.find(filter)
@@ -333,6 +385,9 @@ export async function getFacultyList(req: AuthRequest, res: Response) {
         department_id: dept._id ? dept._id.toString() : '',
         department_name: dept.name || '',
         department_code: dept.code || '',
+        departmentId: toIdString(fac.departmentId) || (dept._id ? dept._id.toString() : ''),
+        departmentCode: normalizeDepartmentCode(fac.departmentCode ?? dept.code),
+        academicYear: fac.academicYear || '',
         mentee_count: menteeCountByMentor.get(String(fac._id)) ?? 0,
       };
     });
@@ -405,6 +460,9 @@ export async function createFaculty(req: AuthRequest, res: Response) {
       user: user._id,
       employeeId: empId,
       department: deptDoc._id,
+      // New row: the explicit session wins, otherwise the current session is
+      // stamped once. Legacy rows are never backfilled by this path.
+      ...withRecordScope({}, deptDoc, academicYearForNewRecord(undefined, req.body?.academicYear)),
       designation: designation.trim(),
       cabinLocation: cabinLocation?.trim() || 'Faculty Cabin',
       phoneNumber: phoneNumber?.trim() || '',
@@ -604,6 +662,14 @@ export async function reassignFacultyDepartment(req: AuthRequest, res: Response)
       return sendError(res, `${faculty.employeeId} is already assigned to the ${newDept.name} department.`, 400);
     }
 
+    // Keep the record-scope columns in sync with the new department. An
+    // explicit session is honoured, an existing valid session is preserved,
+    // and no session is invented for a legacy row.
+    const scoped = withRecordScope({}, newDept, req.body?.academicYear ?? (faculty as any).academicYear);
+    if (scoped.departmentId) faculty.departmentId = scoped.departmentId;
+    if (scoped.departmentCode) faculty.departmentCode = scoped.departmentCode;
+    if (scoped.academicYear) faculty.academicYear = scoped.academicYear;
+
     const user: any = faculty.user;
     if (user && user._id) {
       // `user` here is a populated snapshot — mutate the persisted document
@@ -659,6 +725,9 @@ export async function reassignFacultyDepartment(req: AuthRequest, res: Response)
       department_id: toIdString(newDept._id),
       department_name: newDept.name || '',
       department_code: newDept.code || '',
+      departmentId: faculty.departmentId || toIdString(newDept._id),
+      departmentCode: faculty.departmentCode || normalizeDepartmentCode(newDept.code),
+      academicYear: faculty.academicYear || '',
       mentee_count: unchagedMentees,
     };
 
@@ -805,11 +874,24 @@ export async function getMenteesByMentor(req: AuthRequest, res: Response) {
 
     const studentIds = activeAssignments.map((a: any) => a.student);
 
-    const searchFilter: any = { _id: { $in: studentIds } };
+    let scope: RecordScope;
+    try {
+      scope = await resolveRecordScope(
+        req.user,
+        parseRecordScopeQuery(req.query as Record<string, any>)
+      );
+    } catch (err: any) {
+      const scopeError = scopeErrorMessage(err);
+      if (scopeError) return sendError(res, scopeError.message, scopeError.statusCode);
+      throw err;
+    }
+
+    const baseFilter: any = { _id: { $in: studentIds } };
     if (search.trim()) {
       const rx = new RegExp(search.trim(), 'i');
-      searchFilter.$or = [{ fullName: rx }, { registerNumber: rx }];
+      baseFilter.$or = [{ fullName: rx }, { registerNumber: rx }];
     }
+    const searchFilter = buildRecordScopeFilter(scope, baseFilter);
 
     const pageNum = Math.max(1, parseInt(page, 10));
     const limitNum = Math.min(100, Math.max(1, parseInt(limit, 10)));
@@ -909,7 +991,6 @@ export async function getMenteesByMentor(req: AuthRequest, res: Response) {
 export async function getStudentsForAssignment(req: AuthRequest, res: Response) {
   const {
     search = '',
-    department = '',
     batch = '',
     assignmentStatus = '',
     page = '1',
@@ -917,31 +998,41 @@ export async function getStudentsForAssignment(req: AuthRequest, res: Response) 
   } = req.query as Record<string, string>;
 
   try {
+    let scope: RecordScope;
+    try {
+      // `department` is accepted by the shared parser as the legacy id alias;
+      // `departmentCode` / `academicYear` are the new filters. HOD requests are
+      // pinned to the token's department before any query is built.
+      scope = await resolveRecordScope(
+        req.user,
+        parseRecordScopeQuery(req.query as Record<string, any>)
+      );
+    } catch (err: any) {
+      const scopeError = scopeErrorMessage(err);
+      if (scopeError) return sendError(res, scopeError.message, scopeError.statusCode);
+      throw err;
+    }
+
     const filter: any = { isActive: true };
     if (search.trim()) {
       const rx = new RegExp(search.trim(), 'i');
       filter.$or = [{ fullName: rx }, { registerNumber: rx }];
     }
-    if (department) filter.department = department;
     if (batch) filter.batch = batch;
-    // A HOD may only list their OWN department's students, no matter what the
-    // client passes as the `department` query parameter.
-    if (req.user?.role === ROLES.HOD && req.user.departmentId) {
-      filter.department = req.user.departmentId;
-    }
+    const scopedFilter = buildRecordScopeFilter(scope, filter);
 
     const pageNum = Math.max(1, parseInt(page, 10));
     const limitNum = Math.min(100, Math.max(1, parseInt(limit, 10)));
     const skip = (pageNum - 1) * limitNum;
 
     const [studentDocs, total] = await Promise.all([
-      Student.find(filter)
+      Student.find(scopedFilter)
         .populate('department', 'code name')
         .populate('batch', 'name startYear')
         .sort({ fullName: 1 })
         .skip(skip)
         .limit(limitNum),
-      Student.countDocuments(filter),
+      Student.countDocuments(scopedFilter),
     ]);
 
     // Fetch active assignment status for each student in one query
@@ -1046,10 +1137,33 @@ export async function assignMenteesToMentor(req: AuthRequest, res: Response) {
         continue;
       }
 
+      // Resolve the department master so the new scope columns carry its
+      // canonical id/code. Legacy students without a resolvable Department
+      // still contribute their stored reference/code rather than a guess.
+      const studentDeptId = toIdString(student.department?._id ?? student.department);
+      let studentDept: any = studentDeptId && isValidId(studentDeptId)
+        ? await Department.findById(studentDeptId)
+        : null;
+      if (!studentDept) {
+        const deptCode = normalizeDepartmentCode(
+          student.department?.code ?? student.departmentCode
+        );
+        if (deptCode) studentDept = await Department.findOne({ code: deptCode });
+      }
+      const scopeSource = studentDept ?? {
+        _id: student.department,
+        code: student.departmentCode ?? student.department?.code,
+      };
+
       const assignment = await MentorAssignment.create({
         student: student._id,
         mentor: mentor._id,
         department: student.department,
+        ...withRecordScope(
+          {},
+          scopeSource,
+          academicYearForNewRecord(student, (req.body as any)?.academicYear)
+        ),
         assignedFrom: fromDate,
         status: 'ACTIVE',
         assignedBy: assignerId,

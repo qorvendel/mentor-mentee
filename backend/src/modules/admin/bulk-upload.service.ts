@@ -10,6 +10,7 @@ import {
 } from '../../models/index.js';
 import { logAudit } from '../../middleware/audit.middleware.js';
 import { toIdString } from '../../utils/access.util.js';
+import { scopeFieldsForWrite } from '../../utils/recordScope.util.js';
 import { isValidId } from '../../services/localId.js';
 import { ALL_BLOOD_GROUPS, parseBloodGroup } from '../../utils/bloodGroup.util.js';
 import {
@@ -2067,6 +2068,24 @@ export async function executeStudentImport(
       school,
     } = row.parsedData;
 
+    // Re-resolve the live Department master: the preview payload is never the
+    // source of truth for the redundant scope fields.
+    const department = await Department.findById(departmentId);
+    if (!department) {
+      results.push({
+        rowNumber: row.rowNumber,
+        identifier: registerNumber,
+        name: fullName,
+        department: row.department,
+        status: 'Failed',
+        reason: `Unknown department ID "${departmentId || ''}"`,
+        rawData: row.rawData,
+      });
+      failedCount++;
+      continue;
+    }
+    const recordScope = scopeFieldsForWrite(department, academicYear);
+
     try {
       // Re-check for race conditions
       const existing = await Student.findOne({ registerNumber });
@@ -2104,8 +2123,8 @@ export async function executeStudentImport(
         registerNumber,
         fullName,
         department: departmentId,
+        ...recordScope,
         batch: batchId,
-        academicYear,
         email: email || `${effectiveUsername}@ksrce.ac.in`,
         mobileNumber: mobileNumber || '',
         year: year || 1,
@@ -2125,6 +2144,7 @@ export async function executeStudentImport(
       for (let s = 1; s <= 8; s++) {
         await AcademicRecord.create({
           student: student._id,
+          ...recordScope,
           semesterNumber: s,
           cgpa: 0,
           sgpa: 0,
@@ -2244,6 +2264,28 @@ export async function executeFacultyImport(
     }
 
     try {
+      // Re-resolve the live Department master. The preview payload is never the
+      // source of truth for the redundant scope fields, and no session is
+      // invented when the faculty row (or template) has no explicit year.
+      const department = await Department.findById(departmentId);
+      if (!department) {
+        results.push({
+          rowNumber: row.rowNumber,
+          identifier: employeeId,
+          name: fullName,
+          department: row.department,
+          status: 'Failed',
+          reason: `Unknown department ID "${departmentId || ''}"`,
+          rawData: row.rawData,
+        });
+        failedCount++;
+        continue;
+      }
+      const facultyScope = scopeFieldsForWrite(
+        department,
+        (row.parsedData as any).academicYear
+      );
+
       const existing = await Faculty.findOne({ employeeId });
       if (existing) {
         results.push({
@@ -2277,6 +2319,7 @@ export async function executeFacultyImport(
         user: user._id,
         employeeId,
         department: departmentId,
+        ...facultyScope,
         designation: designation || 'Assistant Professor',
         cabinLocation: cabinLocation || 'Faculty Cabin',
         phoneNumber: phoneNumber || '',

@@ -35,6 +35,12 @@ import { isValidId, toLocalId } from '../../services/localId.js';
 import { AuthUser } from '../../middleware/auth.middleware.js';
 import { ROLES } from '../../config/constants.js';
 import { neutralizeCsvFormula } from '../../utils/csv-safety.util.js';
+import {
+  scopeFieldsForWrite,
+  withRecordScope,
+  academicYearForNewRecord,
+  normalizeDepartmentCode,
+} from '../../utils/recordScope.util.js';
 
 /* -------------------------------------------------------------------------
  * Limits & constants
@@ -59,6 +65,8 @@ const XL_SAMPLE_FILL = 'FFFFF7E6';
 const SAMPLE_PAIRS = new Set(['261T001|EMP1001', '261T002|EMP1002']);
 
 const TEMPLATE_HEADERS = ['Student Register Number', 'Mentor Employee ID'];
+/** Informational only: writes always resolve scope from stored records. */
+const TEMPLATE_SCOPE_HEADERS = ['Department Code', 'Academic Year'];
 
 const REGISTER_ALIASES = [
   'studentregisternumber',
@@ -102,6 +110,12 @@ export interface RawAssignmentRow {
   sample: boolean;
 }
 
+/** Known scope values used only to prefill a downloaded template. */
+export interface AssignmentTemplateScope {
+  departmentCode?: string;
+  academicYear?: string;
+}
+
 export interface BulkAssignPreviewRow {
   rowNumber: number;
   registerNumber: string;
@@ -115,6 +129,9 @@ export interface BulkAssignPreviewRow {
   proposedMentorName: string;
   status: BulkAssignStatus;
   message: string;
+  departmentId?: string;
+  departmentCode?: string;
+  academicYear?: string;
 }
 
 export interface BulkAssignSummary {
@@ -144,6 +161,9 @@ export interface BulkAssignResultRow {
   mentorName: string;
   status: BulkAssignResultStatus;
   reason: string;
+  departmentId?: string;
+  departmentCode?: string;
+  academicYear?: string;
 }
 
 export interface BulkAssignExecuteSummary {
@@ -193,6 +213,59 @@ function isSampleAssignmentRow(registerNumber: string, employeeId: string): bool
   return false;
 }
 
+/** Normalise only explicitly supplied template metadata; never default a session. */
+function templateScopeValues(scope: AssignmentTemplateScope = {}) {
+  const fields = scopeFieldsForWrite({ code: scope.departmentCode }, scope.academicYear);
+  return {
+    departmentCode: fields.departmentCode || '',
+    academicYear: fields.academicYear || '',
+  };
+}
+
+interface DepartmentMaps {
+  byId: Map<string, any>;
+  byCode: Map<string, any>;
+}
+
+function departmentMaps(departments: any[]): DepartmentMaps {
+  const byId = new Map<string, any>();
+  const byCode = new Map<string, any>();
+  for (const department of departments) {
+    const id = toIdString(department?._id);
+    if (id) byId.set(id, department);
+    const code = normalizeDepartmentCode(department?.code ?? department?.name);
+    if (code) byCode.set(code, department);
+  }
+  return { byId, byCode };
+}
+
+function resolveDepartmentForStudent(student: any, maps: DepartmentMaps): any | null {
+  const id = toIdString(student?.departmentId ?? student?.department);
+  if (id && maps.byId.has(id)) return maps.byId.get(id) ?? null;
+  return maps.byCode.get(normalizeDepartmentCode(student?.departmentCode)) ?? null;
+}
+
+function scopeSource(student: any, department: any) {
+  return {
+    _id: toIdString(department?._id ?? student?.departmentId ?? student?.department),
+    code: department?.code ?? student?.departmentCode,
+  };
+}
+
+/** Stored values only — used in previews/reports, where nothing may be guessed. */
+function displayScopeForStudent(student: any, department: any) {
+  return scopeFieldsForWrite(scopeSource(student, department), student?.academicYear);
+}
+
+/** Used only when creating a NEW assignment row. */
+function newScopeForStudent(student: any, department: any, providedYear?: unknown) {
+  return withRecordScope(
+    {},
+    scopeSource(student, department),
+    academicYearForNewRecord(student, providedYear)
+  );
+}
+
 function getCellString(cell: ExcelJS.Cell | undefined): string {
   if (!cell || cell.value === null || cell.value === undefined) return '';
   const val: any = cell.value;
@@ -231,7 +304,9 @@ function sampleRows(): Array<{ registerNumber: string; employeeId: string }> {
   ];
 }
 
-export async function generateAssignmentTemplateXlsx(): Promise<Buffer> {
+export async function generateAssignmentTemplateXlsx(
+  scope: AssignmentTemplateScope = {}
+): Promise<Buffer> {
   const workbook = new ExcelJS.Workbook();
   workbook.creator = 'KSRCE Digital Mentor–Mentee Management System';
   workbook.created = new Date();
@@ -252,6 +327,7 @@ export async function generateAssignmentTemplateXlsx(): Promise<Buffer> {
     { kind: 'heading', text: 'COLUMNS (do not rename or reorder)' },
     { kind: 'bullet', text: 'Student Register Number — must match an existing student exactly (e.g. 73152421125).' },
     { kind: 'bullet', text: 'Mentor Employee ID — must match an existing, active faculty mentor exactly (e.g. EMP1001).' },
+    { kind: 'bullet', text: 'Department Code / Academic Year — optional informational columns, prefilled only when already known. They are never used to create or change a record; the server resolves both from stored data.' },
     { kind: 'heading', text: 'RULES' },
     { kind: 'bullet', text: 'One student per row. Do NOT merge cells or add blank columns.' },
     { kind: 'bullet', text: 'Every row is validated BEFORE anything is written; only valid rows can be assigned.' },
@@ -294,29 +370,37 @@ export async function generateAssignmentTemplateXlsx(): Promise<Buffer> {
   sheet.columns = [
     { header: TEMPLATE_HEADERS[0], key: 'registerNumber', width: 30 },
     { header: TEMPLATE_HEADERS[1], key: 'employeeId', width: 24 },
+    { header: TEMPLATE_SCOPE_HEADERS[0], key: 'departmentCode', width: 18 },
+    { header: TEMPLATE_SCOPE_HEADERS[1], key: 'academicYear', width: 16 },
   ];
   styleHeaderRow(sheet.getRow(1));
+  const prefilled = templateScopeValues(scope);
   for (const sample of sampleRows()) {
-    styleSampleRow(sheet.addRow(sample));
+    styleSampleRow(sheet.addRow({ ...sample, ...prefilled }));
   }
 
   const buffer = await workbook.xlsx.writeBuffer();
   return Buffer.from(buffer);
 }
 
-export function generateAssignmentTemplateCsv(): string {
-  const header = TEMPLATE_HEADERS.map(csvEscape).join(',');
+export function generateAssignmentTemplateCsv(scope: AssignmentTemplateScope = {}): string {
+  const header = [...TEMPLATE_HEADERS, ...TEMPLATE_SCOPE_HEADERS].map(csvEscape).join(',');
   const instructionLines = [
     '# KSRCE — BULK MENTEE ASSIGNMENT TEMPLATE (CSV)',
     '# Fill one student per row below the header: Student Register Number, Mentor Employee ID',
-    '# Both values must already exist in the system (student register number + faculty employee ID).',
+    '# Department Code / Academic Year are optional informational columns, prefilled only when known.',
+    '# Both required values must already exist in the system (register number + faculty employee ID).',
     '# Lines beginning with # are comments and are ignored on upload.',
     '# The two rows directly below the header are ILLUSTRATIVE EXAMPLES ONLY (261T001/EMP1001,',
     '# 261T002/EMP1002). They are always reported INVALID and never create an assignment.',
     '# Replace them with real data or delete them before uploading.',
     '# Maximum 1000 rows and 5 MB per file.',
   ];
-  const examples = sampleRows().map((s) => `${csvEscape(s.registerNumber)},${csvEscape(s.employeeId)}`);
+  const prefilled = templateScopeValues(scope);
+  const examples = sampleRows().map(
+    (s) =>
+      `${csvEscape(s.registerNumber)},${csvEscape(s.employeeId)},${csvEscape(prefilled.departmentCode)},${csvEscape(prefilled.academicYear)}`
+  );
   return [...instructionLines, header, ...examples].join('\r\n') + '\r\n';
 }
 
@@ -572,10 +656,10 @@ export async function validateAssignmentRows(
     if (mid) mentorActiveCount.set(mid, (mentorActiveCount.get(mid) || 0) + 1);
   }
 
+  const departments = departmentMaps(allDepartments as any[]);
   const deptCodeById = new Map<string, string>();
-  for (const d of allDepartments as any[]) {
-    const id = toIdString(d._id);
-    if (id) deptCodeById.set(id, d.code || d.name || '');
+  for (const [id, department] of departments.byId) {
+    deptCodeById.set(id, normalizeDepartmentCode(department?.code ?? department?.name));
   }
 
   const isHod = user.role === ROLES.HOD;
@@ -598,6 +682,8 @@ export async function validateAssignmentRows(
 
     const active = student ? activeByStudent.get(toIdString(student._id) as string) : null;
     const currentMentorName = active ? mentorDisplayName(active.mentor) : null;
+    const department = student ? resolveDepartmentForStudent(student, departments) : null;
+    const storedScope = student ? displayScopeForStudent(student, department) : {};
 
     let status: BulkAssignStatus = 'VALID';
     let message = '';
@@ -706,6 +792,7 @@ export async function validateAssignmentRows(
       proposedMentorName,
       status,
       message,
+      ...storedScope,
     });
   }
 
@@ -770,6 +857,8 @@ export interface ExecuteBulkAssignmentParams {
   req: any;
   authorizeReassignments: boolean;
   reason?: string;
+  /** Explicit session for new rows; stored student value still wins when absent. */
+  academicYear?: string;
 }
 
 export async function executeBulkAssignment(
@@ -786,6 +875,7 @@ export async function executeBulkAssignment(
   const hodDept = user.departmentId ? String(user.departmentId) : null;
   const assignerId = resolveAssignerId(user);
   const changeDate = new Date().toISOString().split('T')[0];
+  const departments = departmentMaps(await Department.find({}));
 
   const results: BulkAssignResultRow[] = [];
   const processedStudents = new Set<string>();
@@ -801,6 +891,9 @@ export async function executeBulkAssignment(
       studentName: row.studentName,
       employeeId: row.employeeId,
       mentorName: row.mentorName,
+      departmentId: row.departmentId,
+      departmentCode: row.departmentCode,
+      academicYear: row.academicYear,
     };
 
     const skip = (reasonText: string) => {
@@ -864,6 +957,9 @@ export async function executeBulkAssignment(
         }
       }
 
+      const department = resolveDepartmentForStudent(student, departments);
+      const newScope = newScopeForStudent(student, department, params.academicYear);
+
       const currentAssignment: any = await MentorAssignment.findOne({
         student: student._id,
         status: 'ACTIVE',
@@ -898,6 +994,7 @@ export async function executeBulkAssignment(
             student: student._id,
             mentor: mentor._id,
             department: student.department,
+            ...newScope,
             assignedFrom: changeDate,
             status: 'ACTIVE',
             assignedBy: assignerId,
@@ -962,6 +1059,7 @@ export async function executeBulkAssignment(
           student: student._id,
           mentor: mentor._id,
           department: student.department,
+          ...newScope,
           assignedFrom: changeDate,
           status: 'ACTIVE',
           assignedBy: assignerId,
@@ -1004,6 +1102,7 @@ export async function executeBulkAssignment(
         ...base,
         studentName: student.fullName || base.studentName,
         mentorName: mentorDisplayName(mentor),
+        ...newScope,
         status: outcome,
         reason:
           outcome === 'REASSIGNED'
@@ -1059,6 +1158,9 @@ const VALIDATION_COLUMNS = [
   'Proposed Mentor',
   'Status',
   'Message',
+  'Department ID',
+  'Department Code',
+  'Academic Year',
 ];
 
 const RESULT_COLUMNS = [
@@ -1069,6 +1171,9 @@ const RESULT_COLUMNS = [
   'Mentor Name',
   'Result',
   'Reason',
+  'Department ID',
+  'Department Code',
+  'Academic Year',
 ];
 
 function validationRowToArray(row: any): string[] {
@@ -1082,6 +1187,9 @@ function validationRowToArray(row: any): string[] {
     String(row.proposedMentorName ?? ''),
     String(row.status ?? ''),
     String(row.message ?? ''),
+    String(row.departmentId ?? ''),
+    String(row.departmentCode ?? ''),
+    String(row.academicYear ?? ''),
   ];
 }
 
@@ -1094,6 +1202,9 @@ function resultRowToArray(row: any): string[] {
     String(row.mentorName ?? ''),
     String(row.status ?? ''),
     String(row.reason ?? ''),
+    String(row.departmentId ?? ''),
+    String(row.departmentCode ?? ''),
+    String(row.academicYear ?? ''),
   ];
 }
 

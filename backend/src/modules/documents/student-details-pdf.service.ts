@@ -1,10 +1,11 @@
 import fs from 'fs';
 import path from 'path';
-import { Student, StudentDocument } from '../../models/index.js';
+import { Department, Student, StudentDocument } from '../../models/index.js';
 import { generateStudentPdf } from '../pdf/pdf.service.js';
 import { resolveWritableUploadsDir } from '../../config/storage.js';
 import { watermarkDocumentBuffer, WATERMARK_TEXT } from '../../services/document-watermark.service.js';
 import { isValidId, toLocalId, type LocalId } from '../../services/localId.js';
+import { academicYearForNewRecord, scopeFieldsForWrite } from '../../utils/recordScope.util.js';
 
 interface WatermarkedFormCopy {
   watermarkedFileUrl: string;
@@ -87,6 +88,26 @@ export async function syncStudentDetailsPdf(
       return null;
     }
 
+    // A generated form belongs to the same department/session as its student.
+    // The department master is the authority for the code; never infer a value
+    // when the student has no explicit department.
+    const department = student.department
+      ? await Department.findById(student.department).select('code').lean()
+      : null;
+    const authoritativeDepartment =
+      department || student.departmentId || student.department;
+    // New forms may use the established current-session fallback. Existing rows
+    // are different: they must only receive values that are already explicit on
+    // the student, never an inferred currentAcademicYear.
+    const documentScope = scopeFieldsForWrite(
+      authoritativeDepartment,
+      academicYearForNewRecord(student)
+    );
+    const existingDocumentScope = scopeFieldsForWrite(
+      authoritativeDepartment,
+      student.academicYear
+    );
+
     // Generate KSRCE Student Details PDF Buffer. The HTML/CSS renderer already
     // knows how to bake the watermark into the page background, but the stored
     // form copy keeps the existing document-watermark service workflow (below)
@@ -128,6 +149,9 @@ export async function syncStudentDetailsPdf(
       primaryDoc.watermarkText = watermark.watermarkText;
       primaryDoc.watermarkAppliedAt = watermark.watermarkAppliedAt;
       primaryDoc.renderVersion = STUDENT_DETAILS_FORM_RENDER_VERSION;
+      if (!primaryDoc.departmentId && existingDocumentScope.departmentId) primaryDoc.departmentId = existingDocumentScope.departmentId;
+      if (!primaryDoc.departmentCode && existingDocumentScope.departmentCode) primaryDoc.departmentCode = existingDocumentScope.departmentCode;
+      if (!primaryDoc.academicYear && existingDocumentScope.academicYear) primaryDoc.academicYear = existingDocumentScope.academicYear;
       primaryDoc.verificationStatus = 'Verified';
       primaryDoc.uploadedAt = new Date();
       if (uploadedByUserId && isValidId(uploadedByUserId)) {
@@ -139,6 +163,7 @@ export async function syncStudentDetailsPdf(
       // Create new primary document
       primaryDoc = await StudentDocument.create({
         studentId: student._id,
+        ...documentScope,
         documentType: 'student_details_form',
         isPrimary: true,
         fileName,

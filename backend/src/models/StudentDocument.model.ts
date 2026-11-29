@@ -1,4 +1,5 @@
 import { defineModel, getModel, Schema, LocalId, type LocalDocument } from '../services/localModel.js';
+import { ACADEMIC_YEAR_PATTERN } from '../utils/academicYear.util.js';
 
 export type DocumentCategory =
   | 'Event Certificate'
@@ -35,6 +36,9 @@ export type WatermarkStatus = 'applied' | 'unsupported' | 'failed';
 
 export interface IStudentDocument extends LocalDocument {
   studentId: LocalId;
+  departmentId?: LocalId;
+  departmentCode?: string;
+  academicYear?: string;
   documentType: DocumentType | string;
   isPrimary: boolean;
   fileName: string;
@@ -92,6 +96,23 @@ const StudentDocumentSchema = new Schema<IStudentDocument>(
       type: 'ObjectId',
       ref: 'Student',
       required: [true, 'Permanent studentId is mandatory for document storage'],
+      index: true,
+    },
+    departmentId: {
+      type: 'ObjectId',
+      ref: 'Department',
+      index: true,
+    },
+    departmentCode: {
+      type: String,
+      uppercase: true,
+      trim: true,
+      index: true,
+    },
+    academicYear: {
+      type: String,
+      trim: true,
+      pattern: ACADEMIC_YEAR_PATTERN,
       index: true,
     },
     documentType: {

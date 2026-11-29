@@ -1,4 +1,5 @@
 import { defineModel, getModel, Schema, LocalId, type LocalDocument } from '../services/localModel.js';
+import { ACADEMIC_YEAR_PATTERN } from '../utils/academicYear.util.js';
 
 export type AssignmentStatus = 'ACTIVE' | 'COMPLETED' | 'TRANSFERRED';
 
@@ -6,6 +7,9 @@ export interface IMentorAssignment extends LocalDocument {
   student: LocalId;
   mentor: LocalId;
   department: LocalId;
+  departmentId?: LocalId;
+  departmentCode?: string;
+  academicYear?: string;
   assignedFrom: Date | string;
   assignedUntil?: Date | string;
   status: AssignmentStatus;
@@ -33,6 +37,23 @@ const MentorAssignmentSchema = new Schema<IMentorAssignment>(
       type: 'ObjectId',
       ref: 'Department',
       required: true,
+      index: true,
+    },
+    departmentId: {
+      type: 'ObjectId',
+      ref: 'Department',
+      index: true,
+    },
+    departmentCode: {
+      type: String,
+      uppercase: true,
+      trim: true,
+      index: true,
+    },
+    academicYear: {
+      type: String,
+      trim: true,
+      pattern: ACADEMIC_YEAR_PATTERN,
       index: true,
     },
     assignedFrom: {

@@ -5,6 +5,7 @@ import {
   User,
   MentorAssignment,
   Notification,
+  Department,
 } from '../../models/index.js';
 import { sendSuccess, sendError } from '../../utils/response.js';
 import { loadAccessibleStudent, toIdString } from '../../utils/access.util.js';
@@ -14,6 +15,51 @@ import { ROLES } from '../../config/constants.js';
 import { generateMentorMenteesExcel } from './mentor-export.service.js';
 import { isValidId, toLocalId, type LocalId } from '../../services/localId.js';
 import { sendUniversalExport, type UniversalExportTable } from '../../utils/universal-export.util.js';
+import {
+  parseRecordScopeQuery,
+  scopeErrorMessage,
+  resolveRecordScope,
+  buildRecordScopeFilter,
+  accessibleStudentIds,
+  withAccessibleStudentFilter,
+  matchesRecordScope,
+  normalizeDepartmentCode,
+  withRecordScope,
+  academicYearForNewRecord,
+} from '../../utils/recordScope.util.js';
+
+/** Resolve the Department master row for a student, without inventing a scope. */
+async function resolveStudentDepartment(student: any): Promise<any | null> {
+  const id = toIdString(student?.departmentId ?? student?.department);
+  if (id && isValidId(id)) {
+    const byId = await Department.findById(id).select('code').lean();
+    if (byId) return byId;
+  }
+  const code = normalizeDepartmentCode(student?.departmentCode);
+  if (code) {
+    const byCode = await Department.findOne({ code }).select('code').lean();
+    if (byCode) return byCode;
+  }
+  return null;
+}
+
+/** Scope fields for a NEW assignment row; legacy rows are never back-filled. */
+function newAssignmentScope(student: any, department: any, providedYear?: unknown) {
+  return withRecordScope(
+    {},
+    {
+      _id: toIdString(department?._id ?? student?.departmentId ?? student?.department),
+      code: department?.code ?? student?.departmentCode,
+    },
+    academicYearForNewRecord(student, providedYear)
+  );
+}
+
+/** Validate an explicitly supplied session before it reaches a new row. */
+function requestedNewRecordYear(body: any): string | undefined {
+  if (body?.academicYear === undefined || String(body.academicYear).trim() === '') return undefined;
+  return parseRecordScopeQuery({ academicYear: body.academicYear }).academicYear;
+}
 
 // Initial Mentor Allocation
 export async function assignMentor(req: AuthRequest, res: Response) {
@@ -34,6 +80,8 @@ export async function assignMentor(req: AuthRequest, res: Response) {
     if (!student) {
       return sendError(res, 'Student not found.', 404);
     }
+    const department = await resolveStudentDepartment(student);
+    const academicYear = requestedNewRecordYear(req.body);
 
     let mentor = null;
     if (isValidId(mentorId)) {
@@ -82,6 +130,7 @@ export async function assignMentor(req: AuthRequest, res: Response) {
       student: student._id,
       mentor: mentor._id,
       department: student.department,
+      ...newAssignmentScope(student, department, academicYear),
       assignedFrom: fromDate,
       status: 'ACTIVE',
       assignedBy: assignerId,
@@ -135,6 +184,8 @@ export async function assignMentor(req: AuthRequest, res: Response) {
       201
     );
   } catch (err: any) {
+    const scoped = scopeErrorMessage(err);
+    if (scoped) return sendError(res, scoped.message, scoped.statusCode);
     console.error('assignMentor error:', err);
     return sendError(res, 'Failed to assign mentor.', 500);
   }
@@ -163,6 +214,8 @@ export async function reassignMentor(req: AuthRequest, res: Response) {
     if (!student) {
       return sendError(res, 'Student record not found.', 404);
     }
+    const department = await resolveStudentDepartment(student);
+    const academicYear = requestedNewRecordYear(req.body);
 
     let newMentor = null;
     if (isValidId(newMentorId)) {
@@ -213,6 +266,7 @@ export async function reassignMentor(req: AuthRequest, res: Response) {
       student: student._id,
       mentor: newMentor._id,
       department: student.department,
+      ...newAssignmentScope(student, department, academicYear),
       assignedFrom: changeDate,
       status: 'ACTIVE',
       assignedBy: assignerId,
@@ -291,6 +345,8 @@ export async function reassignMentor(req: AuthRequest, res: Response) {
       'Mentor reassigned successfully. All student history, academic records, and past meetings remain intact.'
     );
   } catch (err: any) {
+    const scoped = scopeErrorMessage(err);
+    if (scoped) return sendError(res, scoped.message, scoped.statusCode);
     console.error('reassignMentor error:', err);
     return sendError(res, 'Failed to reassign mentor.', 500);
   }
@@ -329,6 +385,9 @@ export async function getMentorshipHistory(req: AuthRequest, res: Response) {
         status: ma.status,
         change_reason: ma.changeReason,
         created_at: ma.createdAt,
+        ...(ma.departmentId !== undefined ? { departmentId: toIdString(ma.departmentId) || '' } : {}),
+        ...(ma.departmentCode !== undefined ? { departmentCode: ma.departmentCode } : {}),
+        ...(ma.academicYear !== undefined ? { academicYear: ma.academicYear } : {}),
         mentor_id: mentor._id ? mentor._id.toString() : '',
         employee_id: mentor.employeeId || '',
         designation: mentor.designation || '',
@@ -343,6 +402,53 @@ export async function getMentorshipHistory(req: AuthRequest, res: Response) {
   } catch (err: any) {
     console.error('getMentorshipHistory error:', err);
     return sendError(res, 'Failed to fetch mentor history.', 500);
+  }
+}
+
+/** Paginated, role-scoped MentorAssignment directory for Admin/HOD/Faculty. */
+export async function listMentorAssignments(req: AuthRequest, res: Response) {
+  try {
+    const scope = await resolveRecordScope(
+      req.user,
+      parseRecordScopeQuery(req.query as Record<string, any>)
+    );
+    const accessibleIds = await accessibleStudentIds(req.user);
+
+    const page = Math.max(1, Number.parseInt(String(req.query.page ?? '1'), 10) || 1);
+    const limit = Math.min(100, Math.max(1, Number.parseInt(String(req.query.limit ?? '20'), 10) || 20));
+    const extra: Record<string, any> = {};
+    const status = String(req.query.status ?? '').trim().toUpperCase();
+    if (status) extra.status = status;
+
+    const filter = withAccessibleStudentFilter(
+      buildRecordScopeFilter(scope, extra),
+      accessibleIds,
+      'student'
+    );
+    const [assignments, total] = await Promise.all([
+      MentorAssignment.find(filter)
+        .populate({ path: 'student', select: 'registerNumber fullName department departmentCode academicYear' })
+        .populate({ path: 'mentor', populate: { path: 'user', select: 'fullName email' } })
+        .populate('department')
+        .sort({ createdAt: -1 })
+        .skip((page - 1) * limit)
+        .limit(limit)
+        .lean(),
+      MentorAssignment.countDocuments(filter),
+    ]);
+
+    return sendSuccess(res, {
+      assignments,
+      total,
+      page,
+      limit,
+      pages: Math.max(1, Math.ceil(total / limit)),
+    });
+  } catch (err: any) {
+    const scoped = scopeErrorMessage(err);
+    if (scoped) return sendError(res, scoped.message, scoped.statusCode);
+    console.error('listMentorAssignments error:', err);
+    return sendError(res, 'Failed to fetch mentor assignments.', 500);
   }
 }
 
@@ -381,35 +487,74 @@ export async function exportMentorMenteesExcel(req: AuthRequest, res: Response) 
       return sendError(res, 'Target mentor ID could not be identified.', 400);
     }
 
+    // Normalise employee-id / user-id inputs to the stored Faculty _id so the
+    // assignment filter and the shared export service agree on one mentor.
+    if (targetMentorId !== 'ALL') {
+      const faculty = isValidId(targetMentorId)
+        ? await Faculty.findById(targetMentorId)
+        : await Faculty.findOne({
+            $or: [{ employeeId: targetMentorId }, { user: targetMentorId }],
+          });
+      if (!faculty) {
+        return sendError(res, 'Mentor not found', 404);
+      }
+      targetMentorId = faculty._id.toString();
+    }
+
     // A HOD may only export a mentor who belongs to their own department; the
     // shared export would otherwise hand any department head another
     // department's full mentee Excel with personal and academic data.
     if (req.user?.role === ROLES.HOD && req.user.departmentId && targetMentorId !== 'ALL') {
-      const targetFaculty = isValidId(targetMentorId)
-        ? await Faculty.findById(targetMentorId)
-        : await Faculty.findOne({ employeeId: targetMentorId });
+      const targetFaculty = await Faculty.findById(targetMentorId);
       if (!targetFaculty || toIdString(targetFaculty.department) !== req.user.departmentId) {
         return sendError(res, 'Mentor not found', 404);
       }
     }
 
-    const requestedYear = req.query.academicYear as string;
+    const scope = await resolveRecordScope(
+      req.user,
+      parseRecordScopeQuery(req.query as Record<string, any>)
+    );
+    const accessibleIds = await accessibleStudentIds(req.user);
     const format = String(req.query.format || 'xlsx').trim().toLowerCase();
 
+    const rawYear = String(req.query.year ?? '').trim();
+    const year = rawYear ? Number(rawYear) : undefined;
+    if (rawYear && (!Number.isInteger(year) || year! < 1 || year! > 4)) {
+      return sendError(res, 'year must be a number between 1 and 4.', 400);
+    }
+    const section = String(req.query.section ?? '').trim().toUpperCase();
+
+    const assignmentExtra: Record<string, any> = { status: 'ACTIVE' };
+    if (targetMentorId !== 'ALL') assignmentExtra.mentor = targetMentorId;
+    const assignmentFilter = withAccessibleStudentFilter(
+      buildRecordScopeFilter(scope, assignmentExtra),
+      accessibleIds,
+      'student'
+    );
+    const studentFilter: Record<string, any> = {};
+    if (year !== undefined) studentFilter.year = year;
+    if (section) studentFilter.section = section;
+
     if (format === 'csv' || format === 'pdf') {
-      const isAll = targetMentorId === 'ALL';
-      const assignFilter: any = { status: 'ACTIVE' };
-      if (!isAll) assignFilter.mentor = targetMentorId;
-      const assignments = await MentorAssignment.find(assignFilter).populate('student mentor').lean();
+      const assignments = (await MentorAssignment.find(assignmentFilter)
+        .populate('student mentor department')
+        .lean()).filter((a: any) => matchesRecordScope(a, scope));
       if (assignments.length === 0) {
-        return sendError(res, 'No mentees are currently assigned to you.', 404);
+        return sendError(res, 'No mentees match the requested filters.', 404);
       }
       const studentIds = assignments.map((a: any) => a.student?._id || a.student);
-      const students = await Student.find({ _id: { $in: studentIds } }).populate('department batch').sort({ registerNumber: 1 }).lean();
+      const students = await Student.find({ _id: { $in: studentIds }, ...studentFilter })
+        .populate('department batch')
+        .sort({ registerNumber: 1 })
+        .lean();
+      if (students.length === 0) {
+        return sendError(res, 'No mentees match the requested filters.', 404);
+      }
 
       const table: UniversalExportTable = {
         title: 'Assigned Mentees Roster',
-        subtitle: `Academic Year: ${requestedYear || 'Current'}`,
+        subtitle: `Academic Year: ${scope.academicYear || 'Current'}`,
         columns: [
           'Register Number',
           'Student Name',
@@ -438,13 +583,21 @@ export async function exportMentorMenteesExcel(req: AuthRequest, res: Response) 
           mentorId: targetMentorId,
           menteeCount: students.length,
           format,
+          departmentId: scope.departmentId,
+          departmentCode: scope.departmentCode,
+          academicYear: scope.academicYear,
+          year,
+          section: section || undefined,
         },
         req,
       });
 
       return await sendUniversalExport(res, table, format, 'Mentor_Mentees_Roster');
     }
-    const result = await generateMentorMenteesExcel(targetMentorId, requestedYear);
+    const result = await generateMentorMenteesExcel(targetMentorId, scope.academicYear, {
+      assignmentFilter,
+      studentFilter,
+    });
 
     if (result.count === 0 || !result.buffer) {
       return sendError(res, 'No mentees are currently assigned to you.', 404);
@@ -476,6 +629,8 @@ export async function exportMentorMenteesExcel(req: AuthRequest, res: Response) 
 
     return res.status(200).send(result.buffer);
   } catch (err: any) {
+    const scoped = scopeErrorMessage(err);
+    if (scoped) return sendError(res, scoped.message, scoped.statusCode);
     console.error('exportMentorMenteesExcel error:', err);
     return sendError(res, 'Failed to generate mentor mentee Excel report.', 500);
   }

@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import {
   getCounsellingRecords,
+  getAllCounsellingRecords,
   createCounsellingRecord,
   updateCounsellingRecord,
   removeCounsellingEvidence,
@@ -142,6 +143,15 @@ router.delete(
 // ungated /evidence/saturday + shared evidence helpers above, so they keep
 // working when this feature is hidden.
 // ---------------------------------------------------------------------------
+
+// 5c. Role-scoped mentoring-record ledger. Declared BEFORE `/:studentId` so
+// "records" is never swallowed by the dynamic student route.
+router.get(
+  '/records',
+  requireFiveDomainMentoring,
+  authorize(ROLES.ADMIN, ROLES.HOD, ROLES.FACULTY, ROLES.PRINCIPAL),
+  getAllCounsellingRecords
+);
 
 // 6. Mentoring records for a student
 router.get('/:studentId', requireFiveDomainMentoring, getCounsellingRecords);
