@@ -687,30 +687,20 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({ currentTab, 
       {currentTab === 'overview' && (
         <div>
           {/* Welcome Banner */}
-          <div
-            className="card student-hero"
-            style={{
-              marginBottom: '1.5rem',
-              backgroundColor: '#0B2545',
-              backgroundImage: 'linear-gradient(135deg, #0B2545 0%, #13315C 100%)',
-              color: '#ffffff',
-              border: 'none',
-              padding: '1.75rem',
-            }}
-          >
+          <div className="card student-hero" style={{ marginBottom: '1.5rem' }}>
             <div className="student-hero-row">
               <div className="student-hero-text">
-                <span className="badge badge-warning" style={{ marginBottom: '8px' }}>
+                <span className="badge badge-warning">
                   Permanent Institutional Record
                 </span>
-                <h2 style={{ fontSize: '1.5rem', fontWeight: 800, margin: '4px 0' }}>
-                  Welcome, {profile?.full_name}
+                <h2 className="student-hero-title">
+                  Welcome, <span className="student-hero-name">{profile?.full_name}</span>
                 </h2>
-                <div style={{ fontSize: '0.875rem', color: '#CBD5E1', display: 'flex', gap: '0.75rem', flexWrap: 'wrap' }}>
+                <div className="student-hero-meta">
                   <span>Register No: <strong>{profile?.register_number}</strong></span>
-                  <span>•</span>
+                  <span className="student-hero-sep" aria-hidden="true">•</span>
                   <span>{profile?.department_name}</span>
-                  <span>•</span>
+                  <span className="student-hero-sep" aria-hidden="true">•</span>
                   <span>Batch {profile?.batch_name}</span>
                 </div>
               </div>

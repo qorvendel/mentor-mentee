@@ -167,6 +167,25 @@ export interface AdminHodManagementData {
   summary: { total: number; active: number; inactive: number };
 }
 
+/** Principal Management tab — one row per independent PRINCIPAL account. */
+export interface AdminPrincipalManagementRow {
+  id: string;
+  username: string;
+  full_name: string;
+  email: string;
+  is_active: 0 | 1;
+  must_change_password: boolean;
+  last_login_at: string | null;
+  created_at: string | null;
+  /** One-time hand-off from create/reset; never stored on the row. */
+  temporaryPassword?: string;
+}
+
+export interface AdminPrincipalManagementData {
+  principals: AdminPrincipalManagementRow[];
+  summary: { total: number; active: number; inactive: number };
+}
+
 /** One row per department, including departments with no students. */
 export interface AdminDepartmentRow {
   departmentId: string;
@@ -3778,6 +3797,38 @@ export const api = {
       request<{ id: string; username: string; fullName: string }>(`/admin/hods/${hodId}`, {
         method: 'DELETE',
       }),
+
+    // Principal Management — Admin-only account surface. Multiple independent
+    // PRINCIPAL users share the same dashboard/permissions; these endpoints only
+    // manage their identities and credentials. The server never returns a
+    // password except the one-time temporary value on create/reset.
+    getPrincipals: () => request<AdminPrincipalManagementData>('/admin/principals'),
+    createPrincipal: (data: {
+      fullName: string;
+      email: string;
+      username?: string;
+      password?: string;
+      isActive?: boolean;
+    }) => request<AdminPrincipalManagementRow>('/admin/principals', {
+      method: 'POST',
+      body: JSON.stringify(data),
+    }),
+    updatePrincipal: (
+      principalId: string,
+      data: { fullName?: string; email?: string; isActive?: boolean }
+    ) => request<AdminPrincipalManagementRow>(`/admin/principals/${principalId}`, {
+      method: 'PUT',
+      body: JSON.stringify(data),
+    }),
+    setPrincipalStatus: (principalId: string, isActive: boolean) =>
+      request<AdminPrincipalManagementRow>(`/admin/principals/${principalId}/status`, {
+        method: 'PATCH',
+        body: JSON.stringify({ isActive }),
+      }),
+    resetPrincipalPassword: (principalId: string) =>
+      request<AdminPrincipalManagementRow>(`/admin/principals/${principalId}/reset-password`, {
+        method: 'POST',
+      }),
   },
 
   /**
@@ -3861,7 +3912,7 @@ export const api = {
       request('/students/identity-edit-request/my'),
     /** Year and Section are the ONLY academic fields a student edits directly. */
     getMonthlyAttendance: (studentId: string) =>
-      request<{ records: MonthlyAttendanceRecord[]; summary: any }>(`/students/${studentId}/attendance/monthly`),
+      request<{ records: MonthlyAttendanceRecord[]; summary: any }>(`/students/${studentId}/monthly-attendance`),
     updateYearSection: (id: string, data: { year?: number; section?: string }) =>
       request(`/students/${id}/year-section`, { method: 'PUT', body: JSON.stringify(data) }),
   },
@@ -5100,7 +5151,7 @@ return { success: true, filename: fileName };
         const q = new URLSearchParams({ year: String(params.year), section: params.section });
         if (params.academicYear) q.set('academicYear', params.academicYear);
         if (params.month) q.set('month', params.month);
-        return request<ClassAttendanceRecordsResponse>(`/hod/class-management/attendance?${q.toString()}`);
+        return request<ClassAttendanceRecordsResponse>(`/hod/class-management/attendance/records?${q.toString()}`);
       },
       downloadTemplate: async (params: { year: number; section: string; academicYear?: string; month?: string }) => {
         const q = new URLSearchParams({ year: String(params.year), section: params.section });

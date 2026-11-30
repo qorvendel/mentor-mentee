@@ -26,6 +26,13 @@ import {
   deleteHod,
 } from './admin-hod.controller.js';
 import {
+  getPrincipalList,
+  createPrincipal,
+  updatePrincipal,
+  setPrincipalStatus,
+  resetPrincipalPassword,
+} from './admin-principal.controller.js';
+import {
   getActiveArrearsDetails,
   getMentoringSessionsDetails,
   getUploadedDocumentsDetails,
@@ -107,6 +114,17 @@ router.post('/hods', authorize(ROLES.ADMIN), createHod);
 router.put('/hods/:hodId', authorize(ROLES.ADMIN), updateHod);
 router.patch('/hods/:hodId/status', authorize(ROLES.ADMIN), setHodStatus);
 router.delete('/hods/:hodId', authorize(ROLES.ADMIN), deleteHod);
+
+// Principal Account Management — multiple independent PRINCIPAL users share
+// the same read-only role surface. Strictly ADMIN: a Principal must never be
+// able to mint, edit, reactivate or reset another Principal account. Each
+// controller also re-checks the role as defence in depth. There is deliberately
+// no delete route: deactivation preserves audit accountability.
+router.get('/principals', authorize(ROLES.ADMIN), getPrincipalList);
+router.post('/principals', authorize(ROLES.ADMIN), createPrincipal);
+router.put('/principals/:principalId', authorize(ROLES.ADMIN), updatePrincipal);
+router.patch('/principals/:principalId/status', authorize(ROLES.ADMIN), setPrincipalStatus);
+router.post('/principals/:principalId/reset-password', authorize(ROLES.ADMIN), resetPrincipalPassword);
 
 // Mentor/Mentee Assignment Management
 router.get('/mentors/:mentorId/mentees', authorize(ROLES.ADMIN, ROLES.HOD), getMenteesByMentor);

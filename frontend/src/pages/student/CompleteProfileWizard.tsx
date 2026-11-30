@@ -240,7 +240,7 @@ export const CompleteProfileWizard: React.FC<CompleteProfileWizardProps> = ({ on
   ];
 
   return (
-    <div className="wizard-container">
+    <div className="wizard-container platform-app detail-route-shell">
       {/* ── Header ── */}
       <PageHeader
         eyebrow="Student"

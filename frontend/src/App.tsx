@@ -67,6 +67,21 @@ const PortalFallback: React.FC = () => (
 );
 
 
+interface DirectRouteShellProps {
+  pageLabel: string;
+  children: React.ReactNode;
+}
+
+/** Direct detail/profile routes stay outside the dashboard rail, but they still
+ *  need the shared institutional header. Their existing page-level back buttons
+ *  remain the navigation path home, so no drawer state is introduced here. */
+const DirectRouteShell: React.FC<DirectRouteShellProps> = ({ pageLabel, children }) => (
+  <>
+    <Navbar pageLabel={pageLabel} />
+    {children}
+  </>
+);
+
 export const App: React.FC = () => {
   const { user, isAuthenticated, isLoading, refreshUser } = useAuth();
   const { fiveDomainMentoringEnabled } = useFeatureFlags();
@@ -77,12 +92,14 @@ export const App: React.FC = () => {
 
   // Keep the Principal on a valid read-only tab: the app-wide default `overview`
   // is not part of the Principal's surface, so normalise it to the college
-  // dashboard. (PrincipalDashboard also guards this, but doing it here keeps the
-  // sidebar highlight and topbar label in sync.)
+  // dashboard. `internal-marks` is a valid Principal tab even though it does not
+  // use the `mentoring-` prefix. (PrincipalDashboard also guards this, but doing
+  // it here keeps the sidebar highlight and topbar label in sync.)
   useEffect(() => {
     if (
       user?.role === 'PRINCIPAL' &&
       !currentTab.startsWith('mentoring-') &&
+      currentTab !== 'internal-marks' &&
       currentTab !== 'snh-overview' &&
       currentTab !== 'notifications'
     ) {
@@ -212,7 +229,11 @@ export const App: React.FC = () => {
 
   if (isProfileIncomplete && !justCompletedProfile) {
     return (
-      <div className="app-container" style={{ display: 'flex', flexDirection: 'column', minHeight: '100vh' }}>
+      <div
+        className="app-container platform-app"
+        data-role={user?.role || 'UNKNOWN'}
+        style={{ display: 'flex', flexDirection: 'column', minHeight: '100vh' }}
+      >
         <Navbar />
         <main className="main-content" style={{ padding: '2rem 1.5rem', backgroundColor: 'var(--bg-page)' }}>
           <Suspense fallback={<DashboardSkeleton />}>
@@ -248,7 +269,11 @@ export const App: React.FC = () => {
   }
 
   const MainDashboardLayout = (
-    <div className="app-container" style={{ display: 'flex', flexDirection: 'column', minHeight: '100vh' }}>
+    <div
+      className="app-container platform-app"
+      data-role={user?.role || 'UNKNOWN'}
+      style={{ display: 'flex', flexDirection: 'column', minHeight: '100vh' }}
+    >
       {/* First focusable element: keyboard users can jump straight past the
           header + sidebar navigation to the page content. */}
       <a className="skip-link" href="#main-content">Skip to main content</a>
@@ -287,17 +312,21 @@ export const App: React.FC = () => {
       <Route
         path="/students/:id"
         element={
-          <Suspense fallback={<DashboardSkeleton />}>
-            <StudentRouteView />
-          </Suspense>
+          <DirectRouteShell pageLabel="Student Details">
+            <Suspense fallback={<DashboardSkeleton />}>
+              <StudentRouteView />
+            </Suspense>
+          </DirectRouteShell>
         }
       />
       <Route
         path="/mentor/:id"
         element={
-          <Suspense fallback={<DashboardSkeleton />}>
-            <MentorViewWrapper />
-          </Suspense>
+          <DirectRouteShell pageLabel="Faculty Mentor Details">
+            <Suspense fallback={<DashboardSkeleton />}>
+              <MentorViewWrapper />
+            </Suspense>
+          </DirectRouteShell>
         }
       />
 
@@ -307,9 +336,11 @@ export const App: React.FC = () => {
       <Route
         path="/about"
         element={
-          <Suspense fallback={<DashboardSkeleton />}>
-            <AboutUsPage />
-          </Suspense>
+          <DirectRouteShell pageLabel="About KSRCE">
+            <Suspense fallback={<DashboardSkeleton />}>
+              <AboutUsPage />
+            </Suspense>
+          </DirectRouteShell>
         }
       />
 
@@ -317,17 +348,21 @@ export const App: React.FC = () => {
       <Route
         path="/profile-settings"
         element={
-          <Suspense fallback={<DashboardSkeleton />}>
-            <ProfileSettingsPage />
-          </Suspense>
+          <DirectRouteShell pageLabel="Profile Settings">
+            <Suspense fallback={<DashboardSkeleton />}>
+              <ProfileSettingsPage />
+            </Suspense>
+          </DirectRouteShell>
         }
       />
       <Route
         path="/settings"
         element={
-          <Suspense fallback={<DashboardSkeleton />}>
-            <ProfileSettingsPage />
-          </Suspense>
+          <DirectRouteShell pageLabel="Profile Settings">
+            <Suspense fallback={<DashboardSkeleton />}>
+              <ProfileSettingsPage />
+            </Suspense>
+          </DirectRouteShell>
         }
       />
 

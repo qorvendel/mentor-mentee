@@ -36,7 +36,7 @@ export const MentorNotFound: React.FC<MentorNotFoundProps> = ({
     <ErrorStateLayout
       title="Mentor Not Found"
       message="The requested mentor profile could not be found."
-      icon={<GraduationCap size={32} color="#D97706" />}
+      icon={<GraduationCap size={32} style={{ color: 'var(--tone-warning-fg)' }} />}
       primaryAction={{
         label: 'Back to Faculty',
         onClick: handleBackToFaculty,

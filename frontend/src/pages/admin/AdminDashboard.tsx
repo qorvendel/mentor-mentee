@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useRef } from 'react';
+import React, { useId, useState, useEffect, useCallback, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { api, ApiError, STUDENT_PAGE_SIZES } from '../../api/client';
 import { useToast } from '../../context/ToastContext';
@@ -12,6 +12,7 @@ import { PageHeader } from '../../components/common/PageHeader';
 import { StatDetailsModal, type StatCardKey } from '../../components/admin/StatDetailsModal';
 import { AdminMentoringDashboard } from './AdminMentoringDashboard';
 import { AdminHodManagement } from './AdminHodManagement';
+import { AdminPrincipalManagement } from './AdminPrincipalManagement';
 import { AdminInternalMarks } from './AdminInternalMarks';
 import { AdminSubjectManagement } from './AdminSubjectManagement';
 import { AdminStudentDocuments } from './AdminStudentDocuments';
@@ -40,13 +41,13 @@ import { ScopeFilterBar, type ScopeSelection, type DepartmentOption } from '../.
 import { renderBloodGroupOptions, normalizeBloodGroup } from '../../utils/bloodGroup';
 import {
   DashboardSkeleton,
-  StudentsSkeleton,
   FacultySkeleton,
   ReportsSkeleton,
 } from '../../components/common/SkeletonLoader';
 import { NetworkErrorState } from '../error/NetworkErrorState';
 import { ServiceUnavailableState } from '../error/ServiceUnavailableState';
 import { ServerErrorState } from '../error/ServerErrorState';
+import './AdminStudentsManagement.css';
 import {
   Users,
   GraduationCap,
@@ -84,12 +85,98 @@ import {
   ChevronRight,
   AlertTriangle,
   ArrowRightLeft,
+  Building2,
+  RotateCcw,
+  SlidersHorizontal,
+  UserX,
 } from 'lucide-react';
 
 interface AdminDashboardProps {
   currentTab: string;
   onSelectTab: (tab: string) => void;
 }
+
+/**
+ * UI-only presentation helpers for the Student Master directory. Every figure
+ * shown by these components comes from the existing student/department APIs;
+ * no placeholder or invented institutional data is introduced.
+ */
+interface StudentDirectorySummary {
+  total: number;
+  active: number;
+  inactive: number;
+  departments: number;
+}
+
+/** Derive the four directory metrics from the full roster returned by the API. */
+const buildStudentDirectorySummary = (rows: any[]): StudentDirectorySummary => {
+  const active = rows.filter((row) => row.is_active === 1 || row.isActive === true).length;
+  const departments = new Set(
+    rows
+      .map((row) => row.department_id || row.departmentId || row.department_code || '')
+      .filter(Boolean)
+  ).size;
+  return {
+    total: rows.length,
+    active,
+    inactive: rows.length - active,
+    departments,
+  };
+};
+
+const StudentDirectorySkeleton: React.FC = () => (
+  <div className="asm-page" aria-busy="true" aria-label="Loading student management">
+    <div className="asm-skeleton-heading">
+      <Skeleton height="0.8rem" width="9rem" borderRadius="4px" />
+      <Skeleton height="2rem" width="19rem" borderRadius="8px" />
+      <Skeleton height="0.95rem" width="30rem" borderRadius="6px" />
+    </div>
+    <div className="asm-summary-grid">
+      {Array.from({ length: 4 }).map((_, index) => (
+        <Skeleton key={index} variant="card" height="132px" borderRadius="14px" />
+      ))}
+    </div>
+    <Skeleton height="112px" borderRadius="14px" style={{ marginBottom: '1.25rem' }} />
+    <Skeleton variant="table" rows={7} borderRadius="14px" />
+  </div>
+);
+
+const studentInitials = (value?: string): string => {
+  const parts = (value || '').trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return '?';
+  return parts.slice(0, 2).map((part) => part[0]).join('').toUpperCase();
+};
+
+const studentAvatarTone = (value?: string): string => {
+  const seed = value || '';
+  let hash = 0;
+  for (let i = 0; i < seed.length; i += 1) hash = (hash * 31 + seed.charCodeAt(i)) % 997;
+  return `asm-avatar-${hash % 5}`;
+};
+
+const StudentSummaryCard: React.FC<{
+  label: string;
+  value: number | null;
+  note: string;
+  icon: React.ReactNode;
+  tone: 'navy' | 'green' | 'slate' | 'gold';
+  loading: boolean;
+}> = ({ label, value, note, icon, tone, loading }) => (
+  <article className={`asm-summary-card asm-summary-${tone}`} aria-live="polite">
+    <div className="asm-summary-top">
+      <span className="asm-summary-icon" aria-hidden="true">{icon}</span>
+      <span className="asm-summary-label">{label}</span>
+    </div>
+    <div className="asm-summary-value">
+      {loading ? (
+        <Skeleton height="1.75rem" width="4.5rem" borderRadius="6px" />
+      ) : (
+        value === null ? '—' : value.toLocaleString()
+      )}
+    </div>
+    <span className="asm-summary-note">{note}</span>
+  </article>
+);
 
 export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSelectTab }) => {
   const toast = useToast();
@@ -159,8 +246,15 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
     academicYear: '',
   });
   const [directoryBatch, setDirectoryBatch] = useState('');
+  const [directoryYear, setDirectoryYear] = useState('');
+  const [directorySection, setDirectorySection] = useState('');
+  const [directoryStatus, setDirectoryStatus] = useState('');
   const [directoryLoading, setDirectoryLoading] = useState(false);
   const [directoryError, setDirectoryError] = useState<string | null>(null);
+  const [directorySummary, setDirectorySummary] = useState<StudentDirectorySummary | null>(null);
+  const [directorySummaryLoading, setDirectorySummaryLoading] = useState(false);
+  const directorySummaryRequest = useRef(0);
+  const directoryFilterHeadingId = useId();
 
   // Faculty / Mentor Master and the meetings monitor keep their own scope.
   const [facultyScope, setFacultyScope] = useState<ScopeSelection>({
@@ -183,6 +277,33 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
     name: d.name,
     code: d.code,
   }));
+
+  /**
+   * Department label for a faculty row in the Mentor Assignment desk.
+   *
+   * `GET /api/admin/faculty` resolves each faculty member's department against
+   * the master and returns `department_name` / `department_code`; it does NOT
+   * return `dept_name`, which is why that column rendered blank. If a row has a
+   * stale department reference, resolve its id against the department master
+   * that is already loaded on this page. Never fall back to a guessed code.
+   */
+  const facultyDepartmentLabel = (f: any): string => {
+    const name = String(f?.department_name ?? '').trim();
+    const code = String(f?.department_code ?? f?.departmentCode ?? '').trim();
+    if (name && code && code.toUpperCase() !== name.toUpperCase()) return `${name} (${code})`;
+    if (name || code) return name || code;
+
+    const id = String(f?.department_id ?? f?.departmentId ?? '').trim();
+    const master = id
+      ? departments.find((d: any) => String(d?.id ?? d?._id ?? '') === id)
+      : undefined;
+    const masterName = String(master?.name ?? '').trim();
+    const masterCode = String(master?.code ?? '').trim();
+    if (masterName && masterCode && masterCode.toUpperCase() !== masterName.toUpperCase()) {
+      return `${masterName} (${masterCode})`;
+    }
+    return masterName || masterCode || 'Not Assigned';
+  };
 
   /** Drop blank scope values so endpoints can keep their unfiltered default. */
   const scopeParams = (scope: ScopeSelection): Record<string, string> => ({
@@ -251,7 +372,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
     setMentoringPage(1);
   }, []);
 
-  // Search and the department/batch filters are resolved by the API so that they
+  // Search and every directory filter are resolved by the API so that they
   // cover the whole dataset, not just the rows already on screen. The backend
   // returns the real `total` from countDocuments(), which drives both the header
   // count and the "Showing X-Y of Z students" range.
@@ -268,8 +389,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
       if (directoryScope.departmentCode) params.departmentCode = directoryScope.departmentCode;
       if (directoryScope.academicYear) params.academicYear = directoryScope.academicYear;
       if (directoryBatch) params.batchId = directoryBatch;
-      // NOTE: `isActive` is deliberately never sent - inactive/deactivated
-      // students must stay visible because no explicit filter is selected.
+      if (directoryYear) params.year = directoryYear;
+      if (directorySection) params.section = directorySection;
+      // Status is only sent when the user explicitly selects one, so the default
+      // view continues to show both active and inactive student accounts.
+      if (directoryStatus) params.isActive = directoryStatus;
 
       const res = await api.students.list(params);
       if (res.success) {
@@ -301,6 +425,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
     directoryScope.departmentCode,
     directoryScope.academicYear,
     directoryBatch,
+    directoryYear,
+    directorySection,
+    directoryStatus,
   ]);
 
   // Debounce the search box so typing does not fire a request per keystroke.
@@ -320,6 +447,50 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
   // "Showing X-Y of Z students" bounds.
   const directoryFrom = directoryTotal === 0 ? 0 : (directoryPage - 1) * directoryLimit + 1;
   const directoryTo = Math.min(directoryPage * directoryLimit, directoryTotal);
+
+  // Year and section options come from the already-loaded API roster. No hard-coded
+  // academic structure is introduced by this presentation layer; a selected value
+  // is kept in the list even if the current roster no longer contains it.
+  const directoryYearOptions = Array.from(
+    new Set([
+      ...students.map((s: any) => Number(s.year)),
+      ...directoryRows.map((s: any) => Number(s.year)),
+      ...(directoryYear ? [Number(directoryYear)] : []),
+    ])
+  )
+    .filter((year: number) => Number.isInteger(year) && year >= 1 && year <= 4)
+    .sort((a: number, b: number) => a - b);
+  const directorySectionOptions = Array.from(
+    new Set([
+      ...students.map((s: any) => String(s.section || '').trim().toUpperCase()),
+      ...directoryRows.map((s: any) => String(s.section || '').trim().toUpperCase()),
+      ...(directorySection ? [directorySection.toUpperCase()] : []),
+    ])
+  )
+    .filter(Boolean)
+    .sort();
+
+  const hasDirectoryFilters = Boolean(
+    directorySearchInput ||
+      directoryScope.departmentId ||
+      directoryScope.departmentCode ||
+      directoryScope.academicYear ||
+      directoryBatch ||
+      directoryYear ||
+      directorySection ||
+      directoryStatus
+  );
+
+  const clearAllDirectoryFilters = useCallback(() => {
+    setDirectorySearchInput('');
+    setDirectorySearch('');
+    setDirectoryScope({ departmentId: '', departmentCode: '', academicYear: '' });
+    setDirectoryBatch('');
+    setDirectoryYear('');
+    setDirectorySection('');
+    setDirectoryStatus('');
+    setDirectoryPage(1);
+  }, []);
 
   // Identity Edit Requests
   const [identityEditRequests, setIdentityEditRequests] = useState<any[]>([]);
@@ -517,7 +688,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
       // No `limit` => the API returns the complete roster, not a truncated page.
       // This feeds the non-directory tabs (assignment, reassignment,
       // counselling, meetings, notifications, documents).
-      if (studentsRes.success) setStudents(studentsRes.data?.students || []);
+      if (studentsRes.success) {
+        const roster = studentsRes.data?.students || [];
+        setStudents(roster);
+        // The directory cards read only this unfiltered, un-paginated roster.
+        setDirectorySummary(buildStudentDirectorySummary(roster));
+        setDirectorySummaryLoading(false);
+      }
       if (facultyRes.success) setFaculty(facultyRes.data);
       if (editReqsRes.success && editReqsRes.data) setIdentityEditRequests(editReqsRes.data);
       if (deptsRes.success) {
@@ -549,6 +726,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
     } catch (err: any) {
       console.error('Failed to load admin data:', err);
       setLoadError(err instanceof ApiError ? err : new ApiError(500, err?.message));
+      setDirectorySummary(null);
+      setDirectorySummaryLoading(false);
     } finally {
       setLoading(false);
     }
@@ -557,6 +736,35 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
   useEffect(() => {
     loadData();
   }, []);
+
+  /** Populate the summary cards if the shell was first opened on another tab. */
+  const loadDirectorySummary = useCallback(async () => {
+    const requestId = directorySummaryRequest.current + 1;
+    directorySummaryRequest.current = requestId;
+    setDirectorySummaryLoading(true);
+    try {
+      const res = await api.students.list();
+      if (requestId !== directorySummaryRequest.current) return;
+      if (res.success) {
+        const roster = res.data?.students || [];
+        setStudents(roster);
+        setDirectorySummary(buildStudentDirectorySummary(roster));
+      } else {
+        setDirectorySummary(null);
+      }
+    } catch (err: any) {
+      console.error('Failed to load student summary:', err);
+      if (requestId === directorySummaryRequest.current) setDirectorySummary(null);
+    } finally {
+      if (requestId === directorySummaryRequest.current) setDirectorySummaryLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (currentTab !== 'students' || loading || loadError) return;
+    if (directorySummary || directorySummaryRequest.current > 0) return;
+    loadDirectorySummary();
+  }, [currentTab, loading, loadError, directorySummary, loadDirectorySummary]);
 
   // ── Global "Delete All Documents" (Admin only) ────────────────────────────
   const [showDeleteAllDocsModal, setShowDeleteAllDocsModal] = useState(false);
@@ -875,6 +1083,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
     ...(directorySearch ? { search: directorySearch } : {}),
     ...scopeParams(directoryScope),
     ...(directoryBatch ? { batchId: directoryBatch } : {}),
+    ...(directoryYear ? { year: directoryYear } : {}),
+    ...(directorySection ? { section: directorySection } : {}),
+    ...(directoryStatus ? { isActive: directoryStatus } : {}),
   });
 
   /**
@@ -1043,7 +1254,16 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
   useEffect(() => {
     studentSelection.clear();
     setStudentEligibleTotal(null);
-  }, [directorySearch, directoryScope.departmentId, directoryScope.departmentCode, directoryScope.academicYear, directoryBatch]);
+  }, [
+    directorySearch,
+    directoryScope.departmentId,
+    directoryScope.departmentCode,
+    directoryScope.academicYear,
+    directoryBatch,
+    directoryYear,
+    directorySection,
+    directoryStatus,
+  ]);
 
   // The faculty / mentor search narrows the eligible population the same way, so
   // any prior selection would refer to rows that are now hidden: clear it on
@@ -1089,6 +1309,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
   // HOD Management tab. Also self-loading, so render before the gates too.
   if (currentTab === 'hod-management') {
     return <AdminHodManagement />;
+  }
+
+  // Principal Management tab. Multiple independent PRINCIPAL accounts share
+  // the same dashboard; this surface only manages their identities/credentials.
+  if (currentTab === 'principal-management') {
+    return <AdminPrincipalManagement />;
   }
 
   // Early Warning System — consolidated at-risk dashboard (own loader/error
@@ -1155,7 +1381,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
   }
 
   if (loading) {
-    if (currentTab === 'students') return <StudentsSkeleton />;
+    if (currentTab === 'students') return <StudentDirectorySkeleton />;
     if (currentTab === 'faculty') return <FacultySkeleton />;
     if (currentTab === 'reports') return <ReportsSkeleton />;
     return <DashboardSkeleton />;
@@ -1400,41 +1626,122 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
 
       {/* Student Master Tab */}
       {currentTab === 'students' && (
-        <div>
-          <PageHeader
-            eyebrow="Administration"
-            title={`Institutional Student Directory (${directoryTotal.toLocaleString()} Students)`}
-            actions={
-              <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                <ExportDropdown
-                  onExport={async (fmt) => {
-                    await api.reports.exportStudents({ format: fmt, ...scopeParams(directoryScope) });
-                  }}
-                  label="Export Students"
-                />
-                <button className="btn btn-primary btn-sm" onClick={() => setShowAddStudentModal(true)}>
-                  <Plus size={16} /> Add Student with Permanent ID
+        <div className="asm-page">
+          <div className="asm-header-wrap">
+            <PageHeader
+              eyebrow="Administration / Student Master"
+              title="Students Management"
+              subtitle={
+                <span>
+                  Manage student records, account status and academic placement.{' '}
+                  <strong className="asm-header-count">
+                    {directoryTotal.toLocaleString()} {directoryTotal === 1 ? 'record' : 'records'}
+                  </strong>{' '}
+                  in the current view.
+                </span>
+              }
+              actions={
+                <div className="asm-header-actions">
+                  <ExportDropdown
+                    onExport={async (fmt) => {
+                      await api.reports.exportStudents({ format: fmt, ...scopeParams(directoryScope) });
+                    }}
+                    label="Export Students"
+                  />
+                  <button
+                    className="btn btn-primary btn-sm"
+                    title="Add Student with Permanent ID"
+                    onClick={() => setShowAddStudentModal(true)}
+                  >
+                    <Plus size={16} /> Add Student
+                  </button>
+                </div>
+              }
+            />
+          </div>
+
+          {/* Directory metrics. Every value comes from the unfiltered roster
+              already returned by the students API. */}
+          <div className="asm-summary-grid" aria-label="Student directory summary">
+            <StudentSummaryCard
+              label="Total Students"
+              value={directorySummary?.total ?? null}
+              note="All registered student accounts"
+              icon={<Users size={18} />}
+              tone="navy"
+              loading={directorySummaryLoading}
+            />
+            <StudentSummaryCard
+              label="Active Students"
+              value={directorySummary?.active ?? null}
+              note="Accounts enabled for login"
+              icon={<UserCheck size={18} />}
+              tone="green"
+              loading={directorySummaryLoading}
+            />
+            <StudentSummaryCard
+              label="Inactive Students"
+              value={directorySummary?.inactive ?? null}
+              note="Accounts currently disabled"
+              icon={<UserX size={18} />}
+              tone="slate"
+              loading={directorySummaryLoading}
+            />
+            <StudentSummaryCard
+              label="Department Coverage"
+              value={directorySummary?.departments ?? null}
+              note="Departments represented in roster"
+              icon={<Building2 size={18} />}
+              tone="gold"
+              loading={directorySummaryLoading}
+            />
+          </div>
+
+          {/* Search and filters are resolved by the API over the full dataset. */}
+          <section className="asm-filter-panel" aria-labelledby={directoryFilterHeadingId}>
+            <div className="asm-filter-heading">
+              <div className="asm-filter-title">
+                <SlidersHorizontal size={16} aria-hidden="true" />
+                <h2 id={directoryFilterHeadingId}>Directory filters</h2>
+              </div>
+              {hasDirectoryFilters && (
+                <button
+                  type="button"
+                  className="asm-clear-filters"
+                  onClick={clearAllDirectoryFilters}
+                >
+                  <RotateCcw size={14} /> Clear all filters
                 </button>
-              </div>
-            }
-          />
+              )}
+            </div>
+            <div className="asm-filter-grid">
+              <label className="asm-field asm-search-field">
+                <span className="asm-field-label">Search students</span>
+                <span className="asm-input-shell">
+                  <Search size={16} aria-hidden="true" />
+                  <input
+                    type="search"
+                    className="form-control"
+                    placeholder="Name, register number or email..."
+                    value={directorySearchInput}
+                    onChange={(e) => setDirectorySearchInput(e.target.value)}
+                    aria-label="Search students by name, register number or email"
+                  />
+                  {directorySearchInput && (
+                    <button
+                      type="button"
+                      onClick={() => setDirectorySearchInput('')}
+                      aria-label="Clear student search"
+                      title="Clear search"
+                    >
+                      <X size={14} />
+                    </button>
+                  )}
+                </span>
+              </label>
 
-          {/* Filters Bar */}
-          <div className="card" style={{ padding: '1rem', marginBottom: '1.25rem' }}>
-            <div style={{ display: 'flex', gap: '1rem', flexWrap: 'wrap' }}>
-              <div style={{ flex: 1, minWidth: '220px', position: 'relative' }}>
-                <Search size={16} style={{ position: 'absolute', left: '10px', top: '10px', color: 'var(--color-slate-400)' }} />
-                <input
-                  type="text"
-                  className="form-control"
-                  style={{ paddingLeft: '2rem' }}
-                  placeholder="Search by Name or Register Number..."
-                  value={directorySearchInput}
-                  onChange={(e) => setDirectorySearchInput(e.target.value)}
-                />
-              </div>
-
-              <div style={{ flex: '2 1 26rem', minWidth: 0 }}>
+              <div className="asm-field asm-scope-field">
+                <span className="asm-field-label">Department & academic year</span>
                 <ScopeFilterBar
                   value={directoryScope}
                   departments={scopeDepartments}
@@ -1445,44 +1752,107 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
                 />
               </div>
 
-              <select
-                className="form-control"
-                style={{ width: '150px' }}
-                value={directoryBatch}
-                onChange={(e) => {
-                  setDirectoryBatch(e.target.value);
-                  setDirectoryPage(1);
-                }}
-              >
-                <option value="">All Batches</option>
-                {batches.map((b) => (
-                  <option key={b.id} value={b.id}>{b.name}</option>
-                ))}
-              </select>
+              <label className="asm-field">
+                <span className="asm-field-label">Batch</span>
+                <select
+                  className="form-control asm-select"
+                  value={directoryBatch}
+                  onChange={(e) => {
+                    setDirectoryBatch(e.target.value);
+                    setDirectoryPage(1);
+                  }}
+                >
+                  <option value="">All batches</option>
+                  {batches.map((b) => (
+                    <option key={b.id} value={b.id}>{b.name}</option>
+                  ))}
+                </select>
+              </label>
+
+              <label className="asm-field">
+                <span className="asm-field-label">Study year</span>
+                <select
+                  className="form-control asm-select"
+                  value={directoryYear}
+                  onChange={(e) => {
+                    setDirectoryYear(e.target.value);
+                    setDirectoryPage(1);
+                  }}
+                >
+                  <option value="">All years</option>
+                  {directoryYearOptions.map((year) => (
+                    <option key={year} value={year}>Year {year}</option>
+                  ))}
+                </select>
+              </label>
+
+              <label className="asm-field">
+                <span className="asm-field-label">Section</span>
+                <select
+                  className="form-control asm-select"
+                  value={directorySection}
+                  onChange={(e) => {
+                    setDirectorySection(e.target.value);
+                    setDirectoryPage(1);
+                  }}
+                >
+                  <option value="">All sections</option>
+                  {directorySectionOptions.map((section) => (
+                    <option key={section} value={section}>Section {section}</option>
+                  ))}
+                </select>
+              </label>
+
+              <label className="asm-field">
+                <span className="asm-field-label">Account status</span>
+                <select
+                  className="form-control asm-select"
+                  value={directoryStatus}
+                  onChange={(e) => {
+                    setDirectoryStatus(e.target.value);
+                    setDirectoryPage(1);
+                  }}
+                >
+                  <option value="">All statuses</option>
+                  <option value="true">Active</option>
+                  <option value="false">Inactive</option>
+                </select>
+              </label>
             </div>
-          </div>
+          </section>
 
           {/* Bulk actions for the current selection (shown only when ≥1 row is
               selected). `Select all` resolves the whole eligible set server-side. */}
-          <BulkActionBar
-            count={studentSelection.count}
-            totalEligible={studentEligibleTotal ?? directoryTotal}
-            allSelected={
-              studentSelection.count > 0 &&
-              studentSelection.count === (studentEligibleTotal ?? directoryTotal)
-            }
-            itemNoun="student"
-            busy={bulkBusy}
-            onSelectAll={handleSelectAllStudents}
-            onClear={studentSelection.clear}
-            onDelete={() => setBulkDeleteScope('students')}
-            onDownload={handleBulkDownloadDocuments}
-          />
+          <div className="asm-bulk-region">
+            <BulkActionBar
+              count={studentSelection.count}
+              totalEligible={studentEligibleTotal ?? directoryTotal}
+              allSelected={
+                studentSelection.count > 0 &&
+                studentSelection.count === (studentEligibleTotal ?? directoryTotal)
+              }
+              itemNoun="student"
+              busy={bulkBusy}
+              onSelectAll={handleSelectAllStudents}
+              onClear={studentSelection.clear}
+              onDelete={() => setBulkDeleteScope('students')}
+              onDownload={handleBulkDownloadDocuments}
+            />
+          </div>
 
           {/* Students Table */}
-          <div className="card" style={{ padding: 0 }}>
-            <div className="table-responsive desktop-only">
-              <table className="table">
+          <div className="card asm-table-card" style={{ padding: 0 }}>
+            <div className="asm-table-toolbar">
+              <div>
+                <h2>Student records</h2>
+                <p>Accounts, academic placement and support indicators for the current page.</p>
+              </div>
+              <span className="asm-table-count" aria-live="polite">
+                {directoryTotal.toLocaleString()} matching {directoryTotal === 1 ? 'student' : 'students'}
+              </span>
+            </div>
+            <div className="asm-table-container desktop-only">
+              <table className="table asm-table">
                 <thead>
                   <tr>
                     <th className="bulk-select-cell">
@@ -1503,35 +1873,59 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
                           }
                         }}
                         aria-label="Select all students on this page"
-                        disabled={directoryRows.length === 0}
+                        disabled={directoryRows.length === 0 || directoryLoading}
                       />
                     </th>
                     <th>Register Number</th>
-                    <th>Student Name & ID</th>
+                    <th>Student</th>
                     <th>Department & Batch</th>
                     <th>Profile Status</th>
                     <th>Account</th>
                     <th>Assigned Mentor</th>
                     <th>Arrears</th>
                     <th>Saturday Sessions</th>
-                    <th>Action</th>
+                    <th>Actions</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {directoryRows.length === 0 ? (
+                  {directoryLoading ? (
                     <tr>
-                      <td colSpan={10} style={{ padding: '1.5rem', border: 'none' }}>
+                      <td colSpan={10} className="asm-table-state-cell">
+                        <Skeleton variant="table" rows={6} />
+                      </td>
+                    </tr>
+                  ) : directoryError ? (
+                    <tr>
+                      <td colSpan={10} className="asm-table-state-cell">
+                        <div className="asm-error-panel" role="alert">
+                          <span className="asm-error-icon"><AlertTriangle size={22} /></span>
+                          <div>
+                            <strong>We couldn’t load the student directory.</strong>
+                            <p>{directoryError}</p>
+                          </div>
+                          <button className="btn btn-secondary btn-sm" onClick={loadDirectory}>
+                            <RotateCcw size={14} /> Retry
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  ) : directoryRows.length === 0 ? (
+                    <tr>
+                      <td colSpan={10} className="asm-table-state-cell">
                         <EmptyState
                           icon={<GraduationCap size={28} />}
-                          title={directoryLoading ? 'Loading Students...' : 'No Students Found'}
+                          title="No students found"
                           description={
-                            directoryLoading
-                              ? 'Fetching the student directory from the server.'
-                              : directoryError
-                                ? directoryError
-                                : directorySearchInput
-                                  ? "No student records matched your search query or filters."
-                                  : "No student records currently enrolled."
+                            hasDirectoryFilters
+                              ? 'No student records match the current search or filters.'
+                              : 'No student records are currently available.'
+                          }
+                          action={
+                            hasDirectoryFilters ? (
+                              <button className="btn btn-secondary btn-sm" onClick={clearAllDirectoryFilters}>
+                                <RotateCcw size={14} /> Clear all filters
+                              </button>
+                            ) : undefined
                           }
                           compact
                         />
@@ -1547,57 +1941,64 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
                           aria-label={`Select student ${s.full_name}`}
                         />
                       </td>
-                      <td style={{ fontWeight: 700, color: 'var(--heading)' }}>{s.register_number}</td>
+                      <td><span className="asm-register">{s.register_number}</span></td>
                       <td>
-                        <strong>{s.full_name}</strong>
-                        <div style={{ fontSize: '0.72rem', color: 'var(--color-slate-500)' }}>ID: {s.id}</div>
+                        <div className="asm-student-identity">
+                          <span className={`asm-avatar ${studentAvatarTone(s.full_name)}`} aria-hidden="true">
+                            {studentInitials(s.full_name)}
+                          </span>
+                          <span className="asm-identity-copy">
+                            <strong>{s.full_name}</strong>
+                            <span>ID: {s.id}</span>
+                          </span>
+                        </div>
                       </td>
                       <td>
-                        {s.department_code} • {s.batch_name}
+                        <div className="asm-dept-copy">
+                          <strong>{s.department_code || '—'}</strong>
+                          <span>{s.batch_name || '—'}</span>
+                        </div>
                       </td>
                       <td>
-                        {s.profile_completed === 1 ? (
-                          <span className="badge badge-success">Completed</span>
-                        ) : (
-                          <span className="badge badge-warning">Pending (First Login)</span>
-                        )}
+                        <span className={`asm-status ${s.profile_completed === 1 ? 'asm-status-success' : 'asm-status-pending'}`}>
+                          <span className="asm-status-dot" aria-hidden="true" />
+                          {s.profile_completed === 1 ? 'Completed' : 'Pending (First Login)'}
+                        </span>
                       </td>
                       <td>
                         <button
                           onClick={() => handleToggleStudent(s.id)}
-                          className={`badge ${s.is_active === 1 ? 'badge-success' : 'badge-danger'}`}
-                          style={{ cursor: 'pointer', border: 'none' }}
+                          className={`asm-status asm-status-button ${s.is_active === 1 ? 'asm-status-success' : 'asm-status-danger'}`}
                           title="Click to activate/deactivate account"
                         >
+                          <span className="asm-status-dot" aria-hidden="true" />
                           {s.is_active === 1 ? 'Active' : 'Inactive'}
                         </button>
                       </td>
                       <td>
-                        {hasActiveMentor(s) ? (
-                          <span className="badge badge-success">{s.current_mentor_name}</span>
-                        ) : (
-                          <span className="badge badge-warning">Unassigned</span>
-                        )}
+                        <span className={`asm-status ${hasActiveMentor(s) ? 'asm-status-success' : 'asm-status-pending'}`}>
+                          <span className="asm-status-dot" aria-hidden="true" />
+                          {hasActiveMentor(s) ? s.current_mentor_name : 'Unassigned'}
+                        </span>
                       </td>
                       <td>
-                        <span className={`badge ${s.total_arrears > 0 ? 'badge-danger' : 'badge-primary'}`}>
+                        <span className={`asm-count-badge ${s.total_arrears > 0 ? 'is-danger' : 'is-neutral'}`}>
                           {s.total_arrears || 0}
                         </span>
                       </td>
-                      <td>{s.completed_meetings_count || 0}</td>
+                      <td><span className="asm-session-count">{s.completed_meetings_count || 0}</span></td>
                       <td>
-                        <div style={{ display: 'flex', gap: '0.35rem', flexWrap: 'nowrap' }}>
+                        <div className="asm-row-actions">
                           <button
-                            className="btn btn-secondary btn-sm"
+                            className="btn btn-secondary btn-sm asm-action-btn"
                             onClick={() => setSelectedStudentId(s.id)}
                             title="View Complete Student Record Book"
                           >
                             View
                           </button>
                           <button
-                            className="btn btn-secondary btn-sm"
+                            className="btn btn-secondary btn-sm asm-action-btn asm-action-edit"
                             title="Edit Student Profile"
-                            style={{ backgroundColor: 'var(--surface-tint)', color: 'var(--tone-info-fg)', border: '1px solid var(--tone-info-border)' }}
                             onClick={() => {
                               setEditStudentTarget(s);
                               setEditStudentForm({
@@ -1623,7 +2024,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
                             <Edit size={13} />
                           </button>
                           <button
-                            className="btn btn-secondary btn-sm"
+                            className="btn btn-secondary btn-sm asm-action-btn"
                             title="Reset Student Password"
                             onClick={() => {
                               setResetPasswordModalData({
@@ -1638,24 +2039,14 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
                             <Key size={13} />
                           </button>
                           <button
-                            className="btn btn-pdf btn-sm"
+                            className="btn btn-pdf btn-sm asm-action-btn"
                             title="Download Official PDF"
                             onClick={() => api.pdf.downloadStudentPdf(s.id, `KSRCE_Mentee_${s.register_number}_Dossier.pdf`).catch((err) => toast.error(`Could not download the dossier: ${err?.message || 'Unknown error.'}`))}
                           >
                             <FileText size={13} /> PDF
                           </button>
                           <button
-                            className="btn btn-sm"
-                            style={{
-                              padding: '0.35rem 0.6rem',
-                              backgroundColor: 'var(--tone-danger-bg)',
-                              color: 'var(--tone-danger-fg)',
-                              border: '1px solid var(--tone-danger-border)',
-                              borderRadius: '6px',
-                              cursor: 'pointer',
-                              display: 'flex',
-                              alignItems: 'center',
-                            }}
+                            className="btn btn-sm asm-action-btn asm-action-delete"
                             title={`Permanently Delete Student ${s.full_name}`}
                             onClick={() => setDeleteStudentTarget(s)}
                           >
@@ -1671,77 +2062,102 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
             </div>
 
             {/* Mobile Cards View */}
-            <div className="mobile-only" style={{ flexDirection: 'column', gap: '0.85rem', padding: '0.85rem' }}>
-              {directoryRows.length === 0 ? (
-                <div style={{ padding: '1.5rem', textAlign: 'center', color: 'var(--color-slate-500)' }}>
-                  {directoryLoading ? 'Loading students...' : directoryError || 'No students found.'}
+            <div className="asm-mobile-list mobile-only">
+              {directoryLoading ? (
+                Array.from({ length: 3 }).map((_, index) => (
+                  <Skeleton key={index} variant="card" height="180px" borderRadius="12px" />
+                ))
+              ) : directoryError ? (
+                <div className="asm-error-panel asm-mobile-error" role="alert">
+                  <span className="asm-error-icon"><AlertTriangle size={20} /></span>
+                  <div>
+                    <strong>We couldn’t load the student directory.</strong>
+                    <p>{directoryError}</p>
+                  </div>
+                  <button className="btn btn-secondary btn-sm" onClick={loadDirectory}>
+                    <RotateCcw size={14} /> Retry
+                  </button>
                 </div>
+              ) : directoryRows.length === 0 ? (
+                <EmptyState
+                  icon={<GraduationCap size={28} />}
+                  title="No students found"
+                  description={
+                    hasDirectoryFilters
+                      ? 'No student records match the current search or filters.'
+                      : 'No student records are currently available.'
+                  }
+                  action={
+                    hasDirectoryFilters ? (
+                      <button className="btn btn-secondary btn-sm" onClick={clearAllDirectoryFilters}>
+                        <RotateCcw size={14} /> Clear all filters
+                      </button>
+                    ) : undefined
+                  }
+                  compact
+                />
               ) : (
                 directoryRows.map((s) => (
-                  <div
+                  <article
                     key={s.id}
-                    className="card"
-                    style={{
-                      padding: '1rem',
-                      borderRadius: '12px',
-                      border: studentSelection.has(s.id) ? '1px solid var(--color-gold-500)' : '1px solid var(--border-color)',
-                      boxShadow: 'var(--shadow-sm)',
-                      background: studentSelection.has(s.id) ? 'var(--table-row-selected)' : 'var(--surface)',
-                    }}
+                    className={`asm-mobile-card ${studentSelection.has(s.id) ? 'is-selected' : ''}`}
                   >
-                    <div style={{ display: 'flex', alignItems: 'flex-start', gap: '0.6rem', marginBottom: '0.5rem' }}>
+                    <div className="asm-mobile-card-head">
                       <SelectionCheckbox
                         checked={studentSelection.has(s.id)}
                         onChange={() => studentSelection.toggle(s.id)}
                         aria-label={`Select student ${s.full_name}`}
                       />
-                      <div style={{ flex: 1, minWidth: 0 }}>
-                        <div style={{ fontSize: '0.85rem', fontWeight: 800, color: 'var(--heading)', letterSpacing: '0.5px' }}>
-                          {s.register_number}
-                        </div>
-                        <div style={{ fontSize: '1.05rem', fontWeight: 700, color: 'var(--color-slate-800)', marginTop: '1px' }}>
-                          {s.full_name}
-                        </div>
-                        <div style={{ fontSize: '0.78rem', color: 'var(--color-slate-500)' }}>
-                          {s.department_code} • {s.batch_name}
-                        </div>
+                      <span className={`asm-avatar ${studentAvatarTone(s.full_name)}`} aria-hidden="true">
+                        {studentInitials(s.full_name)}
+                      </span>
+                      <div className="asm-mobile-card-title">
+                        <span className="asm-register">{s.register_number}</span>
+                        <strong>{s.full_name}</strong>
+                        <span>{s.department_code || '—'} • {s.batch_name || '—'}</span>
                       </div>
-                      <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: '4px' }}>
-                        <span className={`badge ${s.is_active === 1 ? 'badge-success' : 'badge-danger'}`}>
-                          {s.is_active === 1 ? 'Active' : 'Inactive'}
-                        </span>
-                        <span className={`badge ${s.total_arrears > 0 ? 'badge-danger' : 'badge-primary'}`} style={{ fontSize: '0.7rem' }}>
-                          {s.total_arrears || 0} Arrears
-                        </span>
-                      </div>
+                      <button
+                        className={`asm-status asm-status-button ${s.is_active === 1 ? 'asm-status-success' : 'asm-status-danger'}`}
+                        onClick={() => handleToggleStudent(s.id)}
+                        title="Click to activate/deactivate account"
+                      >
+                        <span className="asm-status-dot" aria-hidden="true" />
+                        {s.is_active === 1 ? 'Active' : 'Inactive'}
+                      </button>
                     </div>
 
-                    <div style={{ background: 'var(--color-slate-50)', padding: '0.65rem 0.85rem', borderRadius: '8px', fontSize: '0.8rem', display: 'flex', flexDirection: 'column', gap: '0.35rem', margin: '0.65rem 0' }}>
-                      <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                        <span style={{ color: 'var(--color-slate-500)' }}>Assigned Mentor:</span>
-                        <strong>{mentorLabel(s)}</strong>
+                    <dl className="asm-mobile-details">
+                      <div>
+                        <dt>Assigned Mentor</dt>
+                        <dd>{mentorLabel(s)}</dd>
                       </div>
-                      <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                        <span style={{ color: 'var(--color-slate-500)' }}>Profile Setup:</span>
-                        <span>{s.profile_completed === 1 ? '✓ Completed' : '⚠ Pending'}</span>
+                      <div>
+                        <dt>Profile Setup</dt>
+                        <dd>{s.profile_completed === 1 ? 'Completed' : 'Pending'}</dd>
                       </div>
-                      <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                        <span style={{ color: 'var(--color-slate-500)' }}>Saturday Sessions:</span>
-                        <strong>{s.completed_meetings_count || 0} Completed</strong>
+                      <div>
+                        <dt>Saturday Sessions</dt>
+                        <dd>{s.completed_meetings_count || 0} completed</dd>
                       </div>
-                    </div>
+                      <div>
+                        <dt>Arrears</dt>
+                        <dd>
+                          <span className={`asm-count-badge ${s.total_arrears > 0 ? 'is-danger' : 'is-neutral'}`}>
+                            {s.total_arrears || 0}
+                          </span>
+                        </dd>
+                      </div>
+                    </dl>
 
-                    {/* Mobile Action Buttons */}
-                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.5rem', marginTop: '0.75rem' }}>
+                    <div className="asm-mobile-actions">
                       <button
                         className="btn btn-secondary btn-sm"
                         onClick={() => setSelectedStudentId(s.id)}
-                        style={{ minHeight: '44px', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.35rem', fontWeight: 600 }}
                       >
                         <Eye size={15} /> View
                       </button>
                       <button
-                        className="btn btn-sm"
+                        className="btn btn-sm asm-action-edit"
                         onClick={() => {
                           setEditStudentTarget(s);
                           setEditStudentForm({
@@ -1763,14 +2179,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
                             newPassword: '',
                           });
                         }}
-                        style={{ minHeight: '44px', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.35rem', fontWeight: 600, backgroundColor: 'var(--surface-tint)', color: 'var(--tone-info-fg)', border: '1px solid var(--tone-info-border)', borderRadius: '8px' }}
                       >
                         <Edit size={15} /> Edit
                       </button>
                       <button
                         className="btn btn-pdf btn-sm"
                         onClick={() => api.pdf.downloadStudentPdf(s.id, `KSRCE_Mentee_${s.register_number}_Dossier.pdf`).catch((err) => toast.error(`Could not download the dossier: ${err?.message || 'Unknown error.'}`))}
-                        style={{ minHeight: '44px', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.35rem', fontWeight: 600 }}
                       >
                         <FileText size={15} /> PDF
                       </button>
@@ -1781,61 +2195,60 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
                           setTempNewPassword('');
                           setShowResetPasswordModal(true);
                         }}
-                        style={{ minHeight: '44px', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.35rem', fontWeight: 600, backgroundColor: 'var(--color-slate-50)', color: 'var(--color-slate-600)', border: '1px solid var(--border-color)', borderRadius: '8px' }}
                       >
                         <Key size={15} /> Reset Pwd
                       </button>
+                      <button
+                        className="btn btn-sm asm-action-delete asm-mobile-delete"
+                        title={`Permanently Delete Student ${s.full_name}`}
+                        onClick={() => setDeleteStudentTarget(s)}
+                      >
+                        <Trash2 size={15} /> Delete
+                      </button>
                     </div>
-                  </div>
+                  </article>
                 ))
               )}
             </div>
 
             {/* Pagination Bar — every student is reachable by walking `pages`.
                 The range and total come from the API, not from this page's length. */}
-            <div
-              style={{
-                display: 'flex',
-                justifyContent: 'space-between',
-                alignItems: 'center',
-                padding: '0.75rem 1rem',
-                borderTop: '1px solid var(--border-color)',
-                backgroundColor: 'var(--surface-hover)',
-                flexWrap: 'wrap',
-                gap: '0.5rem',
-              }}
-            >
-              <div style={{ fontSize: '0.85rem', color: 'var(--color-slate-500)' }}>
+            <div className="asm-pagination">
+              <div className="asm-pagination-summary" aria-live="polite">
                 Showing <strong>{directoryFrom.toLocaleString()}&ndash;{directoryTo.toLocaleString()}</strong> of{' '}
                 <strong>{directoryTotal.toLocaleString()}</strong> students
-                {directoryTotalPages > 1 && (
-                  <span> (Page {directoryPage} of {directoryTotalPages})</span>
-                )}
               </div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
-                <select
-                  className="form-control"
-                  aria-label="Students per page"
-                  style={{ width: 'auto', padding: '0.25rem 0.5rem', fontSize: '0.85rem' }}
-                  value={directoryLimit}
-                  onChange={(e) => {
-                    setDirectoryLimit(parseInt(e.target.value, 10));
-                    setDirectoryPage(1);
-                  }}
-                >
-                  {STUDENT_PAGE_SIZES.map((size) => (
-                    <option key={size} value={size}>{size} / page</option>
-                  ))}
-                </select>
+              <div className="asm-pagination-controls">
+                <label className="asm-page-size">
+                  <span>Rows per page</span>
+                  <select
+                    className="form-control asm-select"
+                    aria-label="Students per page"
+                    value={directoryLimit}
+                    onChange={(e) => {
+                      setDirectoryLimit(parseInt(e.target.value, 10));
+                      setDirectoryPage(1);
+                    }}
+                  >
+                    {STUDENT_PAGE_SIZES.map((size) => (
+                      <option key={size} value={size}>{size}</option>
+                    ))}
+                  </select>
+                </label>
                 <button
                   className="btn btn-secondary btn-sm"
+                  aria-label="Previous page of students"
                   disabled={directoryPage <= 1 || directoryLoading}
                   onClick={() => setDirectoryPage((prev) => Math.max(1, prev - 1))}
                 >
                   <ChevronLeft size={16} /> Prev
                 </button>
+                <span className="asm-page-position" aria-live="polite">
+                  Page {directoryPage} of {directoryTotalPages}
+                </span>
                 <button
                   className="btn btn-secondary btn-sm"
+                  aria-label="Next page of students"
                   disabled={directoryPage >= directoryTotalPages || directoryLoading}
                   onClick={() => setDirectoryPage((prev) => Math.min(directoryTotalPages, prev + 1))}
                 >
@@ -2191,30 +2604,6 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
               )}
             </div>
           </div>
-
-          {/* Assign Mentees Modal */}
-          {assignMenteesTarget && (
-            <AssignMenteesModal
-              faculty={assignMenteesTarget}
-              departments={departments}
-              batches={batches}
-              onClose={() => setAssignMenteesTarget(null)}
-              onAssigned={(newCount) => {
-                refreshFacultyMenteeCount(assignMenteesTarget.id, newCount);
-                setAssignMenteesTarget(null);
-              }}
-            />
-          )}
-
-          {/* View Mentees Modal */}
-          {viewMenteesTarget && (
-            <ViewMenteesModal
-              faculty={viewMenteesTarget}
-              onClose={() => setViewMenteesTarget(null)}
-              onCountChanged={(newCount) => refreshFacultyMenteeCount(viewMenteesTarget.id, newCount)}
-              onViewStudent={(sid) => { setViewMenteesTarget(null); setSelectedStudentId(sid); }}
-            />
-          )}
         </div>
       )}
 
@@ -2900,7 +3289,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
                     <tr key={f.id}>
                       <td style={{ fontWeight: 600 }}>{f.full_name}</td>
                       <td>{f.employee_id}</td>
-                      <td>{f.dept_name}</td>
+                      <td>{facultyDepartmentLabel(f)}</td>
                       <td>{f.designation}</td>
                       <td>
                         <span className={`badge ${f.mentee_count > 0 ? 'badge-success' : 'badge-warning'}`}>
@@ -2931,6 +3320,30 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
             </div>
           </div>
         </div>
+      )}
+
+      {/* Faculty action modals. Rendered at page level so both the Faculty /
+          Mentors tab and the Mentor Assignment desk can open the same actions. */}
+      {assignMenteesTarget && (
+        <AssignMenteesModal
+          faculty={assignMenteesTarget}
+          departments={departments}
+          batches={batches}
+          onClose={() => setAssignMenteesTarget(null)}
+          onAssigned={(newCount) => {
+            refreshFacultyMenteeCount(assignMenteesTarget.id, newCount);
+            setAssignMenteesTarget(null);
+          }}
+        />
+      )}
+
+      {viewMenteesTarget && (
+        <ViewMenteesModal
+          faculty={viewMenteesTarget}
+          onClose={() => setViewMenteesTarget(null)}
+          onCountChanged={(newCount) => refreshFacultyMenteeCount(viewMenteesTarget.id, newCount)}
+          onViewStudent={(sid) => { setViewMenteesTarget(null); setSelectedStudentId(sid); }}
+        />
       )}
 
       {/* Bulk Upload & Assign Mentees (Admin, college-wide) */}

@@ -35,9 +35,9 @@ export const OfflineBanner: React.FC = () => {
       style={{
         position: 'sticky',
         top: 0,
-        zIndex: 99998,
-        backgroundColor: '#7F1D1D',
-        color: '#ffffff',
+        zIndex: 'var(--z-toast)' as any,
+        backgroundColor: 'var(--tone-danger-bg)',
+        color: 'var(--tone-danger-fg)',
         padding: '0.65rem 1rem',
         display: 'flex',
         alignItems: 'center',
@@ -50,12 +50,12 @@ export const OfflineBanner: React.FC = () => {
       }}
     >
       <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-        <WifiOff size={18} color="#FCA5A5" />
-        <span style={{ fontWeight: 800, letterSpacing: '0.02em', color: '#FEE2E2' }}>
+        <WifiOff size={18} style={{ color: 'var(--tone-danger-fg)' }} />
+        <span style={{ fontWeight: 800, letterSpacing: '0.02em', color: 'var(--tone-danger-fg)' }}>
           You're Offline
         </span>
       </div>
-      <span style={{ color: '#E2E8F0', fontSize: '0.82rem' }}>
+      <span style={{ color: 'var(--text-secondary)', fontSize: '0.82rem' }}>
         — Some features may not be available until your connection is restored.
       </span>
     </div>

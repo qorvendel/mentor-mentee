@@ -82,6 +82,7 @@
     "test:state-machine": "tsx src/tests/record-permission-state.test.ts",
     "test:admin-auth": "tsx src/tests/admin-auth-bootstrap.test.ts",
     "test:principal": "tsx src/tests/principal-role.test.ts",
+    "test:multiple-principals": "tsx src/tests/multiple-principal-accounts.test.ts",
     "test:ai-assistant": "tsx src/tests/ai-assistant.test.ts",
     "test:ai-copilot": "tsx src/tests/ai-copilot.test.ts",
     "test:gemini": "tsx src/tests/gemini-integration.test.ts",

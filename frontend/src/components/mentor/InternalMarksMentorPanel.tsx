@@ -7,7 +7,9 @@ import {
   type MarkEntryType,
   type MarkUpdateRequest,
 } from '../../api/client';
+import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
+import { canManageMarkUpdateRequests } from '../../lib/markRequestAccess';
 import { Modal } from '../common/Modal';
 import { PageHeader } from '../common/PageHeader';
 import { ClipboardList, Lock, Clock, FilePlus2, RefreshCw, Inbox } from 'lucide-react';
@@ -50,6 +52,11 @@ interface CorrectionTarget {
 
 export const InternalMarksMentorPanel: React.FC<Props> = ({ studentId, registerNumber, viewOnly = true }) => {
   const toast = useToast();
+  const { user } = useAuth();
+
+  // Students may read their marks, but the server refuses both listing and
+  // raising mark update requests for them. Respect that policy in the UI.
+  const canManageRequests = canManageMarkUpdateRequests(viewOnly, user?.role);
 
   const [permission, setPermission] = useState<MarkEntryPermissionState | null>(null);
   const [marks, setMarks] = useState<InternalMarkRow[]>([]);
@@ -70,7 +77,9 @@ export const InternalMarksMentorPanel: React.FC<Props> = ({ studentId, registerN
     try {
       const [marksRes, requestsRes] = await Promise.all([
         api.marks.getStudentMarks(studentId),
-        api.marks.listUpdateRequests({ studentId }).catch(() => null),
+        canManageRequests
+          ? api.marks.listUpdateRequests({ studentId }).catch(() => null)
+          : Promise.resolve(null),
       ]);
       setPermission(marksRes.data.permission);
       const rows = marksRes.data.marks || [];
@@ -84,19 +93,25 @@ export const InternalMarksMentorPanel: React.FC<Props> = ({ studentId, registerN
         };
       }
       setDrafts(next);
-      if (requestsRes) setRequests(requestsRes.data.requests || []);
+      setRequests(canManageRequests && requestsRes ? requestsRes.data.requests || [] : []);
+      if (!canManageRequests) setRequestsLoading(false);
     } catch (err: any) {
       setLoadError(err instanceof ApiError ? err.message : err?.message || 'Could not load internal marks.');
     } finally {
       setLoading(false);
     }
-  }, [studentId]);
+  }, [studentId, canManageRequests]);
 
   useEffect(() => {
     load();
   }, [load]);
 
   const reloadRequests = useCallback(async () => {
+    if (!canManageRequests) {
+      setRequests([]);
+      setRequestsLoading(false);
+      return;
+    }
     setRequestsLoading(true);
     try {
       const res = await api.marks.listUpdateRequests({ studentId });
@@ -106,7 +121,7 @@ export const InternalMarksMentorPanel: React.FC<Props> = ({ studentId, registerN
     } finally {
       setRequestsLoading(false);
     }
-  }, [studentId]);
+  }, [studentId, canManageRequests]);
 
   useEffect(() => {
     reloadRequests();
@@ -168,12 +183,13 @@ export const InternalMarksMentorPanel: React.FC<Props> = ({ studentId, registerN
   };
 
   const openCorrection = (row: InternalMarkRow) => {
+    if (!canManageRequests) return;
     setCorrection({ row, markType: 'IA1', requestedMark: '', reason: '' });
   };
 
   const submitCorrection = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!correction) return;
+    if (!correction || !canManageRequests) return;
     const max = MARK_MAX[correction.markType];
     const value = Number(correction.requestedMark);
     if (!Number.isFinite(value) || value < 0 || value > max) {
@@ -312,7 +328,7 @@ export const InternalMarksMentorPanel: React.FC<Props> = ({ studentId, registerN
         >
           <Lock size={15} color="var(--text-tertiary)" />
           <span>
-            <strong>View-Only Access:</strong> Internal Assessment marks are displayed as recorded by the department. Mark entry and edits are managed exclusively by the HOD.
+            <strong>View-Only Access:</strong> Internal Assessment marks are displayed as recorded by the department. Mark entry and edits are managed exclusively by the HOD; correction requests are raised by your mentor or HOD, not by students.
           </span>
         </div>
       )}
@@ -363,7 +379,7 @@ export const InternalMarksMentorPanel: React.FC<Props> = ({ studentId, registerN
                 <th style={{ textAlign: 'center' }}>IA1 / 50</th>
                 <th style={{ textAlign: 'center' }}>IA2 / 50</th>
                 <th style={{ textAlign: 'center' }}>End Sem / 100</th>
-                {!viewOnly && <th>Actions</th>}
+                {canManageRequests && <th>Actions</th>}
               </tr>
             </thead>
             <tbody>
@@ -376,7 +392,7 @@ export const InternalMarksMentorPanel: React.FC<Props> = ({ studentId, registerN
                       <code>{row.subjectCode}</code>
                     </td>
                     <td>{row.subjectName || '—'}</td>
-                    {viewOnly ? (
+                    {!canManageRequests ? (
                       <>
                         <td style={{ textAlign: 'center', fontWeight: 600 }}>
                           {row.ia1 != null ? (
@@ -458,8 +474,8 @@ export const InternalMarksMentorPanel: React.FC<Props> = ({ studentId, registerN
         </div>
       )}
 
-      {/* Correction requests for this student */}
-      {!viewOnly && (
+      {/* Correction requests for this student — mentor/HOD/Admin only */}
+      {canManageRequests && (
       <div style={{ marginTop: '1rem', borderTop: '1px solid var(--color-slate-200)', paddingTop: '0.75rem' }}>
         <div
           style={{
@@ -535,7 +551,7 @@ export const InternalMarksMentorPanel: React.FC<Props> = ({ studentId, registerN
 
       {/* ==================== MODAL: Raise correction ==================== */}
       <Modal
-        isOpen={correction !== null}
+        isOpen={canManageRequests && correction !== null}
         onClose={() => setCorrection(null)}
         title="Raise a correction request"
         maxWidth="520px"

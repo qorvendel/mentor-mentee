@@ -34,8 +34,15 @@ export const ChangePasswordPage: React.FC = () => {
       setError('Please fill in the current password and the new password twice.');
       return;
     }
-    if (newPassword.length < 6) {
-      setError('New password must be at least 6 characters long.');
+    if (newPassword.length < 8) {
+      setError('New password must be at least 8 characters long.');
+      return;
+    }
+    if (!/[A-Z]/.test(newPassword) || !/[a-z]/.test(newPassword) ||
+        !/[0-9]/.test(newPassword) || !/[^A-Za-z0-9]/.test(newPassword)) {
+      setError(
+        'Password must contain at least one uppercase letter, one lowercase letter, one number, and one special character.'
+      );
       return;
     }
     if (newPassword !== confirmPassword) {
@@ -101,7 +108,7 @@ export const ChangePasswordPage: React.FC = () => {
   );
 
   return (
-    <div className="login-page">
+    <div className="login-page platform-app detail-route-shell">
       <section className="login-panel">
         <div className="login-card">
           <div className="login-card-head">
@@ -113,7 +120,7 @@ export const ChangePasswordPage: React.FC = () => {
             <h2 className="login-title">Set a new password</h2>
             <p className="login-sub">
               {user?.role === 'PRINCIPAL'
-                ? 'For your security, the Principal account must replace its initial password before continuing.'
+                ? 'For your security, this Principal account must replace its temporary password before continuing.'
                 : 'For your security, you must set a new password before continuing.'}
             </p>
           </div>
@@ -165,7 +172,7 @@ export const ChangePasswordPage: React.FC = () => {
                 marginBottom: '1rem',
               }}
             >
-              <KeyRound size={14} /> At least 6 characters. Choose something you have not used before.
+              <KeyRound size={14} /> At least 8 characters with uppercase, lowercase, a number and a special character.
             </p>
 
             <button

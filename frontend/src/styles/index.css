@@ -502,7 +502,9 @@ textarea {
 .page-body {
   padding: 1.5rem 2rem;
   flex: 1;
-  max-width: 1440px;
+  /* Use the full column beside the rail; wide dashboards must not be capped
+     at 1440px while their sidebar consumes another 264px. */
+  max-width: none;
   margin: 0 auto;
   width: 100%;
 }
@@ -586,7 +588,8 @@ textarea {
   color: #ffffff;
   letter-spacing: 0.3px;
   margin: 0 0 2px 0;
-  white-space: nowrap;
+  line-height: 1.15;
+  overflow-wrap: anywhere;
 }
 
 .ksrce-brand-text p {
@@ -595,24 +598,41 @@ textarea {
   font-weight: 500;
   letter-spacing: 0.4px;
   margin: 0;
-  white-space: nowrap;
+  line-height: 1.15;
+  overflow-wrap: anywhere;
 }
 
-.mobile-brand-text h1 {
-  font-size: 0.95rem;
-  font-weight: 700;
-  color: #ffffff;
-  line-height: 1.2;
-  margin: 0;
+.ksrce-brand,
+.ksrce-brand-text {
+  min-width: 0;
 }
 
-.mobile-brand-text p {
-  font-size: 0.65rem;
-  color: var(--gold-400);
-  margin: 0;
-  font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.5px;
+@media (max-width: 767px) {
+  .ksrce-header {
+    padding: 0.45rem 0.6rem;
+    gap: 0.4rem;
+  }
+
+  .ksrce-header-leading {
+    gap: 0.5rem;
+  }
+
+  .ksrce-header-actions {
+    gap: 0.35rem;
+  }
+
+  .ksrce-brand {
+    gap: 0.5rem;
+  }
+
+  .ksrce-logo-img {
+    width: 34px;
+    height: 34px;
+  }
+
+  .topbar-user {
+    padding: 0.25rem 0.5rem 0.25rem 0.25rem;
+  }
 }
 
 /* Responsive Visibility Helpers */
@@ -654,7 +674,7 @@ div.desktop-only.table-responsive {
   display: none;
 }
 
-@media (max-width: 960px) {
+@media (max-width: 767px) {
 
   /* The drawer slides out from under the top header (aligned flush to its
      bottom edge) and sits above the backdrop so every nav item and the
@@ -668,10 +688,18 @@ div.desktop-only.table-responsive {
     transform: translateX(-100%);
     z-index: var(--z-drawer);
     box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.25);
+    /* Off-canvas content stays out of the tab order and pointer graph until
+       it is opened; the drawer still animates because visibility is delayed. */
+    visibility: hidden;
+    pointer-events: none;
+    transition: transform var(--motion-slow) var(--ease-standard),
+      visibility 0s linear var(--motion-slow);
   }
 
   .sidebar.open {
     transform: translateX(0);
+    visibility: visible;
+    pointer-events: auto;
   }
 
   /* Dim only the content below the top header, so the header (with the
@@ -697,6 +725,8 @@ div.desktop-only.table-responsive {
   gap: 0.3rem;
   flex: 1;
   overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
 }
 
 .nav-item {
@@ -724,6 +754,18 @@ div.desktop-only.table-responsive {
 
 .nav-item:active {
   transform: scale(0.995);
+}
+
+/* Long role labels (e.g. "Official Record Book (PDF)") must wrap inside the
+   rail instead of being clipped or stretching the whole shell. */
+.nav-label {
+  min-width: 0;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+
+.sidebar .nav-item svg {
+  flex: 0 0 auto;
 }
 
 .nav-item.active {
@@ -2690,13 +2732,8 @@ div.desktop-only.table-responsive {
    ============================================================ */
 
 @media (max-width: 768px) {
-  .ksrce-brand-text h1 {
-    font-size: 0.78rem;
-  }
-
-  .ksrce-brand-text p {
-    display: none;
-  }
+  /* Branding stays visible at every width; it wraps in the responsive
+     header block instead of being hidden or ellipsised. */
 
   /* Hide test reminder buttons on mobile (admin-only utility) */
   .ksrce-header .btn-secondary.btn-sm,
@@ -2837,9 +2874,23 @@ body {
   }
 }
 
-/* The hamburger only exists for the off-canvas drawer (<= 960px); on
-   desktop the sidebar is static, so hide the toggle there. */
-@media (min-width: 961px) {
+/* Hamburger control: only the <768px off-canvas drawer needs it. The
+   geometry lives here instead of in JS so every role shares one contract. */
+.btn-hamburger {
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  min-width: var(--touch-target);
+  min-height: var(--touch-target);
+  padding: 0.45rem;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: var(--radius-md);
+  background: rgba(255, 255, 255, 0.12);
+  color: #ffffff;
+  cursor: pointer;
+}
+
+@media (min-width: 768px) {
   .btn-hamburger {
     display: none;
   }
@@ -2957,6 +3008,19 @@ body {
   width: 100%;
   max-width: 100%;
   overflow-x: clip;
+}
+
+/* Wide data is allowed to scroll only inside its own wrapper. Keeping the
+   wrapper inside the content column prevents a table/chart from widening the
+   whole shell on tablets and phones. */
+.page-body>* {
+  min-width: 0;
+}
+
+.page-body .table-responsive,
+.page-body .pd-weeks-wrap {
+  min-width: 0;
+  max-width: 100%;
 }
 
 
@@ -4313,7 +4377,7 @@ body {
   color: var(--color-gold-300);
 }
 
-@media (min-width: 961px) {
+@media (min-width: 768px) {
   .sidebar-collapse {
     display: flex;
   }
@@ -4402,8 +4466,8 @@ body {
   letter-spacing: 0.02em;
 }
 
-/* Collapsed rail (desktop) */
-@media (min-width: 961px) {
+/* Collapsed rail (tablet + desktop) */
+@media (min-width: 768px) {
   .sidebar.collapsed {
     width: 76px;
   }
@@ -4494,7 +4558,7 @@ body {
   border-top: 1px solid rgba(255, 255, 255, 0.08);
 }
 
-@media (max-width: 960px) {
+@media (max-width: 767px) {
   .sidebar-close {
     display: flex;
   }
@@ -4515,9 +4579,38 @@ body {
 .ksrce-header {
   background: linear-gradient(120deg, var(--color-navy-950) 0%, var(--color-navy-800) 55%, var(--color-navy-700) 100%);
   border-bottom: 2px solid var(--color-gold-500);
-  padding: 0.6rem 1.25rem;
-  height: var(--header-hpx);
-  gap: 0.75rem;
+  padding: 0.55rem 1.25rem;
+  /* Grid keeps each zone in its own track. minmax(0, ...) prevents any zone
+     from imposing its intrinsic width on the viewport, while the label track
+     absorbs the free space between brand and controls. */
+  display: grid;
+  grid-template-columns: minmax(0, auto) minmax(0, 1fr) auto;
+  grid-template-areas: 'leading context actions';
+  align-items: center;
+  column-gap: 0.75rem;
+  row-gap: 0.25rem;
+  min-height: var(--header-hpx);
+  height: auto;
+}
+
+/* Header zones: both sides may shrink, but neither may force the bar wider
+   than the viewport. Controls stay right-aligned and reachable at all sizes. */
+.ksrce-header-leading,
+.ksrce-header-actions {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  flex: initial;
+}
+
+.ksrce-header-leading {
+  grid-area: leading;
+  gap: 0.6rem;
+}
+
+.ksrce-header-actions {
+  grid-area: actions;
+  gap: 0.5rem;
 }
 
 .ksrce-header :focus-visible {
@@ -4537,10 +4630,10 @@ body {
 
 /* Current-section context shown next to the brand */
 .topbar-context {
+  grid-area: context;
   display: flex;
   align-items: center;
   gap: 0.5rem;
-  margin-left: 0.85rem;
   padding-left: 0.95rem;
   border-left: 1px solid rgba(255, 255, 255, 0.18);
   min-width: 0;
@@ -4550,9 +4643,8 @@ body {
   font-size: var(--text-sm);
   font-weight: 600;
   color: rgba(255, 255, 255, 0.86);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
 }
 
 .topbar-context-role {
@@ -4560,11 +4652,16 @@ body {
   font-weight: 700;
   letter-spacing: 0.08em;
   text-transform: uppercase;
-  color: var(--heading-strong);
+  /* Gold is a fixed brand surface. Keep the ink navy in light AND dark
+     themes rather than inheriting a theme text token with poor contrast. */
+  color: var(--color-navy-900);
   background: linear-gradient(135deg, var(--color-gold-400), var(--color-gold-300));
   border-radius: var(--radius-full);
   padding: 0.14rem 0.55rem;
 }
+
+/* Below 1200px the context moves to its own full-width row instead of being
+   hidden; see the responsive header block at the end of this section. */
 
 /* Icon buttons on the navy header */
 .topbar-icon-btn {
@@ -5999,8 +6096,8 @@ textarea.form-control {
   z-index: -2;
   pointer-events: none;
   background:
-    linear-gradient(100deg, rgba(6, 27, 54, 0.72) 0%, rgba(8, 30, 58, 0.46) 38%, rgba(6, 27, 54, 0.18) 68%, rgba(4, 16, 31, 0.08) 100%),
-    linear-gradient(180deg, rgba(6, 27, 54, 0.32) 0%, rgba(6, 27, 54, 0.02) 36%, rgba(4, 16, 31, 0.42) 100%);
+    linear-gradient(100deg, rgba(4, 18, 38, 0.86) 0%, rgba(5, 23, 47, 0.76) 36%, rgba(6, 27, 54, 0.58) 70%, rgba(4, 16, 31, 0.24) 100%),
+    linear-gradient(180deg, rgba(6, 27, 54, 0.42) 0%, rgba(6, 27, 54, 0.08) 42%, rgba(4, 16, 31, 0.58) 100%);
 }
 
 /* Fine dotted-grid institutional texture (kept faint and restrained). */
@@ -6755,8 +6852,8 @@ textarea.form-control {
 
   .lg-brand-veil {
     background:
-      linear-gradient(100deg, rgba(6, 27, 54, 0.82) 0%, rgba(8, 30, 58, 0.42) 52%, rgba(4, 16, 31, 0.5) 100%),
-      linear-gradient(180deg, rgba(6, 27, 54, 0.56) 0%, rgba(6, 27, 54, 0.06) 42%, rgba(4, 16, 31, 0.8) 100%);
+      linear-gradient(100deg, rgba(4, 18, 38, 0.9) 0%, rgba(5, 23, 47, 0.76) 52%, rgba(4, 16, 31, 0.54) 100%),
+      linear-gradient(180deg, rgba(6, 27, 54, 0.62) 0%, rgba(6, 27, 54, 0.12) 38%, rgba(4, 16, 31, 0.86) 100%);
   }
 
   .lg-hero-title {
@@ -6874,10 +6971,6 @@ textarea.form-control {
     padding: 0.5rem 0.75rem;
   }
 
-  .topbar-context {
-    display: none;
-  }
-
   .modal-content {
     border-radius: var(--radius-lg);
   }
@@ -6919,6 +7012,130 @@ textarea.form-control {
 
   .state-panel {
     padding: var(--space-8) var(--space-4);
+  }
+}
+
+/* ------------------------------------------------------------
+    Responsive institutional header
+   ------------------------------------------------------------
+   All five roles share this one header. Below 1200px the current page
+   title + role badge move to their own full-width row so nothing is
+   hidden, and the branding wraps instead of being ellipsised. The
+   view-height variable follows the header so the sticky rail and the
+   <768px drawer still start at its bottom edge.
+   ------------------------------------------------------------ */
+.btn-hamburger {
+  margin-right: var(--space-3);
+}
+
+@media (max-width: 1200px) {
+  :root {
+    --header-hpx: 96px;
+  }
+
+  .ksrce-header {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas:
+      'leading actions'
+      'context context';
+    row-gap: 0.3rem;
+    padding-block: 0.45rem;
+  }
+
+  .topbar-context {
+    margin: 0;
+    padding: 0.2rem 0 0;
+    border-left: 0;
+    border-top: 1px solid rgba(255, 255, 255, 0.14);
+  }
+}
+
+@media (max-width: 768px) {
+  :root {
+    --header-hpx: 104px;
+  }
+
+  .ksrce-header {
+    padding: 0.45rem 0.75rem;
+    column-gap: 0.5rem;
+  }
+
+  .ksrce-header-leading {
+    gap: 0.45rem;
+  }
+
+  .ksrce-header-actions {
+    gap: 0.35rem;
+  }
+
+  .ksrce-brand {
+    gap: 0.45rem;
+  }
+
+  .ksrce-logo-img {
+    width: 34px;
+    height: 34px;
+  }
+
+  .ksrce-brand-text h1 {
+    font-size: 0.8rem;
+  }
+
+  .ksrce-brand-text p {
+    font-size: 0.58rem;
+  }
+
+  .btn-hamburger {
+    margin-right: 0;
+  }
+
+  .topbar-context-role {
+    font-size: 0.55rem;
+  }
+}
+
+@media (max-width: 480px) {
+  :root {
+    --header-hpx: 116px;
+  }
+
+  .ksrce-header {
+    padding: 0.4rem 0.55rem;
+    column-gap: 0.3rem;
+  }
+
+  .ksrce-logo-img {
+    width: 30px;
+    height: 30px;
+  }
+
+  .ksrce-brand-text h1 {
+    font-size: 0.72rem;
+  }
+
+  .ksrce-brand-text p {
+    font-size: 0.54rem;
+  }
+
+  /* The control stays mounted and named; only its visible label is compacted. */
+  .download-app-text {
+    display: none;
+  }
+
+  .btn-download-app {
+    padding: 0.4rem !important;
+  }
+
+  .badge-app-installed {
+    padding: 0.35rem !important;
+  }
+
+  .topbar-user {
+    padding: 0.25rem !important;
+  }
+
+  .topbar-context-label {
+    font-size: 0.75rem;
   }
 }
 
@@ -7237,7 +7454,7 @@ textarea.form-control {
    overflow-y:auto never hit a constrained height. Wheel events over
    the nav bubbled to the page and the whole layout scrolled.
 
-   Fix (desktop only, >= 961px): pin the rail right below the sticky
+   Fix (tablet + desktop, >= 768px): pin the rail right below the sticky
    header and constrain it to the visible viewport height. The nav
    list then scrolls inside the rail while the header stays put and
    the main column keeps scrolling on the page. No new scroll
@@ -7262,7 +7479,7 @@ textarea.form-control {
   flex-shrink: 0;
 }
 
-@media (min-width: 961px) {
+@media (min-width: 768px) {
   .sidebar {
     position: sticky;
     top: var(--header-hpx);
@@ -8624,13 +8841,31 @@ textarea.form-control {
   font-size: var(--text-sm);
   color: var(--color-slate-500);
   margin: 4px 0 0;
+  overflow-wrap: anywhere;
+}
+
+/* Keep the report heading, rolling date range and Window selector on one
+   readable line per element, then stack the toolbar cleanly on small screens. */
+.pd-section-head:has(.pd-input) {
+  align-items: flex-start;
+}
+
+.pd-section-head:has(.pd-input) > div {
+  flex: 1 1 320px;
+  min-width: 0;
+}
+
+.pd-section-head:has(.pd-input) .pd-toolbar {
+  flex: 0 0 auto;
 }
 
 /* -------------------------------------------------------------- KPI card */
 .pd-kpi-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(228px, 1fr));
+  grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: var(--space-4);
+  min-width: 0;
+  max-width: 100%;
 }
 
 .pd-kpi {
@@ -8643,6 +8878,7 @@ textarea.form-control {
   display: flex;
   gap: var(--space-4);
   align-items: flex-start;
+  min-width: 0;
   overflow: hidden;
   transition: box-shadow var(--motion-base) var(--ease-standard),
     transform var(--motion-base) var(--ease-standard),
@@ -8676,13 +8912,15 @@ textarea.form-control {
 }
 
 .pd-kpi-body {
-  flex: 1;
+  flex: 1 1 auto;
+  min-width: 0;
 }
 
 .pd-kpi-label {
   font-size: var(--text-sm);
   color: var(--color-slate-500);
   font-weight: 600;
+  overflow-wrap: anywhere;
 }
 
 .pd-kpi-value {
@@ -9431,6 +9669,7 @@ textarea.form-control {
   border-radius: var(--radius-md);
   padding: 0.5rem 0.7rem;
   min-height: 36px;
+  max-width: 100%;
   font-size: var(--text-sm);
   color: var(--color-slate-700);
   background: var(--surface);
@@ -9521,6 +9760,35 @@ textarea.form-control {
   .pd-card-body {
     padding-left: var(--space-4);
     padding-right: var(--space-4);
+  }
+}
+
+/* Explicit `minmax(0, 1fr)` bands keep every card inside the parent grid.
+   Column counts follow the available content width, not the raw device width. */
+@media (max-width: 1599px) {
+  .pd-kpi-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 900px) {
+  .pd-kpi-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 700px) {
+  .pd-kpi-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .pd-section-head:has(.pd-input) {
+    align-items: stretch;
+  }
+
+  .pd-section-head:has(.pd-input) .pd-toolbar {
+    width: 100%;
+    justify-content: space-between;
   }
 }
 
@@ -14796,7 +15064,7 @@ textarea.form-control {
   justify-content: space-between;
   gap: var(--space-4);
   flex-wrap: wrap;
-  padding: 1.35rem 1.75rem;
+  padding: clamp(1.15rem, 2vw, 1.6rem) clamp(1.25rem, 2.6vw, 1.9rem);
   border-radius: var(--radius-lg, 16px);
   background-color: #061831;
   background-image: linear-gradient(125deg, #061831 0%, #0B2545 56%, #13315C 100%);
@@ -14819,9 +15087,9 @@ textarea.form-control {
   z-index: 1;
   display: flex;
   align-items: center;
-  gap: var(--space-4);
+  gap: clamp(0.85rem, 1.6vw, 1.25rem);
   min-width: 0;
-  flex: 1 1 320px;
+  flex: 1 1 340px;
 }
 
 .lb-banner-emblem {
@@ -14840,29 +15108,35 @@ textarea.form-control {
 }
 
 .lb-banner-text {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
   min-width: 0;
 }
 
 .lb-banner-title {
   margin: 0;
-  font-size: clamp(1.25rem, 2.2vw, 1.65rem);
+  font-size: clamp(1.4rem, 2.6vw, 1.95rem);
   font-weight: 800;
   color: #ffffff;
-  letter-spacing: -0.015em;
-  line-height: 1.2;
+  letter-spacing: -0.02em;
+  line-height: 1.15;
+  overflow-wrap: anywhere;
 }
 
 .lb-banner-sub {
-  margin: 0.25rem 0 0;
-  font-size: var(--text-sm, 0.85rem);
-  color: #CBD5E1;
-  line-height: 1.45;
-  max-width: 68ch;
+  margin: 0;
+  font-size: clamp(0.82rem, 1.2vw, 0.92rem);
+  font-weight: 500;
+  color: #DCE6F2;
+  line-height: 1.55;
+  max-width: 66ch;
 }
 
 .lb-banner-meta {
   position: relative;
   z-index: 1;
+  align-self: center;
   flex-shrink: 0;
 }
 
@@ -14879,6 +15153,8 @@ textarea.form-control {
   font-size: var(--text-xs, 0.72rem);
   font-weight: 700;
   letter-spacing: 0.02em;
+  white-space: nowrap;
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.18);
 }
 
 /* --- 2. Leader Progress + Department Filter Bar ------------------------- */
@@ -16319,6 +16595,15 @@ textarea.form-control {
 @media (max-width: 768px) {
   .lb-banner {
     padding: var(--space-4);
+    gap: var(--space-3);
+  }
+
+  .lb-banner-content {
+    flex-basis: 100%;
+  }
+
+  .lb-banner-meta {
+    align-self: flex-start;
   }
 
   .lb-dept-selector-wrap,
@@ -16465,12 +16750,16 @@ textarea.form-control {
   }
 
   .lb-banner-emblem {
-    width: 42px;
-    height: 42px;
+    width: 44px;
+    height: 44px;
   }
 
   .lb-banner-title {
-    font-size: 1.15rem;
+    font-size: 1.3rem;
+  }
+
+  .lb-banner-sub {
+    font-size: 0.82rem;
   }
 
   .lb-ranking-table tbody tr {
@@ -18304,6 +18593,13 @@ textarea.form-control {
    ============================================================ */
 .student-hero {
   overflow: hidden;
+  padding: clamp(1.25rem, 2.5vw, 1.75rem);
+  color: #ffffff;
+  background-color: var(--color-navy-800);
+  background-image: linear-gradient(135deg, var(--color-navy-800) 0%, var(--color-navy-700) 100%);
+  border: none;
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-sm);
 }
 
 .student-hero-row {
@@ -18311,13 +18607,57 @@ textarea.form-control {
   align-items: center;
   justify-content: space-between;
   flex-wrap: wrap;
-  gap: 1rem;
+  gap: clamp(1rem, 2vw, 1.5rem);
   min-width: 0;
 }
 
 .student-hero-text {
-  flex: 1 1 18rem;
+  display: flex;
+  flex: 1 1 20rem;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.35rem;
   min-width: 0;
+}
+
+/* The badge, heading and metadata share one left edge; the name is lifted
+   slightly above the "Welcome," lead-in without leaving pure white. */
+.student-hero-text .badge {
+  align-self: flex-start;
+  margin-bottom: 0.15rem;
+}
+
+.student-hero-title {
+  margin: 0;
+  font-size: clamp(1.5rem, 2.3vw, 1.9rem);
+  font-weight: 800;
+  line-height: 1.2;
+  letter-spacing: -0.01em;
+  overflow-wrap: anywhere;
+}
+
+.student-hero-name {
+  font-size: 1.06em;
+  font-weight: 800;
+}
+
+.student-hero-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.3rem 0.75rem;
+  font-size: 0.875rem;
+  line-height: 1.6;
+}
+
+.student-hero-meta strong {
+  color: #f8fafc;
+  font-weight: 700;
+}
+
+.student-hero-sep {
+  color: var(--color-gold-500);
+  font-weight: 700;
 }
 
 /* Student tab headers pair a heading with a long PDF action. On phones the
@@ -18378,6 +18718,31 @@ textarea.form-control {
 }
 
 @media (max-width: 640px) {
+
+  /* Stack the identity above the download cluster and let the card padding
+     tighten with the viewport so nothing clips at 390px or 360px. */
+  .student-hero {
+    padding: 1.25rem 1.1rem;
+  }
+
+  .student-hero-row {
+    align-items: flex-start;
+  }
+
+  .student-hero-text,
+  .student-hero-actions {
+    flex-basis: 100%;
+    width: 100%;
+  }
+
+  .student-hero-title {
+    font-size: 1.45rem;
+  }
+
+  .student-hero-meta {
+    font-size: 0.82rem;
+    gap: 0.25rem 0.6rem;
+  }
 
   /* Let the long "DOWNLOAD MY RECORD BOOK (PDF)" label wrap instead of
      forcing a horizontal scrollbar on a 320/390px phone, but keep it to a

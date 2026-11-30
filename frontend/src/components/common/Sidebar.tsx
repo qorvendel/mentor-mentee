@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { useFeatureFlags } from '../../context/FeatureFlagsContext';
 import { api } from '../../api/client';
@@ -11,6 +11,7 @@ import {
   Settings,
   History,
   ShieldAlert,
+  ShieldCheck,
   BarChart3,
   Award,
   BookOpen,
@@ -77,6 +78,7 @@ const NAV_BY_ROLE: Record<string, NavSection[]> = {
       label: 'MANAGEMENT',
       items: [
         { key: 'hod-management', label: 'HOD Management', icon: UserCog },
+        { key: 'principal-management', label: 'Principal Management', icon: ShieldCheck },
         { key: 'faculty', label: 'Faculty / Mentors', icon: Users },
         { key: 'students', label: 'Students Master', icon: GraduationCap },
         { key: 'identity-requests', label: 'Identity Edit Requests', icon: FileCheck },
@@ -123,6 +125,7 @@ const NAV_BY_ROLE: Record<string, NavSection[]> = {
         { key: 'mentoring-hods', label: 'HOD Coverage', icon: UserCog },
         { key: 'mentoring-departments', label: 'Department Overview', icon: Building2 },
         { key: 'mentoring-comparison', label: 'Department Comparison', icon: BarChart3 },
+        { key: 'mentoring-analytics', label: 'Institution Analytics', icon: PieChart },
         { key: 'mentoring-leaderboard', label: 'Achievement Leaderboard', icon: Trophy },
         { key: 'mentoring-early-warning', label: 'Slow Learners', icon: ShieldAlert },
         { key: 'mentoring-reports', label: 'Institutional Reports', icon: FileText },
@@ -301,15 +304,57 @@ export const Sidebar: React.FC<SidebarProps> = ({ currentTab, onSelectTab, isOpe
     }
   });
 
-  // Close the off-canvas drawer with Escape, like a native dialog.
+  // Drawer behavior mirrors a modal dialog: Escape closes it, focus starts on
+  // the close control and stays inside while open, background scrolling stops,
+  // and focus returns to the trigger when the drawer closes.
+  const sidebarRef = useRef<HTMLElement | null>(null);
+  const closeButtonRef = useRef<HTMLButtonElement | null>(null);
+  const onCloseRef = useRef(onClose);
+  const previouslyFocusedRef = useRef<HTMLElement | null>(null);
+  onCloseRef.current = onClose;
+
   useEffect(() => {
-    if (!isOpen || !onClose) return;
+    if (!isOpen || !onCloseRef.current) return;
+
+    previouslyFocusedRef.current = document.activeElement as HTMLElement | null;
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    const focusFrame = window.requestAnimationFrame(() => closeButtonRef.current?.focus());
+
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        onCloseRef.current?.();
+        return;
+      }
+      if (e.key !== 'Tab') return;
+
+      const focusable = Array.from(
+        sidebarRef.current?.querySelectorAll<HTMLElement>(
+          'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+        ) || [],
+      ).filter((el) => el.offsetParent !== null || el === document.activeElement);
+      if (!focusable.length) return;
+
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      if (e.shiftKey && document.activeElement === first) {
+        e.preventDefault();
+        last.focus();
+      } else if (!e.shiftKey && document.activeElement === last) {
+        e.preventDefault();
+        first.focus();
+      }
     };
+
     document.addEventListener('keydown', handleKeyDown);
-    return () => document.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, onClose]);
+    return () => {
+      window.cancelAnimationFrame(focusFrame);
+      document.removeEventListener('keydown', handleKeyDown);
+      document.body.style.overflow = previousOverflow;
+      previouslyFocusedRef.current?.focus?.();
+    };
+  }, [isOpen]);
 
   const toggleCollapsed = () => {
     setCollapsed((prev) => {
@@ -357,19 +402,32 @@ export const Sidebar: React.FC<SidebarProps> = ({ currentTab, onSelectTab, isOpe
     }))
     .filter((sec) => sec.items.length > 0);
 
-  const displayName = user?.fullName?.includes('Balasubramanian')
-    ? 'System admin'
-    : user?.fullName || 'System admin';
+  const roleLabels: Record<string, string> = {
+    ADMIN: 'Administrator',
+    PRINCIPAL: 'Principal',
+    HOD: 'Head of Department',
+    FACULTY: 'Faculty Mentor',
+    STUDENT: 'Student',
+  };
 
-  const roleBadge = role === 'ADMIN' ? 'ADMIN • KSRCE' : `${role} • ${user?.dept_code || 'KSRCE'}`;
+  // Display the authenticated account's own identity. Multiple Principal
+  // accounts must remain distinguishable in the sidebar and audit trail.
+  const displayName =
+    user?.role === 'ADMIN' && !user.fullName
+      ? 'System admin'
+      : user?.fullName || roleLabels[role] || 'User';
+  const roleBadge = `${roleLabels[role] || role || 'User'}${user?.dept_code ? ` • ${user.dept_code}` : ''}`;
 
   return (
     <>
       {isOpen && <div className="sidebar-backdrop" onClick={onClose} aria-hidden="true" />}
       <aside
+        ref={sidebarRef}
         id="primary-sidebar"
         className={`sidebar ${isOpen ? 'open' : ''} ${collapsed ? 'collapsed' : ''}`}
         aria-label="Primary navigation"
+        role={isOpen ? 'dialog' : undefined}
+        aria-modal={isOpen ? true : undefined}
       >
         <div className="sidebar-portal">
           <button
@@ -383,6 +441,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ currentTab, onSelectTab, isOpe
           </button>
           {onClose && (
             <button
+              ref={closeButtonRef}
               type="button"
               onClick={onClose}
               className="sidebar-close"

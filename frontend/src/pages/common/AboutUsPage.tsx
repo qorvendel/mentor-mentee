@@ -1,6 +1,7 @@
 import React from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useFeatureFlags } from '../../context/FeatureFlagsContext';
+import { useToast } from '../../context/ToastContext';
 import {
   ChevronLeft,
   GraduationCap,
@@ -13,7 +14,15 @@ import {
   Bell,
   School,
   ShieldAlert,
+  ShieldCheck,
+  Mail,
+  Copy,
+  Phone,
+  Github,
+  Linkedin,
+  ExternalLink,
 } from 'lucide-react';
+import './AboutUs.css';
 
 /**
  * About Us — institutional + platform information.
@@ -23,6 +32,10 @@ import {
  * (`backend/src/modules/pdf/institutional-header.ts`), and every capability
  * listed is a real screen in this application. Nothing is invented: there are no
  * fabricated dates, accreditations or figures.
+ *
+ * The developer profile below contains only the verified personal and contact
+ * details supplied for this individually developed project. There is no team,
+ * no fictional contributor and no placeholder portfolio.
  *
  * It is a standalone route (`/about`) rather than a dashboard tab, mirroring the
  * existing `/students/:id` and `/mentor/:id` direct routes, so it is reachable
@@ -41,6 +54,19 @@ const PLATFORM = {
   name: 'Digital Mentor–Mentee Management System',
   product: 'KSRCE Mentoring',
 };
+
+/** Verified details only. Do not add a portfolio or any unsupplied information. */
+const DEVELOPER = {
+  name: 'Vishnuvarthan P',
+  role: 'Individual Developer',
+  department: 'Information Technology',
+  degree: 'B.Tech Information Technology',
+  institution: 'K.S.R. College of Engineering',
+  email: 'vishnuvarthan1377@gmail.com',
+  phone: '9629404045',
+  github: 'https://github.com/vishnu-techub',
+  linkedin: 'https://www.linkedin.com/in/vishnuvarthan-p-25a142328/',
+} as const;
 
 const CAPABILITIES: { icon: React.ReactNode; title: string; body: string }[] = [
   {
@@ -85,15 +111,50 @@ const CAPABILITIES: { icon: React.ReactNode; title: string; body: string }[] = [
   },
 ];
 
+/** Clipboard API on secure origins, with a legacy fallback for local/HTTP use. */
+async function writeToClipboard(text: string): Promise<void> {
+  if (navigator.clipboard && window.isSecureContext) {
+    await navigator.clipboard.writeText(text);
+    return;
+  }
+
+  const input = document.createElement('textarea');
+  input.value = text;
+  input.setAttribute('readonly', '');
+  input.style.position = 'fixed';
+  input.style.top = '0';
+  input.style.left = '0';
+  input.style.opacity = '0';
+  document.body.appendChild(input);
+  input.select();
+  input.setSelectionRange(0, text.length);
+  const copied = document.execCommand('copy');
+  document.body.removeChild(input);
+  if (!copied) throw new Error('Clipboard copy was refused');
+}
+
 export const AboutUsPage: React.FC = () => {
   const navigate = useNavigate();
+  const toast = useToast();
   const { fiveDomainMentoringEnabled } = useFeatureFlags();
   const capabilities = fiveDomainMentoringEnabled
     ? CAPABILITIES
     : CAPABILITIES.filter((cap) => cap.title !== '5-Domain Mentoring Records');
 
+  const copyEmail = async () => {
+    try {
+      await writeToClipboard(DEVELOPER.email);
+      toast.success('Email copied successfully!');
+    } catch {
+      toast.error('Unable to copy email. Please copy it manually.');
+    }
+  };
+
   return (
-    <div style={{ padding: '2rem 1.5rem', maxWidth: '1080px', margin: '0 auto' }}>
+    <div
+      className="platform-app detail-route-shell ab-page"
+      style={{ padding: '2rem 1.5rem', maxWidth: '1080px', margin: '0 auto' }}
+    >
       <button
         type="button"
         className="btn btn-secondary btn-sm"
@@ -132,7 +193,16 @@ export const AboutUsPage: React.FC = () => {
           }}
         />
         <div style={{ flex: 1, minWidth: '260px' }}>
-          <h1 id="about-college-name" style={{ margin: 0, fontSize: 'clamp(1.15rem, 2.4vw, 1.6rem)', letterSpacing: '0.5px' }}>
+          <h1
+            id="about-college-name"
+            style={{
+              margin: 0,
+              color: '#FFFFFF',
+              fontSize: 'clamp(1.15rem, 2.4vw, 1.6rem)',
+              fontWeight: 800,
+              letterSpacing: '0.5px',
+            }}
+          >
             {INSTITUTION.name}
           </h1>
           <p style={{ margin: '0.5rem 0 0', fontSize: '0.86rem', color: 'rgba(255,255,255,0.86)', lineHeight: 1.5 }}>
@@ -159,6 +229,156 @@ export const AboutUsPage: React.FC = () => {
           document verification and institutional reporting into one role-based system for
           Administrators, Heads of Department, Faculty mentors, Students and the Principal.
         </p>
+      </section>
+
+      {/* Developer profile and verified contact details */}
+      <section className="ab-developer-section" aria-labelledby="about-developer">
+        <div className="ab-section-heading">
+          <span className="ab-section-eyebrow">
+            <ShieldCheck size={14} aria-hidden="true" /> Built by one developer
+          </span>
+          <h2 id="about-developer">Developer &amp; Contact</h2>
+          <p>
+            This platform was individually developed by <strong>{DEVELOPER.name}</strong>.
+          </p>
+        </div>
+
+        <div className="ab-dev-grid">
+          <article className="ab-dev-card" aria-label={`Developer profile for ${DEVELOPER.name}`}>
+            <div className="ab-dev-card-top">
+              <span className="ab-dev-avatar" aria-hidden="true">VP</span>
+              <span className="ab-dev-role">{DEVELOPER.role}</span>
+            </div>
+            <h3 className="ab-dev-name">{DEVELOPER.name}</h3>
+            <p className="ab-dev-statement">
+              Individually developed by <strong>{DEVELOPER.name}</strong>.
+            </p>
+            <dl className="ab-dev-meta">
+              <div>
+                <dt>Department</dt>
+                <dd>{DEVELOPER.department}</dd>
+              </div>
+              <div>
+                <dt>Degree</dt>
+                <dd>{DEVELOPER.degree}</dd>
+              </div>
+              <div className="ab-dev-meta-wide">
+                <dt>Institution</dt>
+                <dd>{DEVELOPER.institution}</dd>
+              </div>
+            </dl>
+          </article>
+
+          <div className="ab-contact-grid" aria-label={`Contact details for ${DEVELOPER.name}`}>
+            {/* Email */}
+            <article className="ab-contact-card ab-contact-card-wide">
+              <div className="ab-contact-card-head">
+                <span className="ab-contact-icon" aria-hidden="true">
+                  <Mail size={19} />
+                </span>
+                <div style={{ minWidth: 0 }}>
+                  <p className="ab-contact-label">Professional Email</p>
+                  <a
+                    className="ab-contact-value"
+                    href={`mailto:${DEVELOPER.email}`}
+                    aria-label={`Email ${DEVELOPER.name} at ${DEVELOPER.email}`}
+                  >
+                    {DEVELOPER.email}
+                  </a>
+                </div>
+              </div>
+              <div className="ab-contact-actions">
+                <a
+                  className="ab-contact-action ab-contact-action-primary"
+                  href={`mailto:${DEVELOPER.email}`}
+                  aria-label={`Open your email application to write to ${DEVELOPER.email}`}
+                >
+                  <Mail size={15} aria-hidden="true" /> Email
+                </a>
+                <button
+                  type="button"
+                  className="ab-contact-action"
+                  onClick={copyEmail}
+                  aria-label={`Copy email address ${DEVELOPER.email} to the clipboard`}
+                >
+                  <Copy size={15} aria-hidden="true" /> Copy Email
+                </button>
+              </div>
+            </article>
+
+            {/* Phone */}
+            <article className="ab-contact-card">
+              <div className="ab-contact-card-head">
+                <span className="ab-contact-icon" aria-hidden="true">
+                  <Phone size={19} />
+                </span>
+                <div style={{ minWidth: 0 }}>
+                  <p className="ab-contact-label">Phone</p>
+                  <span className="ab-contact-value">{DEVELOPER.phone}</span>
+                </div>
+              </div>
+              <div className="ab-contact-actions">
+                <a
+                  className="ab-contact-action ab-contact-action-primary"
+                  href={`tel:${DEVELOPER.phone}`}
+                  aria-label={`Open the phone dialer to call ${DEVELOPER.name} at ${DEVELOPER.phone}`}
+                >
+                  <Phone size={15} aria-hidden="true" /> Call
+                </a>
+              </div>
+            </article>
+
+            {/* GitHub */}
+            <article className="ab-contact-card">
+              <div className="ab-contact-card-head">
+                <span className="ab-contact-icon" aria-hidden="true">
+                  <Github size={19} />
+                </span>
+                <div style={{ minWidth: 0 }}>
+                  <p className="ab-contact-label">GitHub</p>
+                  <span className="ab-contact-value">vishnu-techub</span>
+                </div>
+              </div>
+              <div className="ab-contact-actions">
+                <a
+                  className="ab-contact-action ab-contact-action-primary"
+                  href={DEVELOPER.github}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  aria-label={`Open GitHub profile for ${DEVELOPER.name} in a new tab`}
+                >
+                  <Github size={15} aria-hidden="true" /> View profile{' '}
+                  <ExternalLink size={13} aria-hidden="true" />
+                </a>
+              </div>
+            </article>
+
+            {/* LinkedIn */}
+            <article className="ab-contact-card">
+              <div className="ab-contact-card-head">
+                <span className="ab-contact-icon" aria-hidden="true">
+                  <Linkedin size={19} />
+                </span>
+                <div style={{ minWidth: 0 }}>
+                  <p className="ab-contact-label">LinkedIn</p>
+                  <span className="ab-contact-value">Vishnuvarthan P</span>
+                </div>
+              </div>
+              <div className="ab-contact-actions">
+                <a
+                  className="ab-contact-action ab-contact-action-primary"
+                  href={DEVELOPER.linkedin}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  aria-label={`Open LinkedIn profile for ${DEVELOPER.name} in a new tab`}
+                >
+                  <Linkedin size={15} aria-hidden="true" /> View profile{' '}
+                  <ExternalLink size={13} aria-hidden="true" />
+                </a>
+              </div>
+            </article>
+          </div>
+        </div>
       </section>
 
       {/* Capabilities */}

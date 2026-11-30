@@ -30,7 +30,7 @@ export const SessionExpiredState: React.FC<SessionExpiredStateProps> = ({
       code="401"
       title="Session Expired"
       message="Your authentication session has expired or is invalid. Please log in again to securely continue."
-      icon={<Clock size={32} color="#D97706" />}
+      icon={<Clock size={32} style={{ color: 'var(--tone-warning-fg)' }} />}
       primaryAction={{
         label: 'Login Again',
         onClick: handleLoginAgain,

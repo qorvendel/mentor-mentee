@@ -164,11 +164,12 @@ export async function ensureSystemBootstrap(): Promise<void> {
   //
   // Provisioned once, from environment overrides that fall back to the shipped
   // defaults outside production, and marked `mustChangePassword` so the first
-  // login is forced through a password change. On every later start the existing
-  // account and its stored credential are PRESERVED: the password is never
-  // re-hashed from the environment, the flag is never re-set, and no duplicate
-  // is created. In production PRINCIPAL_PASSWORD is mandatory, just like
-  // ADMIN_PASSWORD; the value is never logged.
+  // login is forced through a password change. Once any Principal exists, ALL
+  // existing Principal accounts are preserved byte-for-byte: passwords,
+  // `mustChangePassword`, role and active status are never rewritten. That is
+  // what lets an Administrator create, deactivate and manage multiple
+  // independent Principals without a restart silently undoing the change. In
+  // production PRINCIPAL_PASSWORD is mandatory; the value is never logged.
   const principalUsername = (process.env.PRINCIPAL_USERNAME || 'Principal').trim();
   const principalEmail = (process.env.PRINCIPAL_EMAIL || 'Principal@ksrce.ac.in').trim();
   const principalPasswordRequired = process.env.NODE_ENV === 'production';
@@ -180,7 +181,7 @@ export async function ensureSystemBootstrap(): Promise<void> {
     throw new Error('PRINCIPAL_PASSWORD environment variable must be set in production');
   }
 
-  let principalUser = await User.findOne({
+  const principalUser = await User.findOne({
     $or: [
       { role: 'PRINCIPAL' },
       { username: { $regex: new RegExp(`^${principalUsername.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i') } },
@@ -189,7 +190,7 @@ export async function ensureSystemBootstrap(): Promise<void> {
   });
 
   if (!principalUser) {
-    principalUser = await User.create({
+    await User.create({
       username: principalUsername,
       email: principalEmail,
       passwordHash: await bcrypt.hash(rawPrincipalPassword, saltRounds),
@@ -200,15 +201,20 @@ export async function ensureSystemBootstrap(): Promise<void> {
     });
     // Never log the credential itself.
     console.log(
-      `[Bootstrap] Initialized default Principal account (${principalUser.username}). First login requires a password change.`
+      `[Bootstrap] Initialized default Principal account (${principalUsername}). First login requires a password change.`
+    );
+  } else if (principalUser.role === 'PRINCIPAL') {
+    // No save at all: an Admin-managed deactivation or mandatory-change flag
+    // must survive every restart. Additional Principals are untouched too.
+    console.log(
+      `[Bootstrap] Existing Principal account (${principalUser.username}) preserved (password, status and change flag unchanged).`
     );
   } else {
-    // Preserve identity and credential; only guarantee the account remains a
-    // usable, active Principal. `mustChangePassword` is deliberately untouched.
-    if (principalUser.role !== 'PRINCIPAL') principalUser.role = 'PRINCIPAL';
-    if (principalUser.isActive !== true) principalUser.isActive = true;
-    await principalUser.save();
-    console.log(`[Bootstrap] Existing Principal account (${principalUser.username}) preserved (password unchanged).`);
+    // Never convert an existing non-Principal account into a Principal just
+    // because it happens to use the configured identifier.
+    console.warn(
+      `[Bootstrap] Configured Principal identifier belongs to a ${principalUser.role} account (${principalUser.username}); leaving it unchanged. Principal accounts can be managed by an Administrator.`
+    );
   }
 
   // 6. Institutional Master Lookups: Standard Feeder Schools (if empty)

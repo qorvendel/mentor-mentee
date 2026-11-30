@@ -64,6 +64,7 @@ export const PwaInstallBanner: React.FC = () => {
       >
         {/* Close Button */}
         <button
+          type="button"
           onClick={() => setShowInstructionsModal(false)}
           aria-label="Close installation instructions"
           style={{
@@ -71,10 +72,10 @@ export const PwaInstallBanner: React.FC = () => {
             top: '1.25rem',
             right: '1.25rem',
             background: 'var(--surface-sunken)',
-            border: 'none',
+            border: '1px solid var(--border-color)',
             borderRadius: '50%',
-            width: '34px',
-            height: '34px',
+            width: 'var(--touch-target)',
+            height: 'var(--touch-target)',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center',
@@ -94,13 +95,13 @@ export const PwaInstallBanner: React.FC = () => {
             style={{
               width: '46px',
               height: '46px',
-              borderRadius: '12px',
-              backgroundColor: '#0B2545',
+              borderRadius: 'var(--radius-md)',
+              backgroundColor: 'var(--surface-inverse)',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
               flexShrink: 0,
-              boxShadow: '0 4px 8px rgba(11, 37, 69, 0.25)',
+              boxShadow: 'var(--shadow-md)',
               padding: '6px',
             }}
           >

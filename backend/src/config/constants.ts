@@ -4,10 +4,11 @@ export const ROLES = {
   FACULTY: 'FACULTY',
   STUDENT: 'STUDENT',
   /**
-   * College-wide, READ-ONLY leadership role. A Principal may view the
-   * institution-wide mentoring summaries and drill-downs but never creates,
-   * edits, deletes, approves, exports or manages accounts. It holds no Admin
-   * privileges and is granted only the `/api/admin/overview/*` read surface.
+   * College-wide, READ-ONLY leadership role. Multiple independent User rows
+   * may carry this role; they all share the same permissions and dashboard.
+   * A Principal may view the institution-wide mentoring summaries and
+   * drill-downs but never creates, edits, deletes, approves, or manages
+   * accounts. It holds no Admin privileges.
    */
   PRINCIPAL: 'PRINCIPAL',
 } as const;

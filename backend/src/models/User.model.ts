@@ -30,8 +30,9 @@ export interface IUser extends LocalDocument {
   lastLoginAt?: Date;
   /**
    * When true the account must set a new password before it can use any
-   * protected route. Only ever set on first provisioning (Principal) and
-   * cleared by a successful password change. Existing accounts leave it
+   * protected route. Set on first provisioning (including Admin-created
+   * Principal accounts) and on Admin password reset; cleared only by a
+   * successful self-service password change. Existing accounts leave it
    * undefined, which every check treats as false.
    */
   mustChangePassword?: boolean;

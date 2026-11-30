@@ -3,7 +3,6 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { useTheme } from '../../context/ThemeContext';
 import { useToast } from '../../context/ToastContext';
-import { Navbar } from '../../components/common/Navbar';
 import { getInitials, getAvatarColor } from '../../utils/avatar';
 import {
   User,
@@ -343,9 +342,7 @@ export const ProfileSettingsPage: React.FC = () => {
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', minHeight: '100vh', backgroundColor: 'var(--bg-page)' }}>
-      <Navbar pageLabel="Profile Settings" />
-
-      <main className="profile-settings-container" id="main-content">
+      <main className="profile-settings-container platform-app detail-route-shell" id="main-content">
         {/* Breadcrumb & Navigation Back */}
         <div className="profile-settings-breadcrumb">
           <button

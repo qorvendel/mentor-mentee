@@ -290,6 +290,40 @@ describe('Frontend / backend route contract', () => {
     assert.strictEqual(call!.method, 'PUT', 'the client must use PUT for the review');
   });
 
+  it('student monthly attendance uses the registered /monthly-attendance route', () => {
+    // Regression: the client called /students/:id/attendance/monthly, which no
+    // Express route serves, so the Academics attendance card always got 404.
+    const route = routes.find(
+      (r) => r.path.endsWith('/students/:id/monthly-attendance') && r.method === 'GET'
+    );
+    assert.ok(route, 'backend must expose GET /api/students/:id/monthly-attendance');
+
+    const call = calls.find((c) => c.path.includes('/monthly-attendance'));
+    assert.ok(call, 'the client must call the registered monthly-attendance route');
+    assert.strictEqual(call!.method, 'GET');
+    assert.ok(
+      !calls.some((c) => c.path.endsWith('/attendance/monthly')),
+      'the legacy /attendance/monthly path must not return'
+    );
+  });
+
+  it('HOD class attendance records use the registered /records route', () => {
+    // Regression: the client called /hod/class-management/attendance?... while
+    // the server registers /hod/class-management/attendance/records?....
+    const route = routes.find(
+      (r) => r.path.endsWith('/hod/class-management/attendance/records') && r.method === 'GET'
+    );
+    assert.ok(route, 'backend must expose GET /api/hod/class-management/attendance/records');
+
+    const call = calls.find((c) => c.path.startsWith('/hod/class-management/attendance/records?'));
+    assert.ok(call, 'the client must call the registered attendance records route');
+    assert.strictEqual(call!.method, 'GET');
+    assert.ok(
+      !calls.some((c) => c.path.startsWith('/hod/class-management/attendance?')),
+      'the legacy unqualified attendance path must not return'
+    );
+  });
+
   it('no client call uses a verb the server never registers for that path', () => {
     // A weaker but broader guard: no PATCH may target a path that only exists
     // as GET/PUT/POST/DELETE, and vice versa.

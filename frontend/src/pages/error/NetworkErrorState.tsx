@@ -36,7 +36,7 @@ export const NetworkErrorState: React.FC<NetworkErrorStateProps> = ({
     <ErrorStateLayout
       title="Unable to Connect"
       message="We couldn't connect to the server. Please check your internet connection and try again."
-      icon={<WifiOff size={32} color="#DC2626" />}
+      icon={<WifiOff size={32} style={{ color: 'var(--tone-danger-fg)' }} />}
       primaryAction={{
         label: 'Retry',
         onClick: handleRetry,

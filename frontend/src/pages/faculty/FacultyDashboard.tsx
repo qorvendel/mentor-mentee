@@ -717,7 +717,7 @@ export const FacultyDashboard: React.FC<FacultyDashboardProps> = ({ currentTab, 
 
           {/* Saturday Meeting Banner Card */}
           <div
-            className="card"
+            className="card faculty-saturday-banner"
             style={{
               marginBottom: '1.5rem',
               background: 'linear-gradient(135deg, var(--color-navy-800) 0%, var(--color-navy-600) 100%)',
