@@ -57,6 +57,11 @@ import {
   getClassAttendanceMonths as fetchClassAttendanceMonths,
 } from './monthly-attendance.service.js';
 import { sendUniversalExport, type UniversalExportTable } from '../../utils/universal-export.util.js';
+import {
+  academicYearForNewRecord,
+  withRecordScope,
+  normalizeDepartmentCode,
+} from '../../utils/recordScope.util.js';
 
 /**
  * ============================================================================
@@ -733,6 +738,9 @@ function facultyRow(f: any, scope: HodScope, menteeCount: number) {
     phone_number: f.phoneNumber || '',
     department: scope.department?.name || '',
     department_id: scope.departmentId,
+    departmentId: idOf(f.departmentId) || scope.departmentId || '',
+    departmentCode: normalizeDepartmentCode(f.departmentCode ?? scope.department?.code),
+    academicYear: f.academicYear || '',
     is_active: Boolean(f.isActive),
     mentee_count: menteeCount,
   };
@@ -804,6 +812,12 @@ export async function createHodFaculty(req: AuthRequest, res: Response): Promise
       // Forced to the HOD's own department. A request cannot place a new
       // faculty member in another department.
       department: scope.departmentId,
+      // New row: explicit session if supplied, otherwise the current session.
+      ...withRecordScope(
+        {},
+        scope.department,
+        academicYearForNewRecord(undefined, (req.body as any)?.academicYear)
+      ),
       designation: String(designation || 'Assistant Professor').trim(),
       cabinLocation: cabinLocation?.trim() || 'Faculty Cabin',
       phoneNumber: phoneNumber?.trim() || '',
@@ -989,6 +1003,9 @@ export async function createHodStudent(req: AuthRequest, res: Response): Promise
       registerNumber: reg,
       fullName: String(fullName).trim(),
       department: scope.departmentId,
+      // New student row: the explicit session wins, otherwise the institution's
+      // current session is stamped once. Legacy rows are never backfilled.
+      ...withRecordScope({}, scope.department, academicYearForNewRecord(req.body, req.body?.academicYear)),
       batch: batch._id,
       residentialType: 'DAY_SCHOLAR',
       mobileNumber: mobileNumber?.trim() || '',
@@ -1120,6 +1137,11 @@ export async function createHodAssignment(req: AuthRequest, res: Response): Prom
       mentor: mentor._id,
       // Forced to the student's department — never taken from the request body.
       department: scope.departmentId,
+      ...withRecordScope(
+        {},
+        scope.department,
+        academicYearForNewRecord(student, (req.body as any)?.academicYear)
+      ),
       assignedFrom: fromDate,
       status: 'ACTIVE',
       assignedBy: toLocalId(req.user!.id),

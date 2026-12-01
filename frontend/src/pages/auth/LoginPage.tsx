@@ -76,7 +76,7 @@ export const LoginPage: React.FC = () => {
   };
 
   return (
-    <div className="lg-page">
+    <div className="lg-page platform-app detail-route-shell">
       {/* ---------------------------------------------------------------
           Left (desktop) / top banner (mobile): cinematic campus hero.
           The campus-at-twilight photograph is applied as a `cover` CSS

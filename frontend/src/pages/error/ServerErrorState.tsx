@@ -37,7 +37,7 @@ export const ServerErrorState: React.FC<ServerErrorStateProps> = ({
       code="500"
       title="Something Went Wrong"
       message="Something went wrong on our side. Please try again later."
-      icon={<ServerCrash size={32} color="#DC2626" />}
+      icon={<ServerCrash size={32} style={{ color: 'var(--tone-danger-fg)' }} />}
       primaryAction={{
         label: 'Retry',
         onClick: handleRetry,

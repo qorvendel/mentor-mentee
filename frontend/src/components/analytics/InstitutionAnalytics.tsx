@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import {
   api,
   ApiError,
@@ -20,13 +20,17 @@ import {
   Award,
   BookOpen,
   Building2,
+  Check,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
   GraduationCap,
   Info,
   ListChecks,
+  LoaderCircle,
   RefreshCw,
   Search,
+  SlidersHorizontal,
   Target,
   TrendingDown,
   TrendingUp,
@@ -34,6 +38,7 @@ import {
   Users,
   X,
 } from 'lucide-react';
+import './InstitutionAnalytics.css';
 
 /**
  * ============================================================================
@@ -92,6 +97,9 @@ const EMPTY_FILTERS: AnalyticsFilterState = {
   academicYear: '',
 };
 
+/** UI-only feedback state for the manual Refresh action. */
+type RefreshState = 'idle' | 'loading' | 'success';
+
 /** Render one metric value, or an honest "unavailable" chip with the reason. */
 const MetricValue: React.FC<{
   block: AnalyticsAvailability;
@@ -127,6 +135,104 @@ const MetricValue: React.FC<{
     </span>
   );
 };
+
+/** Presentation-only variants for the KPI cards. No metric semantics here. */
+type KpiTone = 'navy' | 'gold' | 'slate' | 'amber' | 'green';
+
+/** Consistent KPI card shell; all values and hints are supplied by the server payload. */
+const KpiCard: React.FC<{
+  icon: React.ReactNode;
+  label: string;
+  block: AnalyticsAvailability;
+  value: number | string | null;
+  suffix?: string;
+  hint: React.ReactNode;
+  drillKey?: AnalyticsDrillKey;
+  onDrill?: (key: AnalyticsDrillKey) => void;
+  tone?: KpiTone;
+}> = ({ icon, label, block, value, suffix, hint, drillKey, onDrill, tone = 'navy' }) => (
+  <article className={`aa-kpi aa-kpi-${tone}`}>
+    <div className="aa-kpi-top">
+      <span className="aa-kpi-icon" aria-hidden="true">
+        {icon}
+      </span>
+      <span className="aa-kpi-label">{label}</span>
+      <span
+        className={`aa-kpi-status ${block.available ? 'is-available' : 'is-unavailable'}`}
+        title={
+          block.available
+            ? 'Source records are available for this block'
+            : block.unavailableReason || undefined
+        }
+      >
+        <span className="aa-kpi-status-dot" aria-hidden="true" />
+        {block.available ? 'Recorded' : 'Not recorded'}
+      </span>
+    </div>
+    <div className="aa-kpi-value">
+      <MetricValue
+        block={block}
+        value={value}
+        suffix={suffix}
+        drillKey={drillKey}
+        onDrill={onDrill}
+      />
+    </div>
+    <div className="aa-kpi-hint">{hint}</div>
+  </article>
+);
+
+/** One server-provided availability flag, shown as a compact status dot. */
+const AvailabilityDot: React.FC<{ label: string; block: AnalyticsAvailability }> = ({ label, block }) => {
+  const text = block.available
+    ? `${label}: recorded`
+    : `${label}: ${block.unavailableReason || 'not recorded'}`;
+  return (
+    <span
+      className={`aa-availability-dot ${block.available ? 'is-available' : 'is-unavailable'}`}
+      role="img"
+      aria-label={text}
+      title={text}
+    />
+  );
+};
+
+/**
+ * Small bar chart for values already computed by the server. It never derives
+ * a rank or a score: each bar width is the server's own percentage.
+ */
+const MiniBarChart: React.FC<{
+  title: string;
+  note: string;
+  rows: { id: string; label: string; value: number; display: string }[];
+}> = ({ title, note, rows }) => (
+  <div className="aa-mini-chart">
+    <div className="aa-mini-chart-head">
+      <span className="aa-mini-chart-title">{title}</span>
+      <span className="aa-mini-chart-note">{note}</span>
+    </div>
+    <div className="aa-mini-chart-rows">
+      {rows.map((row) => {
+        const width = Math.max(0, Math.min(100, row.value));
+        return (
+          <div className="aa-bar-row" key={row.id}>
+            <span className="aa-bar-label" title={row.label}>
+              {row.label}
+            </span>
+            <span
+              className="aa-bar-track"
+              role="img"
+              aria-label={`${row.label}: ${row.display}`}
+            >
+              <span className="aa-bar-fill" style={{ width: `${width}%` }} />
+            </span>
+            <span className="aa-bar-value">{row.display}</span>
+          </div>
+        );
+      })}
+    </div>
+  </div>
+);
 
 /** The drill-down modal — a server-paginated, searchable list for one metric. */
 const DrillModal: React.FC<{
@@ -362,20 +468,25 @@ export const InstitutionAnalytics: React.FC<{
 }> = ({ onOpenStudent }) => {
   const { user } = useAuth();
   const toast = useToast();
+  const filterHeadingId = useId();
 
   const [data, setData] = useState<AnalyticsOverviewResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [filters, setFilters] = useState<AnalyticsFilterState>(EMPTY_FILTERS);
   const [drill, setDrill] = useState<AnalyticsDrillKey | null>(null);
+  const [refreshState, setRefreshState] = useState<RefreshState>('idle');
   const fetchId = useRef(0);
+  const refreshTimer = useRef<number | null>(null);
 
   const isHod = user?.role === 'HOD';
 
   const filterQuery = useMemo(() => filters, [filters]);
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (options?: { refresh?: boolean }) => {
     const id = ++fetchId.current;
+    const manual = options?.refresh === true;
+    if (manual) setRefreshState('loading');
     setLoading(true);
     setError(null);
     try {
@@ -388,9 +499,15 @@ export const InstitutionAnalytics: React.FC<{
       });
       if (id !== fetchId.current) return;
       setData(res.data);
+      if (manual) {
+        setRefreshState('success');
+        if (refreshTimer.current !== null) window.clearTimeout(refreshTimer.current);
+        refreshTimer.current = window.setTimeout(() => setRefreshState('idle'), 1800);
+      }
     } catch (err: any) {
       if (id !== fetchId.current) return;
       setError(err instanceof ApiError ? err.message : err?.message || 'Could not load analytics.');
+      if (manual) setRefreshState('idle');
     } finally {
       if (id === fetchId.current) setLoading(false);
     }
@@ -400,7 +517,23 @@ export const InstitutionAnalytics: React.FC<{
     void load();
   }, [load]);
 
+  useEffect(
+    () => () => {
+      if (refreshTimer.current !== null) window.clearTimeout(refreshTimer.current);
+    },
+    []
+  );
+
+  const handleRefresh = useCallback(() => {
+    void load({ refresh: true });
+  }, [load]);
+
   const updateFilter = (key: keyof AnalyticsFilterState, value: string) => {
+    if (refreshTimer.current !== null) {
+      window.clearTimeout(refreshTimer.current);
+      refreshTimer.current = null;
+    }
+    setRefreshState('idle');
     setFilters((prev) => {
       const next = { ...prev, [key]: value };
       // The academic-year preset derives from/to server-side and is mutually
@@ -426,7 +559,7 @@ export const InstitutionAnalytics: React.FC<{
       <div className="aa-root">
         <PageHeader
           eyebrow="Institution Analytics"
-          title="Analytics dashboard"
+          title="Institution analytics"
           subtitle="Loading the server-computed institutional surface…"
         />
         <div className="aa-loading">Loading analytics…</div>
@@ -439,7 +572,7 @@ export const InstitutionAnalytics: React.FC<{
       <div className="aa-root">
         <PageHeader
           eyebrow="Institution Analytics"
-          title="Analytics dashboard"
+          title="Institution analytics"
           subtitle="The analytics surface could not be loaded."
         />
         <div className="aa-error">
@@ -460,21 +593,55 @@ export const InstitutionAnalytics: React.FC<{
     ? departments
     : departments.filter((d) => d.studentCount > 0 || d.facultyCount > 0);
 
+  // The charts below draw ONLY values the server already supplied. Department
+  // order is preserved — no client-side ranking or derived department score.
+  const shareRows = visibleDepartments
+    .filter((d) => d.studentCount > 0)
+    .map((d) => ({
+      id: d.departmentId,
+      label: d.code || d.name,
+      value: d.sharePercent,
+      display: `${d.sharePercent}%`,
+    }));
+  const coverageRows = visibleDepartments
+    .filter((d) => d.mentorCoverage.available)
+    .map((d) => ({
+      id: d.departmentId,
+      label: d.code || d.name,
+      value: d.mentorCoverage.coveragePercent,
+      display: `${d.mentorCoverage.coveragePercent}%`,
+    }));
+
   return (
     <div className="aa-root">
       <PageHeader
         eyebrow="Institution Analytics"
-        title="Analytics dashboard"
-        subtitle="Every figure below is computed from stored records for your role only."
+        title="Institution analytics"
+        subtitle="A role-scoped view of student outcomes, mentoring activity and recorded progress."
         actions={
           <button
             type="button"
-            className="btn btn-secondary btn-sm"
-            onClick={() => void load()}
+            className={`btn btn-secondary btn-sm aa-refresh ${
+              refreshState === 'success' ? 'is-success' : ''
+            }`}
+            onClick={handleRefresh}
             disabled={loading}
             title="Reload the server-computed analytics"
           >
-            <RefreshCw size={15} className={loading ? 'aa-spin' : undefined} /> Refresh
+            {refreshState === 'loading' ? (
+              <LoaderCircle size={15} className="aa-spin" aria-hidden="true" />
+            ) : refreshState === 'success' ? (
+              <Check size={15} aria-hidden="true" />
+            ) : (
+              <RefreshCw size={15} aria-hidden="true" />
+            )}
+            <span>
+              {refreshState === 'loading'
+                ? 'Refreshing…'
+                : refreshState === 'success'
+                  ? 'Updated'
+                  : 'Refresh'}
+            </span>
           </button>
         }
       />
@@ -504,89 +671,113 @@ export const InstitutionAnalytics: React.FC<{
           column. The wrapper is the query container; the bar itself cannot
           query itself. */}
       <div className="aa-filters-wrap">
-        <div className="aa-filters" role="group" aria-label="Analytics filters">
-          {isHod ? (
-            <div className="aa-field">
-              <span className="aa-field-label">Department</span>
-              <span className="aa-filter-fixed" title={scope?.departmentName || 'Your department'}>
-                <Building2 size={14} aria-hidden="true" /> {scope?.departmentName || 'Your department'}
+        <section className="aa-filter-panel" aria-labelledby={filterHeadingId}>
+          <div className="aa-filter-panel-head">
+            <div className="aa-filter-heading">
+              <span className="aa-filter-heading-icon" aria-hidden="true">
+                <SlidersHorizontal size={16} />
               </span>
+              <div>
+                <span className="aa-filter-eyebrow">Refine the view</span>
+                <h3 id={filterHeadingId}>Filters</h3>
+              </div>
             </div>
-          ) : (
-            <label className="aa-field">
-              <span className="aa-field-label">Department</span>
-              <select
-                className="aa-select"
-                value={filters.departmentId}
-                onChange={(e) => updateFilter('departmentId', e.target.value)}
-              >
-                <option value="">All departments</option>
-                {(available?.departments || []).map((d) => (
-                  <option key={d.id} value={d.id}>
-                    {d.code} — {d.name}
-                  </option>
-                ))}
-              </select>
-            </label>
-          )}
-
-          <label className="aa-field">
-            <span className="aa-field-label">Semester</span>
-            <select
-              className="aa-select"
-              value={filters.semester}
-              onChange={(e) => updateFilter('semester', e.target.value)}
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm aa-filter-clear"
+              onClick={() => setFilters(EMPTY_FILTERS)}
+              disabled={!hasFilters}
             >
-              <option value="">All semesters</option>
-              {(available?.semesters || []).map((s) => (
-                <option key={s} value={s}>
-                  Semester {s}
-                </option>
-              ))}
-            </select>
-          </label>
+              <X size={14} /> Clear filters
+            </button>
+          </div>
+          <div className="aa-filter-scroll">
+            <div className="aa-filters" role="group" aria-label="Analytics filters">
+              {isHod ? (
+                <div className="aa-field">
+                  <span className="aa-field-label">Department</span>
+                  <span className="aa-filter-fixed" title={scope?.departmentName || 'Your department'}>
+                    <Building2 size={14} aria-hidden="true" />{' '}
+                    {scope?.departmentName || 'Your department'}
+                  </span>
+                </div>
+              ) : (
+                <label className="aa-field">
+                  <span className="aa-field-label">Department</span>
+                  <select
+                    className="aa-select"
+                    value={filters.departmentId}
+                    onChange={(e) => updateFilter('departmentId', e.target.value)}
+                  >
+                    <option value="">All departments</option>
+                    {(available?.departments || []).map((d) => (
+                      <option key={d.id} value={d.id}>
+                        {d.code} — {d.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
 
-          <label className="aa-field">
-            <span className="aa-field-label">Academic year</span>
-            <select
-              className="aa-select"
-              value={filters.academicYear}
-              onChange={(e) => updateFilter('academicYear', e.target.value)}
-              title={available?.academicYear?.note}
-            >
-              <option value="">All time</option>
-              {(available?.academicYears || []).map((y) => (
-                <option key={y} value={y}>
-                  {y}
-                </option>
-              ))}
-            </select>
-          </label>
+              <label className="aa-field">
+                <span className="aa-field-label">Semester</span>
+                <select
+                  className="aa-select"
+                  value={filters.semester}
+                  onChange={(e) => updateFilter('semester', e.target.value)}
+                >
+                  <option value="">All semesters</option>
+                  {(available?.semesters || []).map((s) => (
+                    <option key={s} value={s}>
+                      Semester {s}
+                    </option>
+                  ))}
+                </select>
+              </label>
 
-          <label className="aa-field">
-            <span className="aa-field-label">From</span>
-            <input
-              type="date"
-              className="aa-input"
-              value={filters.from}
-              min={available?.minDate || undefined}
-              max={filters.to || available?.maxDate || undefined}
-              onChange={(e) => updateFilter('from', e.target.value)}
-            />
-          </label>
+              <label className="aa-field">
+                <span className="aa-field-label">Academic year</span>
+                <select
+                  className="aa-select"
+                  value={filters.academicYear}
+                  onChange={(e) => updateFilter('academicYear', e.target.value)}
+                  title={available?.academicYear?.note}
+                >
+                  <option value="">All time</option>
+                  {(available?.academicYears || []).map((y) => (
+                    <option key={y} value={y}>
+                      {y}
+                    </option>
+                  ))}
+                </select>
+              </label>
 
-          <label className="aa-field">
-            <span className="aa-field-label">To</span>
-            <input
-              type="date"
-              className="aa-input"
-              value={filters.to}
-              min={filters.from || available?.minDate || undefined}
-              max={available?.maxDate || undefined}
-              onChange={(e) => updateFilter('to', e.target.value)}
-            />
-          </label>
-        </div>
+              <label className="aa-field">
+                <span className="aa-field-label">From</span>
+                <input
+                  type="date"
+                  className="aa-input"
+                  value={filters.from}
+                  min={available?.minDate || undefined}
+                  max={filters.to || available?.maxDate || undefined}
+                  onChange={(e) => updateFilter('from', e.target.value)}
+                />
+              </label>
+
+              <label className="aa-field">
+                <span className="aa-field-label">To</span>
+                <input
+                  type="date"
+                  className="aa-input"
+                  value={filters.to}
+                  min={filters.from || available?.minDate || undefined}
+                  max={available?.maxDate || undefined}
+                  onChange={(e) => updateFilter('to', e.target.value)}
+                />
+              </label>
+            </div>
+          </div>
+        </section>
       </div>
 
       {/* Active-filter chips + the clear action. The clear button lives with
@@ -638,161 +829,158 @@ export const InstitutionAnalytics: React.FC<{
           react to the width the cards actually get. */}
       <div className="aa-kpis-wrap">
         <div className="aa-kpis">
-          <div className="aa-kpi">
-            <span className="aa-kpi-label">
-              <Users size={14} aria-hidden="true" /> Students
-            </span>
-            <MetricValue block={overview.students} value={overview.students.totalStudents} drillKey="students" onDrill={setDrill} />
-            <span className="aa-kpi-hint">
-              {overview.students.available
+          <KpiCard
+            icon={<Users size={16} aria-hidden="true" />}
+            label="Students"
+            block={overview.students}
+            value={overview.students.totalStudents}
+            drillKey="students"
+            onDrill={setDrill}
+            tone="navy"
+            hint={
+              overview.students.available
                 ? `${overview.students.inactiveStudents} inactive · ${overview.students.departmentsCovered} departments`
-                : overview.students.unavailableReason}
-            </span>
-          </div>
+                : overview.students.unavailableReason
+            }
+          />
 
-          <div className="aa-kpi">
-            <span className="aa-kpi-label">
-              <UserCheck size={14} aria-hidden="true" /> Mentor coverage
-            </span>
-            <MetricValue
-              block={overview.mentorCoverage}
-              value={overview.mentorCoverage.coveragePercent}
-              suffix="%"
-              drillKey={overview.mentorCoverage.unassignedStudents > 0 ? 'unassigned' : undefined}
-              onDrill={setDrill}
-            />
-            <span className="aa-kpi-hint">
-              {overview.mentorCoverage.available
+          <KpiCard
+            icon={<UserCheck size={16} aria-hidden="true" />}
+            label="Mentor coverage"
+            block={overview.mentorCoverage}
+            value={overview.mentorCoverage.coveragePercent}
+            suffix="%"
+            drillKey={overview.mentorCoverage.unassignedStudents > 0 ? 'unassigned' : undefined}
+            onDrill={setDrill}
+            tone="gold"
+            hint={
+              overview.mentorCoverage.available
                 ? `${overview.mentorCoverage.assignedMentees} assigned · ${overview.mentorCoverage.unassignedStudents} unassigned`
-                : overview.mentorCoverage.unavailableReason}
-            </span>
-          </div>
+                : overview.mentorCoverage.unavailableReason
+            }
+          />
 
-          <div className="aa-kpi">
-            <span className="aa-kpi-label">
-              <TrendingDown size={14} aria-hidden="true" /> Marks decline
-            </span>
-            <MetricValue
-              block={overview.warnings.marksDecline}
-              value={overview.warnings.marksDecline.alerts}
-              drillKey={overview.warnings.marksDecline.alerts > 0 ? 'marks-decline' : undefined}
-              onDrill={setDrill}
-            />
-            <span className="aa-kpi-hint">
-              {overview.warnings.marksDecline.available
+          <KpiCard
+            icon={<TrendingDown size={16} aria-hidden="true" />}
+            label="Marks decline"
+            block={overview.warnings.marksDecline}
+            value={overview.warnings.marksDecline.alerts}
+            drillKey={overview.warnings.marksDecline.alerts > 0 ? 'marks-decline' : undefined}
+            onDrill={setDrill}
+            tone="amber"
+            hint={
+              overview.warnings.marksDecline.available
                 ? `${overview.warnings.marksDecline.studentsAffected} students · IA1 → IA2`
-                : overview.warnings.marksDecline.unavailableReason}
-            </span>
-          </div>
+                : overview.warnings.marksDecline.unavailableReason
+            }
+          />
 
-          <div className="aa-kpi">
-            <span className="aa-kpi-label">
-              <AlertTriangle size={14} aria-hidden="true" /> Active arrears
-            </span>
-            <MetricValue
-              block={overview.arrears}
-              value={overview.arrears.activeArrears}
-              drillKey={overview.arrears.studentsWithActiveArrears > 0 ? 'active-arrears' : undefined}
-              onDrill={setDrill}
-            />
-            <span className="aa-kpi-hint">
-              {overview.arrears.available
+          <KpiCard
+            icon={<AlertTriangle size={16} aria-hidden="true" />}
+            label="Active arrears"
+            block={overview.arrears}
+            value={overview.arrears.activeArrears}
+            drillKey={overview.arrears.studentsWithActiveArrears > 0 ? 'active-arrears' : undefined}
+            onDrill={setDrill}
+            tone="amber"
+            hint={
+              overview.arrears.available
                 ? `${overview.arrears.studentsWithActiveArrears} students${overview.arrears.semesterScoped ? ' · semester-scoped' : ''}`
-                : overview.arrears.unavailableReason}
-            </span>
-          </div>
+                : overview.arrears.unavailableReason
+            }
+          />
 
-          <div className="aa-kpi">
-            <span className="aa-kpi-label">
-              <Activity size={14} aria-hidden="true" /> Warnings
-            </span>
-            <MetricValue block={overview.warnings} value={overview.warnings.totalWarnings} />
-            <span className="aa-kpi-hint">
-              {overview.warnings.available
+          <KpiCard
+            icon={<Activity size={16} aria-hidden="true" />}
+            label="Warnings"
+            block={overview.warnings}
+            value={overview.warnings.totalWarnings}
+            tone="amber"
+            hint={
+              overview.warnings.available
                 ? `${overview.warnings.studentsAtRisk} slow learner${overview.warnings.studentsAtRisk === 1 ? '' : 's'} · ${overview.warnings.pendingFollowUps} pending follow-ups`
-                : overview.warnings.unavailableReason}
-            </span>
-          </div>
+                : overview.warnings.unavailableReason
+            }
+          />
 
-          <div className="aa-kpi">
-            <span className="aa-kpi-label">
-              <BookOpen size={14} aria-hidden="true" /> Mentoring sessions
-            </span>
-            <MetricValue
-              block={overview.counselling}
-              value={overview.counselling.sessions}
-              drillKey={overview.counselling.studentsWithSessions > 0 ? 'counselling' : undefined}
-              onDrill={setDrill}
-            />
-            <span className="aa-kpi-hint">
-              {overview.counselling.available
+          <KpiCard
+            icon={<BookOpen size={16} aria-hidden="true" />}
+            label="Mentoring sessions"
+            block={overview.counselling}
+            value={overview.counselling.sessions}
+            drillKey={overview.counselling.studentsWithSessions > 0 ? 'counselling' : undefined}
+            onDrill={setDrill}
+            tone="navy"
+            hint={
+              overview.counselling.available
                 ? `${overview.counselling.counsellingSessions} counselling · ${overview.counselling.meetings} meetings`
-                : overview.counselling.unavailableReason}
-            </span>
-          </div>
+                : overview.counselling.unavailableReason
+            }
+          />
 
-          <div className="aa-kpi">
-            <span className="aa-kpi-label">
-              <Award size={14} aria-hidden="true" /> Verified achievements
-            </span>
-            <MetricValue
-              block={overview.achievements}
-              value={overview.achievements.verified}
-              drillKey={overview.achievements.verified > 0 ? 'achievements' : undefined}
-              onDrill={setDrill}
-            />
-            <span className="aa-kpi-hint">
-              {overview.achievements.available
+          <KpiCard
+            icon={<Award size={16} aria-hidden="true" />}
+            label="Verified achievements"
+            block={overview.achievements}
+            value={overview.achievements.verified}
+            drillKey={overview.achievements.verified > 0 ? 'achievements' : undefined}
+            onDrill={setDrill}
+            tone="gold"
+            hint={
+              overview.achievements.available
                 ? `${overview.achievements.pending} pending · ${overview.achievements.studentsWith} students`
-                : overview.achievements.unavailableReason}
-            </span>
-          </div>
+                : overview.achievements.unavailableReason
+            }
+          />
 
-          <div className="aa-kpi">
-            <span className="aa-kpi-label">
-              <GraduationCap size={14} aria-hidden="true" /> Certificates
-            </span>
-            <MetricValue block={overview.certificates} value={overview.certificates.total} />
-            <span className="aa-kpi-hint">
-              {overview.certificates.available
+          <KpiCard
+            icon={<GraduationCap size={16} aria-hidden="true" />}
+            label="Certificates"
+            block={overview.certificates}
+            value={overview.certificates.total}
+            tone="gold"
+            hint={
+              overview.certificates.available
                 ? `${overview.certificates.verified} verified · ${overview.certificates.studentsWith} students`
-                : overview.certificates.unavailableReason}
-            </span>
-          </div>
+                : overview.certificates.unavailableReason
+            }
+          />
 
           {/* Step 14 — growth goals and early-warning follow-ups. Both are CURRENT
               STATE and COUNT-ONLY; a department with no records reads as
               "unavailable" with the reason shown, never as a silent 0. */}
-          <div className="aa-kpi">
-            <span className="aa-kpi-label">
-              <Target size={14} aria-hidden="true" /> Growth goals
-            </span>
-            <MetricValue block={overview.growthPlans} value={overview.growthPlans.total} />
-            <span className="aa-kpi-hint">
-              {overview.growthPlans.available
+          <KpiCard
+            icon={<Target size={16} aria-hidden="true" />}
+            label="Growth goals"
+            block={overview.growthPlans}
+            value={overview.growthPlans.total}
+            tone="slate"
+            hint={
+              overview.growthPlans.available
                 ? `${overview.growthPlans.active} active · ${overview.growthPlans.completed} completed · ` +
                   `${overview.growthPlans.studentsWithGoals} students`
-                : overview.growthPlans.unavailableReason}
-            </span>
-          </div>
+                : overview.growthPlans.unavailableReason
+            }
+          />
 
-          <div className="aa-kpi">
-            <span className="aa-kpi-label">
-              <ListChecks size={14} aria-hidden="true" /> Follow-up records
-            </span>
-            <MetricValue block={overview.followUps} value={overview.followUps.total} />
-            <span className="aa-kpi-hint">
-              {overview.followUps.available
+          <KpiCard
+            icon={<ListChecks size={16} aria-hidden="true" />}
+            label="Follow-up records"
+            block={overview.followUps}
+            value={overview.followUps.total}
+            tone="slate"
+            hint={
+              overview.followUps.available
                 ? `${overview.followUps.active} active · ${overview.followUps.studentsAffected} students · ` +
                   `${overview.warnings.pendingFollowUps} pending on current alerts`
-                : overview.followUps.unavailableReason}
-            </span>
-          </div>
+                : overview.followUps.unavailableReason
+            }
+          />
         </div>
       </div>
 
       {/* ---- Department comparison ---------------------------------------- */}
-      <div className="aa-card">
+      <div className="aa-card aa-department-card">
         <div className="aa-card-head">
           <h3 className="aa-card-title">
             <Building2 size={16} aria-hidden="true" /> Department breakdown
@@ -802,109 +990,153 @@ export const InstitutionAnalytics: React.FC<{
         <div className="aa-card-body">
           {visibleDepartments.length === 0 ? (
             <EmptyState
-              icon={<Building2 size={28} />}
+              icon={
+                <span className="aa-dept-empty-icon">
+                  <Building2 size={30} aria-hidden="true" />
+                </span>
+              }
               title="No departments in scope"
               description="Department analytics appear once students are registered in a department."
             />
           ) : (
-            <div className="table-responsive">
-              <table className="table aa-dept-table">
-                <thead>
-                  <tr>
-                    <th>Department</th>
-                    <th className="aa-num">Students</th>
-                    <th className="aa-num">Coverage</th>
-                    <th className="aa-num">Avg internal %</th>
-                    <th className="aa-num">Arrears</th>
-                    <th className="aa-num">Warnings</th>
-                    <th className="aa-num">Sessions</th>
-                    <th className="aa-num">Achievements</th>
-                    <th className="aa-num">Certificates</th>
-                    <th className="aa-num">Goals</th>
-                    <th className="aa-num">Follow-ups</th>
-                    <th className="aa-num">Share</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {visibleDepartments.map((d) => (
-                    <tr key={d.departmentId}>
-                      <td>
-                        <strong>{d.name}</strong>
-                        <div className="aa-muted" style={{ fontSize: 'var(--text-xs)' }}>
-                          {d.code}
-                          {d.hodName ? ` · ${d.hodName}` : ''}
-                        </div>
-                      </td>
-                      <td className="aa-num">{d.studentCount}</td>
-                      <td className="aa-num">
-                        {d.mentorCoverage.available ? (
-                          `${d.mentorCoverage.coveragePercent}%`
-                        ) : (
-                          <span className="aa-unavailable" title={d.mentorCoverage.unavailableReason || undefined}>
-                            —
-                          </span>
-                        )}
-                      </td>
-                      <td className="aa-num">
-                        {d.academic.available ? (
-                          `${d.academic.averageInternalPercentage}%`
-                        ) : (
-                          <span className="aa-unavailable" title={d.academic.unavailableReason || undefined}>
-                            no marks
-                          </span>
-                        )}
-                      </td>
-                      <td className="aa-num">
-                        {d.arrears.available ? d.arrears.activeArrears : <span className="aa-muted">—</span>}
-                      </td>
-                      <td className="aa-num">
-                        {d.warnings.available ? d.warnings.totalWarnings : <span className="aa-muted">—</span>}
-                      </td>
-                      <td className="aa-num">
-                        {d.counselling.available ? d.counselling.sessions : <span className="aa-muted">—</span>}
-                      </td>
-                      <td className="aa-num">
-                        {d.achievements.available ? (
-                          d.achievements.verified
-                        ) : (
-                          <span className="aa-muted" title={d.achievements.unavailableReason || undefined}>
-                            —
-                          </span>
-                        )}
-                      </td>
-                      <td className="aa-num">
-                        {d.certificates.available ? (
-                          d.certificates.verified
-                        ) : (
-                          <span className="aa-muted" title={d.certificates.unavailableReason || undefined}>
-                            —
-                          </span>
-                        )}
-                      </td>
-                      <td className="aa-num">
-                        {d.growthPlans.available ? (
-                          d.growthPlans.total
-                        ) : (
-                          <span className="aa-muted" title={d.growthPlans.unavailableReason || undefined}>
-                            —
-                          </span>
-                        )}
-                      </td>
-                      <td className="aa-num">
-                        {d.followUps.available ? (
-                          d.followUps.active
-                        ) : (
-                          <span className="aa-muted" title={d.followUps.unavailableReason || undefined}>
-                            —
-                          </span>
-                        )}
-                      </td>
-                      <td className="aa-num">{d.sharePercent}%</td>
+            <>
+              {(shareRows.length > 0 || coverageRows.length > 0) && (
+                <div className="aa-dept-insights">
+                  {shareRows.length > 0 && (
+                    <MiniBarChart
+                      title="Student distribution"
+                      note="Share of in-scope students, computed by the server."
+                      rows={shareRows}
+                    />
+                  )}
+                  {coverageRows.length > 0 && (
+                    <MiniBarChart
+                      title="Mentor coverage"
+                      note="Only departments with recorded assignment data are shown."
+                      rows={coverageRows}
+                    />
+                  )}
+                </div>
+              )}
+
+              {shareRows.length === 0 && coverageRows.length === 0 && (
+                <p className="aa-dept-chart-note">
+                  Charts appear once recorded department values are available. The table below still shows
+                  every in-scope department.
+                </p>
+              )}
+
+              <div className="table-responsive">
+                <table className="table aa-dept-table">
+                  <thead>
+                    <tr>
+                      <th>Department</th>
+                      <th className="aa-num">Students</th>
+                      <th className="aa-num">Coverage</th>
+                      <th className="aa-num">Avg internal %</th>
+                      <th className="aa-num">Arrears</th>
+                      <th className="aa-num">Warnings</th>
+                      <th className="aa-num">Sessions</th>
+                      <th className="aa-num">Achievements</th>
+                      <th className="aa-num">Certificates</th>
+                      <th className="aa-num">Goals</th>
+                      <th className="aa-num">Follow-ups</th>
+                      <th className="aa-num">Share</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+                  </thead>
+                  <tbody>
+                    {visibleDepartments.map((d) => (
+                      <tr key={d.departmentId}>
+                        <td>
+                          <strong>{d.name}</strong>
+                          <div className="aa-muted" style={{ fontSize: 'var(--text-xs)' }}>
+                            {d.code}
+                            {d.hodName ? ` · ${d.hodName}` : ''}
+                          </div>
+                          <div className="aa-dept-availability" aria-label="Data availability">
+                            <AvailabilityDot label="Mentor coverage" block={d.mentorCoverage} />
+                            <AvailabilityDot label="Academic marks" block={d.academic} />
+                            <AvailabilityDot label="Arrears" block={d.arrears} />
+                            <AvailabilityDot label="Warnings" block={d.warnings} />
+                            <AvailabilityDot label="Mentoring sessions" block={d.counselling} />
+                            <AvailabilityDot label="Achievements" block={d.achievements} />
+                            <AvailabilityDot label="Certificates" block={d.certificates} />
+                            <AvailabilityDot label="Growth goals" block={d.growthPlans} />
+                            <AvailabilityDot label="Follow-ups" block={d.followUps} />
+                            <span className="aa-dept-availability-label">Data availability</span>
+                          </div>
+                        </td>
+                        <td className="aa-num">{d.studentCount}</td>
+                        <td className="aa-num">
+                          {d.mentorCoverage.available ? (
+                            `${d.mentorCoverage.coveragePercent}%`
+                          ) : (
+                            <span className="aa-unavailable" title={d.mentorCoverage.unavailableReason || undefined}>
+                              —
+                            </span>
+                          )}
+                        </td>
+                        <td className="aa-num">
+                          {d.academic.available ? (
+                            `${d.academic.averageInternalPercentage}%`
+                          ) : (
+                            <span className="aa-unavailable" title={d.academic.unavailableReason || undefined}>
+                              no marks
+                            </span>
+                          )}
+                        </td>
+                        <td className="aa-num">
+                          {d.arrears.available ? d.arrears.activeArrears : <span className="aa-muted">—</span>}
+                        </td>
+                        <td className="aa-num">
+                          {d.warnings.available ? d.warnings.totalWarnings : <span className="aa-muted">—</span>}
+                        </td>
+                        <td className="aa-num">
+                          {d.counselling.available ? d.counselling.sessions : <span className="aa-muted">—</span>}
+                        </td>
+                        <td className="aa-num">
+                          {d.achievements.available ? (
+                            d.achievements.verified
+                          ) : (
+                            <span className="aa-muted" title={d.achievements.unavailableReason || undefined}>
+                              —
+                            </span>
+                          )}
+                        </td>
+                        <td className="aa-num">
+                          {d.certificates.available ? (
+                            d.certificates.verified
+                          ) : (
+                            <span className="aa-muted" title={d.certificates.unavailableReason || undefined}>
+                              —
+                            </span>
+                          )}
+                        </td>
+                        <td className="aa-num">
+                          {d.growthPlans.available ? (
+                            d.growthPlans.total
+                          ) : (
+                            <span className="aa-muted" title={d.growthPlans.unavailableReason || undefined}>
+                              —
+                            </span>
+                          )}
+                        </td>
+                        <td className="aa-num">
+                          {d.followUps.available ? (
+                            d.followUps.active
+                          ) : (
+                            <span className="aa-muted" title={d.followUps.unavailableReason || undefined}>
+                              —
+                            </span>
+                          )}
+                        </td>
+                        <td className="aa-num">{d.sharePercent}%</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </>
           )}
         </div>
       </div>
@@ -982,21 +1214,26 @@ export const InstitutionAnalytics: React.FC<{
       )}
 
       {/* ---- Metric definitions ------------------------------------------- */}
-      <div className="aa-card">
+      <div className="aa-card aa-definitions-card">
         <div className="aa-card-head">
           <h3 className="aa-card-title">
             <Info size={16} aria-hidden="true" /> What each number means
           </h3>
+          <p className="aa-card-sub">Expand a definition to read how that figure is derived.</p>
         </div>
         <div className="aa-card-body">
-          <dl className="aa-defs">
+          <div className="aa-defs">
             {(data.definitions || []).map((def) => (
-              <div key={def.id} className="aa-def">
-                <dt>{def.label}</dt>
-                <dd>{def.definition}</dd>
-              </div>
+              <details className="aa-def" key={def.id}>
+                <summary className="aa-def-summary">
+                  <span className="aa-def-title">{def.label}</span>
+                  <span className="aa-def-unit">{def.unit}</span>
+                  <ChevronDown size={15} aria-hidden="true" />
+                </summary>
+                <p className="aa-definition">{def.definition}</p>
+              </details>
             ))}
-          </dl>
+          </div>
         </div>
       </div>
 

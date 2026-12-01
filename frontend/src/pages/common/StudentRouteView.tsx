@@ -12,7 +12,7 @@ export const StudentRouteView: React.FC = () => {
   }
 
   return (
-    <div style={{ padding: '2rem 1.5rem', maxWidth: '1280px', margin: '0 auto' }}>
+    <div className="platform-app detail-route-shell" style={{ padding: '2rem 1.5rem', maxWidth: '1280px', margin: '0 auto' }}>
       <StudentDetailsView
         studentId={id}
         onBack={() => navigate('/')}

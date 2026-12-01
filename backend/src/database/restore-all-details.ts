@@ -40,6 +40,8 @@ import {
   SystemSetting,
 } from '../models/index.js';
 import { isValidId, toLocalId, type LocalId } from '../services/localId.js';
+import { isValidAcademicYear, normalizeAcademicYear } from '../utils/academicYear.util.js';
+import { scopeFieldsForWrite } from '../utils/recordScope.util.js';
 
 function querySqlite(db: sqlite3.Database, sql: string, params: any[] = []): Promise<any[]> {
   return new Promise((resolve, reject) => {
@@ -84,6 +86,8 @@ export async function restoreAllDetails(): Promise<void> {
     console.log('1. Restoring / Mapping Departments...');
     const sqliteDepts = await querySqlite(sqliteDb, 'SELECT * FROM departments');
     const deptIdMap = new Map<string, LocalId>();
+    /** Explicit Department documents, kept for the optional scope payload. */
+    const deptDocById = new Map<string, any>();
 
     for (const d of sqliteDepts) {
       let deptDoc = await Department.findOne({ code: d.code });
@@ -95,6 +99,7 @@ export async function restoreAllDetails(): Promise<void> {
       }
       deptIdMap.set(d.id, deptDoc._id);
       deptIdMap.set(d.code, deptDoc._id);
+      deptDocById.set(String(deptDoc._id), deptDoc);
     }
     // Ensure IT department is available
     let itDept = await Department.findOne({ code: 'IT' });
@@ -103,6 +108,7 @@ export async function restoreAllDetails(): Promise<void> {
     }
     deptIdMap.set('dept-it', itDept._id);
     deptIdMap.set('IT', itDept._id);
+    deptDocById.set(String(itDept._id), itDept);
 
     // 2. Batches Map
     console.log('2. Restoring / Mapping Batches...');
@@ -247,7 +253,19 @@ export async function restoreAllDetails(): Promise<void> {
       const sibs = sqliteSiblings.filter((x) => x.student_id === s.id);
 
       let studentDoc = await Student.findOne({ registerNumber: s.register_number });
+      // The 2019 SQLite schema has no academic-year column. If a source row ever
+      // carries one explicitly, the new fields are copied from the real
+      // Department document; nothing is guessed for legacy rows.
+      const explicitStudentYear = normalizeAcademicYear(
+        (s as any).academic_year ?? (s as any).academicYear
+      );
+      const studentDeptDoc = deptDocById.get(String(deptIdMap.get(s.department_id)));
+      const studentScopePayload =
+        studentDeptDoc && isValidAcademicYear(explicitStudentYear)
+          ? scopeFieldsForWrite(studentDeptDoc, explicitStudentYear)
+          : {};
       const studentPayload: any = {
+        ...studentScopePayload,
         user: userMongoId,
         registerNumber: s.register_number,
         fullName: s.full_name,
@@ -357,7 +375,20 @@ export async function restoreAllDetails(): Promise<void> {
         semesterNumber: a.semester_number,
       });
 
+      // Same fail-closed rule as students: only an explicit year on the source
+      // row (or an explicit one already stored on the student) is copied.
+      const scopedStudent = await Student.findById(studentMongoId).select('department academicYear');
+      const scopedDeptDoc = deptDocById.get(String(scopedStudent?.department));
+      const explicitAcademicYear = normalizeAcademicYear(
+        (a as any).academic_year ?? scopedStudent?.academicYear
+      );
+      const academicScopePayload =
+        scopedDeptDoc && isValidAcademicYear(explicitAcademicYear)
+          ? scopeFieldsForWrite(scopedDeptDoc, explicitAcademicYear)
+          : {};
+
       const acadPayload = {
+        ...academicScopePayload,
         student: studentMongoId,
         semesterNumber: a.semester_number,
         cgpa: a.cgpa ? Number(a.cgpa) : 0,

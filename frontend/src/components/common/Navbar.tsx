@@ -117,9 +117,12 @@ export const Navbar: React.FC<NavbarProps> = ({
     }
   };
 
-  const displayName = user?.fullName?.includes('Balasubramanian')
-    ? 'System admin'
-    : user?.fullName || 'System admin';
+  // Display the authenticated account's own identity. Multiple Principal
+  // accounts must remain distinguishable in the header and audit trail.
+  const displayName =
+    user?.role === 'ADMIN' && !user.fullName
+      ? 'System admin'
+      : user?.fullName || getRoleLabel(user?.role);
 
   const initials = getInitials(displayName);
   const avatarStyle = getAvatarColor(user?.role, displayName);
@@ -129,13 +132,9 @@ export const Navbar: React.FC<NavbarProps> = ({
     navigate(`/profile-settings?tab=${tab}`);
   };
 
-  const roleLine = user?.role === 'ADMIN'
-    ? 'ADMIN • KSRCE'
-    : `${user?.role || 'USER'}${user?.dept_code ? ` • ${user.dept_code}` : ''}`;
-
   return (
     <header className="ksrce-header">
-      <div style={{ display: 'flex', alignItems: 'center', minWidth: 0 }}>
+      <div className="ksrce-header-leading">
         {onToggleSidebar && (
           <button
             type="button"
@@ -153,7 +152,6 @@ export const Navbar: React.FC<NavbarProps> = ({
               alignItems: 'center',
               justifyContent: 'center',
               cursor: 'pointer',
-              marginRight: 'var(--space-3)',
               minHeight: 'var(--touch-target)',
               minWidth: 'var(--touch-target)',
             }}
@@ -168,31 +166,28 @@ export const Navbar: React.FC<NavbarProps> = ({
             alt="K.S.R. College of Engineering official logo"
             className="ksrce-logo-img"
           />
-          <div className="ksrce-brand-text desktop-only">
+          <div className="ksrce-brand-text">
             <h1>K.S.R. COLLEGE OF ENGINEERING</h1>
             <p>DIGITAL MENTOR–MENTEE MANAGEMENT SYSTEM</p>
           </div>
-          <div className="mobile-brand-text mobile-only">
-            <h1>KSRCE Mentoring</h1>
-            <p>Digital Portal</p>
-          </div>
         </div>
-
-        {pageLabel && (
-          <div className="topbar-context desktop-only">
-            <span className="topbar-context-label">{pageLabel}</span>
-            <span className="topbar-context-role">{getRoleLabel(user?.role)}</span>
-          </div>
-        )}
       </div>
 
-      <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
+      {pageLabel && (
+        <div className="topbar-context">
+          <span className="topbar-context-label">{pageLabel}</span>
+          <span className="topbar-context-role">{getRoleLabel(user?.role)}</span>
+        </div>
+      )}
+
+      <div className="ksrce-header-actions">
         {/* PWA Download / Install App */}
         {!isInstalled ? (
           <button
             type="button"
             onClick={promptInstall}
-            className="btn-download-app desktop-only"
+            className="btn-download-app"
+            aria-label="Download & Install KSRCE Web App"
             style={{
               background: 'var(--gold-500)',
               /* Gold is a fixed brand surface: its ink must stay deep navy in
@@ -216,7 +211,7 @@ export const Navbar: React.FC<NavbarProps> = ({
           </button>
         ) : (
           <span
-            className="badge-app-installed desktop-only"
+            className="badge-app-installed"
             style={{
               backgroundColor: 'var(--tone-success-bg)',
               color: 'var(--tone-success-fg)',
@@ -244,7 +239,7 @@ export const Navbar: React.FC<NavbarProps> = ({
             onClick={() => setShowNotifications((v) => !v)}
             aria-label={`Institutional notifications${unreadCount > 0 ? `, ${unreadCount} unread` : ', none unread'}`}
             aria-expanded={showNotifications}
-            aria-haspopup="true"
+            aria-haspopup="dialog"
             title="Institutional Notifications"
           >
             <Bell size={20} />
@@ -333,7 +328,7 @@ export const Navbar: React.FC<NavbarProps> = ({
             className="topbar-user"
             onClick={() => setShowProfile((v) => !v)}
             aria-expanded={showProfile}
-            aria-haspopup="true"
+            aria-haspopup="menu"
             aria-label="Open account menu"
             title="Account menu"
             style={{ cursor: 'pointer' }}

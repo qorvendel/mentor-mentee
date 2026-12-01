@@ -5,7 +5,7 @@
  * Thin HTTP layer over `bulk-assignment.service.ts`:
  *   GET  /api/mentorship/bulk/template?format=xlsx|csv
  *   POST /api/mentorship/bulk/validate   (multipart: file)
- *   POST /api/mentorship/bulk/assign     (JSON: rows, authorizeReassignments, reason)
+ *   POST /api/mentorship/bulk/assign     (JSON: rows, authorizeReassignments, reason, academicYear?)
  *   POST /api/mentorship/bulk/report     (JSON: type, format, rows)
  *
  * Every handler re-checks the role and the department scope on the server; the
@@ -16,6 +16,14 @@ import multer from 'multer';
 import { AuthRequest } from '../../middleware/auth.middleware.js';
 import { sendError, sendSuccess } from '../../utils/response.js';
 import { ROLES } from '../../config/constants.js';
+import { Department } from '../../models/index.js';
+import { isValidId } from '../../services/localId.js';
+import {
+  parseRecordScopeQuery,
+  scopeErrorMessage,
+  resolveRecordScope,
+  normalizeDepartmentCode,
+} from '../../utils/recordScope.util.js';
 import {
   BULK_ASSIGN_MAX_FILE_BYTES,
   generateAssignmentTemplateXlsx,
@@ -94,8 +102,22 @@ export async function downloadAssignmentTemplateHandler(req: AuthRequest, res: R
 
   const format = String(req.query.format || 'xlsx').toLowerCase();
   try {
+    const scope = await resolveRecordScope(
+      req.user,
+      parseRecordScopeQuery(req.query as Record<string, any>)
+    );
+    let departmentCode = scope.departmentCode;
+    if (!departmentCode && scope.departmentId && isValidId(scope.departmentId)) {
+      const department = await Department.findById(scope.departmentId).select('code').lean();
+      departmentCode = normalizeDepartmentCode(department?.code);
+    }
+    const templateScope = {
+      departmentCode,
+      academicYear: scope.academicYear,
+    };
+
     if (format === 'csv') {
-      const csv = generateAssignmentTemplateCsv();
+      const csv = generateAssignmentTemplateCsv(templateScope);
       res.setHeader('Content-Type', 'text/csv; charset=utf-8');
       res.setHeader(
         'Content-Disposition',
@@ -104,7 +126,7 @@ export async function downloadAssignmentTemplateHandler(req: AuthRequest, res: R
       return res.send(csv);
     }
 
-    const buffer = await generateAssignmentTemplateXlsx();
+    const buffer = await generateAssignmentTemplateXlsx(templateScope);
     res.setHeader(
       'Content-Type',
       'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
@@ -115,6 +137,8 @@ export async function downloadAssignmentTemplateHandler(req: AuthRequest, res: R
     );
     return res.send(buffer);
   } catch (err: any) {
+    const scoped = scopeErrorMessage(err);
+    if (scoped) return sendError(res, scoped.message, scoped.statusCode);
     console.error('downloadAssignmentTemplateHandler error:', err);
     return sendError(res, 'Failed to generate the assignment template.', 500);
   }
@@ -159,6 +183,12 @@ export async function assignBulkHandler(req: AuthRequest, res: Response) {
   }
 
   try {
+    // An explicitly supplied session is validated like any other scope query.
+    let academicYear: string | undefined;
+    if (req.body?.academicYear !== undefined && String(req.body.academicYear).trim() !== '') {
+      academicYear = parseRecordScopeQuery({ academicYear: req.body.academicYear }).academicYear;
+    }
+
     // Sanitise before validation so an oversized payload is refused early.
     normalizeRawRows(rows);
 
@@ -168,6 +198,7 @@ export async function assignBulkHandler(req: AuthRequest, res: Response) {
       req,
       authorizeReassignments: authorizeReassignments === true,
       reason: reason ? String(reason) : undefined,
+      academicYear,
     });
 
     const { summary } = result;
@@ -182,6 +213,8 @@ export async function assignBulkHandler(req: AuthRequest, res: Response) {
 
     return sendSuccess(res, result, message);
   } catch (err: any) {
+    const scoped = scopeErrorMessage(err);
+    if (scoped) return sendError(res, scoped.message, scoped.statusCode);
     console.error('assignBulkHandler error:', err);
     return sendError(res, err.message || 'Failed to execute bulk assignment.', 400);
   }

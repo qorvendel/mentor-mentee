@@ -39,7 +39,7 @@ export const AccessDeniedState: React.FC<AccessDeniedStateProps> = ({
       code="403"
       title="Access Denied"
       message="You don't have permission to access this page."
-      icon={<ShieldAlert size={32} color="#DC2626" />}
+      icon={<ShieldAlert size={32} style={{ color: 'var(--tone-danger-fg)' }} />}
       primaryAction={{
         label: 'Go to Dashboard',
         onClick: handleDashboard,

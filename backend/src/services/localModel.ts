@@ -1202,6 +1202,8 @@ export interface FieldOptions {
   min?: number;
   max?: number;
   maxlength?: number;
+  /** Optional string format constraint (RegExp or source string). */
+  pattern?: RegExp | string;
   trim?: boolean;
   lowercase?: boolean;
   uppercase?: boolean;
@@ -1576,6 +1578,13 @@ export class LocalModel<T extends LocalDocument = any> {
         if (n !== null) {
           if (field.min !== undefined && n < field.min) errors[label] = { message: `${label} must be at least ${field.min}` };
           else if (field.max !== undefined && n > field.max) errors[label] = { message: `${label} must be at most ${field.max}` };
+        }
+      }
+      if (field.pattern && typeof value === 'string') {
+        const regex = field.pattern instanceof RegExp ? field.pattern : new RegExp(field.pattern);
+        if (!regex.test(value)) {
+          errors[label] = { message: `${label} has an invalid format.` };
+          return;
         }
       }
       if (field.maxlength !== undefined && typeof value === 'string' && value.length > field.maxlength) {

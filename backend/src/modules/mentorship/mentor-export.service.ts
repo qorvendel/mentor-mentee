@@ -32,6 +32,12 @@ export interface ExportResult {
   academicYear?: string;
 }
 
+/** Server-built filters; values come from the authenticated request, never the file. */
+export interface MentorMenteesExportOptions {
+  assignmentFilter?: Record<string, any>;
+  studentFilter?: Record<string, any>;
+}
+
 /**
  * Calculates academic year in institutional format (e.g. "2025-2026")
  */
@@ -72,7 +78,8 @@ function safeNil(val?: string | null): string {
  */
 export async function generateMentorMenteesExcel(
   mentorFacultyId: string,
-  requestedAcademicYear?: string
+  requestedAcademicYear?: string,
+  options: MentorMenteesExportOptions = {}
 ): Promise<ExportResult> {
   const isAll = mentorFacultyId === 'ALL';
   let faculty: any = null;
@@ -83,10 +90,9 @@ export async function generateMentorMenteesExcel(
   let activeAssignments: any[] = [];
 
   if (isAll) {
-    activeAssignments = await MentorAssignment.find({
-      status: 'ACTIVE',
-    })
+    activeAssignments = await MentorAssignment.find(options.assignmentFilter ?? { status: 'ACTIVE' })
       .populate({ path: 'mentor', populate: { path: 'user department' } })
+      .populate('department')
       .sort({ mentor: 1, createdAt: 1 });
 
     const firstDept = activeAssignments.find((a) => (a.mentor as any)?.department?.name);
@@ -115,9 +121,11 @@ export async function generateMentorMenteesExcel(
 
     // 2. Fetch Active Mentor Assignments for this Mentor ONLY (Mentor-Specific Security)
     activeAssignments = await MentorAssignment.find({
+      ...(options.assignmentFilter ?? { status: 'ACTIVE' }),
       mentor: faculty._id,
-      status: 'ACTIVE',
-    }).sort({ createdAt: 1 });
+    })
+      .populate('department')
+      .sort({ createdAt: 1 });
   }
 
   if (activeAssignments.length === 0) {
@@ -164,6 +172,7 @@ export async function generateMentorMenteesExcel(
   // 3. Fetch Assigned Students & Complete Master Data
   const students = await Student.find({
     _id: { $in: studentIds },
+    ...(options.studentFilter ?? {}),
   })
     .populate('department')
     .populate('batch')

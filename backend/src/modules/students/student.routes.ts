@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import {
   getStudents,
+  getStudentAcademicRecords,
   getStudentById,
   createStudent,
   updateStudent,
@@ -100,6 +101,16 @@ router.patch('/:id/toggle-status', authorize(ROLES.ADMIN), toggleStudentStatus);
 
 // Add student with permanent ID (Admin only)
 router.post('/', authorize(ROLES.ADMIN), createStudent);
+
+/**
+ * Semester ledger. Mounted before `/:id` so the literal path is never treated
+ * as a student identifier.
+ */
+router.get(
+  '/academic-records',
+  authorize(ROLES.ADMIN, ROLES.HOD, ROLES.FACULTY),
+  getStudentAcademicRecords
+);
 
 /**
  * Detailed profile. Ownership rules are enforced in the controller:

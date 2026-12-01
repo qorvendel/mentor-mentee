@@ -301,8 +301,8 @@ process.on('uncaughtException', (err) => {
 async function startServer() {
   try {
     // 0. Fail closed on unsafe production configuration (missing JWT secret or
-    //    CORS allowlist, storage on an ephemeral volume). Development keeps its
-    //    permissive defaults, so this is a no-op on a laptop.
+    //    CORS allowlist). Temporary JSON storage on an ephemeral volume is
+    //    allowed; development keeps its permissive defaults.
     enforceProductionConfig({
       dataDir: dataDir(),
       uploadsDir: UPLOADS_BASE,
@@ -315,8 +315,9 @@ async function startServer() {
     // 2. Apply non-destructive system defaults (Admin account, Feeder schools, master lookups)
     await ensureSystemBootstrap();
 
-    // 2b. Arm scheduled off-host backups when configured. The guard above
-    //     refuses to boot if a schedule exists without a complete destination.
+    // 2b. Arm scheduled off-host backups only when an operator explicitly
+    //     configures them. None of these variables are required for the
+    //     temporary JSON store on the free plan.
     startBackupScheduler();
 
     // 3. Start automatic reminder synchronisation. Reminders must fire

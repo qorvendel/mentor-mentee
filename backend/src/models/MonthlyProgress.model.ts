@@ -1,8 +1,11 @@
 import { defineModel, getModel, Schema, LocalId, type LocalDocument } from '../services/localModel.js';
+import { ACADEMIC_YEAR_PATTERN } from '../utils/academicYear.util.js';
 
 export interface IMonthlyProgress extends LocalDocument {
   student: LocalId;
   mentor: LocalId;
+  departmentId?: LocalId;
+  departmentCode?: string;
   academicYear: string;
   monthName: string;
   academicRating: number;
@@ -33,10 +36,24 @@ const MonthlyProgressSchema = new Schema<IMonthlyProgress>(
       required: true,
       index: true,
     },
+    departmentId: {
+      type: 'ObjectId',
+      ref: 'Department',
+      index: true,
+    },
+    departmentCode: {
+      type: String,
+      uppercase: true,
+      trim: true,
+      index: true,
+    },
     academicYear: {
       type: String,
       required: [true, 'Academic year is required'],
       default: '2026-2027',
+      trim: true,
+      pattern: ACADEMIC_YEAR_PATTERN,
+      index: true,
     },
     monthName: {
       type: String,

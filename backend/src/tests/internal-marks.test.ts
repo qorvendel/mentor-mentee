@@ -502,6 +502,9 @@ async function main() {
     });
     check('a student cannot raise a correction request (route refuses 403)', byStudent.status === 403, `status=${byStudent.status}`);
 
+    const listedByStudent = await http('GET', `/api/marks/update-requests?studentId=${studentA._id}`, { token: studentAToken });
+    check('a student cannot list correction requests (route still refuses 403)', listedByStudent.status === 403, `status=${listedByStudent.status}`);
+
     const byUnassigned = await http('POST', '/api/marks/update-requests', {
       token: mentorBToken,
       body: { studentId: String(studentA._id), semesterNumber: 5, subjectCode: 'CS8491', markType: 'IA1', requestedMark: 45, reason: 'Not my mentee, this must be refused.' },

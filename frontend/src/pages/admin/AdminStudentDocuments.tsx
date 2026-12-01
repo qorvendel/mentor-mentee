@@ -7,6 +7,11 @@ import { PageHeader } from '../../components/common/PageHeader';
 import { EmptyState } from '../../components/common/EmptyState';
 import { Skeleton } from '../../components/common/Skeleton';
 import {
+  ScopeFilterBar,
+  type DepartmentOption,
+  type ScopeSelection,
+} from '../../components/common/ScopeFilterBar';
+import {
   ArrowLeft,
   Calendar,
   Download,
@@ -36,6 +41,9 @@ import {
 
 interface AdminStudentDocumentsProps {
   student: any;
+  /** Scope selected on the Student Master list; filters the documents API too. */
+  scope?: ScopeSelection;
+  departments?: DepartmentOption[];
   onBack: () => void;
 }
 
@@ -72,12 +80,23 @@ function categoryLabel(doc: any): string {
   return doc?.category || doc?.documentType || 'Certificate';
 }
 
-export const AdminStudentDocuments: React.FC<AdminStudentDocumentsProps> = ({ student, onBack }) => {
+export const AdminStudentDocuments: React.FC<AdminStudentDocumentsProps> = ({
+  student,
+  scope,
+  departments = [],
+  onBack,
+}) => {
   const toast = useToast();
 
   const [docs, setDocs] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const emptyScope: ScopeSelection = { departmentId: '', departmentCode: '', academicYear: '' };
+  const [docScope, setDocScope] = useState<ScopeSelection>(scope || emptyScope);
+
+  useEffect(() => {
+    if (scope) setDocScope(scope);
+  }, [scope?.departmentId, scope?.departmentCode, scope?.academicYear]);
 
   // Dedicated viewer state — one document at a time, never a profile route.
   const [viewing, setViewing] = useState<any | null>(null);
@@ -91,15 +110,23 @@ export const AdminStudentDocuments: React.FC<AdminStudentDocumentsProps> = ({ st
     setLoading(true);
     setError(null);
     try {
-      const res = await api.documents.getByStudent(student.id || student._id);
-      const rows = Array.isArray(res.data) ? res.data : Array.isArray(res) ? res : [];
+      const res = await api.documents.getByStudent(student.id || student._id, {
+        ...(docScope.departmentId ? { departmentId: docScope.departmentId } : {}),
+        ...(docScope.departmentCode ? { departmentCode: docScope.departmentCode } : {}),
+        ...(docScope.academicYear ? { academicYear: docScope.academicYear } : {}),
+      });
+      // This endpoint deliberately returns the complete historical array: it
+      // refreshes the generated form, merges StudentProgress achievements and
+      // has no pagination, so no student document can be silently truncated.
+      const payload: any = res.data;
+      const rows = Array.isArray(payload) ? payload : Array.isArray(res) ? res : [];
       setDocs(rows);
     } catch (err: any) {
       setError(err?.message || 'Failed to load this student\'s documents.');
     } finally {
       setLoading(false);
     }
-  }, [student.id, student._id]);
+  }, [student.id, student._id, docScope.departmentId, docScope.departmentCode, docScope.academicYear]);
 
   useEffect(() => {
     load();
@@ -390,8 +417,17 @@ export const AdminStudentDocuments: React.FC<AdminStudentDocumentsProps> = ({ st
         </div>
       ) : (
         /* ==================== DOCUMENT LIST ==================== */
-        <div className="card" style={{ padding: 0 }}>
-          {docs.length === 0 ? (
+        <>
+          <div className="card" style={{ padding: '1rem', marginBottom: '1.25rem' }}>
+            <ScopeFilterBar
+              value={docScope}
+              departments={departments}
+              showDepartment={departments.length > 0}
+              onChange={(next) => setDocScope(next)}
+            />
+          </div>
+          <div className="card" style={{ padding: 0 }}>
+            {docs.length === 0 ? (
             <EmptyState
               compact
               icon={<FileCheck size={32} style={{ color: 'var(--color-slate-400)' }} />}
@@ -453,7 +489,8 @@ export const AdminStudentDocuments: React.FC<AdminStudentDocumentsProps> = ({ st
               </table>
             </div>
           )}
-        </div>
+          </div>
+        </>
       )}
     </div>
   );

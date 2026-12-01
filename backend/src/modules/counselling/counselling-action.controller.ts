@@ -13,6 +13,12 @@ import {
 } from '../../models/MentorActionItem.model.js';
 import { ROLES } from '../../config/constants.js';
 import { buildScopedStudentFilter, loadAccessibleStudent } from '../../utils/access.util.js';
+import {
+  matchesRecordScope,
+  parseRecordScopeQuery,
+  resolveRecordScope,
+  scopeErrorMessage,
+} from '../../utils/recordScope.util.js';
 import { logAudit } from '../../middleware/audit.middleware.js';
 import { isValidId } from '../../services/localId.js';
 import {
@@ -169,7 +175,8 @@ const DUE_STATE_ORDER: Record<DueState, number> = {
  * fields into memory would risk leaking them; not selecting them makes a leak
  * impossible by construction.
  */
-const RECORD_SAFE_SELECT = '_id student studentId sessionDate date categories category recordKind';
+const RECORD_SAFE_SELECT =
+  '_id student studentId sessionDate date categories category recordKind department departmentId departmentCode academicYear';
 
 function recordSummary(record: any) {
   if (!record) return null;
@@ -178,6 +185,9 @@ function recordSummary(record: any) {
     sessionDate: label(record.sessionDate) || label(record.date),
     categories: Array.isArray(record.categories) ? record.categories.map((c: any) => label(c)) : [],
     recordKind: label(record.recordKind) || 'INDIVIDUAL',
+    ...(record.departmentId ? { departmentId: String(record.departmentId) } : {}),
+    ...(record.departmentCode ? { departmentCode: record.departmentCode } : {}),
+    ...(record.academicYear ? { academicYear: record.academicYear } : {}),
   };
 }
 
@@ -232,6 +242,11 @@ export async function getCounsellingActions(req: AuthRequest, res: Response) {
     const statusFilter = (q.status || '').trim();
     const dueStateFilter = (q.dueState || '').trim();
     const studentFilterParam = (q.studentId || '').trim();
+    const requestedScope = parseRecordScopeQuery(q);
+    // Role pinning alone must not hide legacy actions whose linked record has no
+    // stored scope; only an explicit department/year request narrows the list.
+    const hasScopeFilter = Object.keys(requestedScope).length > 0;
+    const recordScope = hasScopeFilter ? await resolveRecordScope(user, requestedScope) : {};
 
     if (statusFilter && !isActionStatus(statusFilter)) {
       return sendError(res, `status must be one of: ${ACTION_STATUSES.join(', ')}.`, 400);
@@ -300,27 +315,33 @@ export async function getCounsellingActions(req: AuthRequest, res: Response) {
       record: recordById.get(toId(item.counsellingRecord)) || null,
     }));
 
+    // Department/year filters are applied to the linked record's SAFE projection
+    // only. No narrative field is read, selected or returned by this surface.
+    const scoped = hasScopeFilter
+      ? derived.filter((d) => matchesRecordScope(d.record, recordScope))
+      : derived;
+
     // ---- summary over the full scoped set (before display filters) ----------
-    const studentsAffected = new Set(derived.map((d) => toId(d.item.student)).filter(Boolean));
+    const studentsAffected = new Set(scoped.map((d) => toId(d.item.student)).filter(Boolean));
     const summary = {
-      total: derived.length,
+      total: scoped.length,
       byStatus: Object.fromEntries(
-        ACTION_STATUSES.map((s) => [s, derived.filter((d) => d.item.status === s).length])
+        ACTION_STATUSES.map((s) => [s, scoped.filter((d) => d.item.status === s).length])
       ) as Record<string, number>,
       byDueState: Object.fromEntries(
-        DUE_STATES.map((ds) => [ds, derived.filter((d) => d.state.dueState === ds).length])
+        DUE_STATES.map((ds) => [ds, scoped.filter((d) => d.state.dueState === ds).length])
       ) as Record<string, number>,
-      overdue: derived.filter((d) => d.state.isOverdue).length,
-      dueSoon: derived.filter(
+      overdue: scoped.filter((d) => d.state.isOverdue).length,
+      dueSoon: scoped.filter(
         (d) => d.state.dueState === 'DUE_TODAY' || d.state.dueState === 'DUE_SOON'
       ).length,
       studentsAffected: studentsAffected.size,
-      withLinkedRecord: derived.filter((d) => Boolean(d.item.counsellingRecord) && Boolean(d.record)).length,
-      missingLinkedRecord: derived.filter((d) => Boolean(d.item.counsellingRecord) && !d.record).length,
+      withLinkedRecord: scoped.filter((d) => Boolean(d.item.counsellingRecord) && Boolean(d.record)).length,
+      missingLinkedRecord: scoped.filter((d) => Boolean(d.item.counsellingRecord) && !d.record).length,
     };
 
     // ---- display filters ----------------------------------------------------
-    const filtered = derived.filter((d) => {
+    const filtered = scoped.filter((d) => {
       if (statusFilter && d.item.status !== statusFilter) return false;
       if (dueStateFilter && d.state.dueState !== dueStateFilter) return false;
       if (search) {
@@ -356,9 +377,10 @@ export async function getCounsellingActions(req: AuthRequest, res: Response) {
       privacyPolicy: {
         note:
           'A counselling action is mentor-authored task text linked to one counselling ' +
-          'record. Only the record\u2019s id, session date and 5-domain categories are ever ' +
-          'exposed here; the record\u2019s narrative (concern, observations, action plan, ' +
-          'corrective action, feedback, remarks) is never read or returned by this surface.',
+          'record. Only the record\u2019s id, session date, 5-domain categories and department/' +
+          'session identity are ever exposed here; the record\u2019s narrative (concern, ' +
+          'observations, action plan, corrective action, feedback, remarks) is never read ' +
+          'or returned by this surface.',
       },
       reminderPolicy: {
         dueSoonDays: FOLLOW_UP_DUE_SOON_DAYS,
@@ -373,6 +395,8 @@ export async function getCounsellingActions(req: AuthRequest, res: Response) {
       generatedAt: new Date().toISOString(),
     });
   } catch (err: any) {
+    const scopeError = scopeErrorMessage(err);
+    if (scopeError) return sendError(res, scopeError.message, scopeError.statusCode);
     console.error('getCounsellingActions error:', err);
     return sendError(res, 'Failed to load counselling actions.', 500);
   }

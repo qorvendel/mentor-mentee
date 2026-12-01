@@ -1,4 +1,5 @@
 import { defineModel, getModel, Schema, LocalId, type LocalDocument } from '../services/localModel.js';
+import { ACADEMIC_YEAR_PATTERN } from '../utils/academicYear.util.js';
 
 export interface IClearedSubject {
   subjectCode: string;
@@ -15,6 +16,9 @@ export interface IArrearSubjectDetail {
 
 export interface IAcademicRecord extends LocalDocument {
   student: LocalId;
+  departmentId?: LocalId;
+  departmentCode?: string;
+  academicYear?: string;
   semesterNumber: number;
   cgpa: number;
   sgpa: number;
@@ -39,6 +43,23 @@ const AcademicRecordSchema = new Schema<IAcademicRecord>(
       type: 'ObjectId',
       ref: 'Student',
       required: true,
+      index: true,
+    },
+    departmentId: {
+      type: 'ObjectId',
+      ref: 'Department',
+      index: true,
+    },
+    departmentCode: {
+      type: String,
+      uppercase: true,
+      trim: true,
+      index: true,
+    },
+    academicYear: {
+      type: String,
+      trim: true,
+      pattern: ACADEMIC_YEAR_PATTERN,
       index: true,
     },
     semesterNumber: {

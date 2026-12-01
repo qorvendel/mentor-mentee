@@ -1,16 +1,14 @@
 # ============================================================
-# KSRCE Digital Mentor-Mentee - Render production blueprint
+# TEMPORARY LOCAL FILE STORAGE -- RENDER FREE PLAN
 #
-# Application records are stored in MongoDB (Mongoose). MONGODB_URI and
-# MONGODB_REQUIRED_DB_NAME are operator-supplied in the Render dashboard
-# (sync: false): no connection string, credential or database name is stored in
-# this blueprint. Production startup refuses to connect if the URI targets a
-# database other than the declared one; there is no staging fallback.
+# MongoDB/Mongoose are not used. The backend reads JSON collections from
+# DATA_DIR (default: backend/data/) and uploaded files from UPLOADS_DIR
+# (default: backend/storage/uploads/).
 #
-# The persistent disk mounted at /mnt/data is still required for uploaded
-# documents and local backup staging by the current production startup guard.
-# Do not downgrade this service to the free plan: Render's free plan has no
-# disk, and the startup guard fails closed instead of using ephemeral storage.
+# This blueprint intentionally uses Render's free plan: no persistent disk and
+# no external database. ALL RECORDS AND UPLOADS ARE EPHEMERAL and are lost on
+# redeploy, cold start, or host change. Offline backup/restore scripts remain
+# available if an operator deliberately archives data elsewhere.
 # ============================================================
 services:
   # ------------------------------------------------------------
@@ -19,39 +17,23 @@ services:
   - type: web
     name: digital-mentor-mentee-backend
     runtime: node
-    # Persistent disks require a paid instance. The mounted disk holds uploads
-    # and local backup staging; MongoDB holds application records. `starter` is
-    # a legacy plan ID; Render's current Blueprint reference uses explicit
-    # compute plan IDs.
-    plan: 1c-2g
-    # Keep exactly one instance: the current production guard requires
-    # EXPECTED_BACKEND_INSTANCES=1, and Render forbids scaling a service with
-    # an attached disk.
+    # Free plan: no persistent disk, no paid instance, no external database.
+    # JSON records and uploads are ephemeral here.
+    plan: free
+    # Render's free plan runs a single instance. The JSON store is single-writer
+    # by nature; do not scale it horizontally.
     numInstances: 1
-    # Allow in-flight requests and a running PDF export to drain.
+    # Give in-flight JSON writes and a running PDF export time to drain.
     maxShutdownDelaySeconds: 60
     rootDir: backend
     buildCommand: npm ci && npm run build
     startCommand: npm run start
     healthCheckPath: /api/health
-    disk:
-      name: ksrce-mentor-data
-      mountPath: /mnt/data
-      sizeGB: 1
     envVars:
       - key: NODE_ENV
         value: production
-      # Operator-supplied MongoDB Atlas connection string. sync:false keeps the
-      # credential out of this blueprint; the app rejects local/non-MongoDB URIs.
-      - key: MONGODB_URI
-        sync: false
-      # Declared separately from the URI. Startup aborts if the URI targets a
-      # different database; no staging/original database is used as a fallback.
-      # This must be non-empty: leaving it blank disables the name check.
-      - key: MONGODB_REQUIRED_DB_NAME
-        sync: false
       - key: JWT_SECRET
-        sync: false
+        generateValue: true
       - key: ADMIN_USERNAME
         value: Ksrce@admin
       - key: ADMIN_EMAIL
@@ -72,7 +54,8 @@ services:
       # the real client IP for login throttling and audit logs.
       - key: TRUST_PROXY
         value: "1"
-      # Per-process request/PDF budgets; the service is pinned to one instance.
+      # Per-process request/PDF budgets. These are safe only because the service
+      # is locked to one instance; see the runbook for the shared-store rationale.
       - key: API_RATE_LIMIT_PER_MIN
         value: "600"
       - key: PDF_MAX_CONCURRENT
@@ -84,43 +67,17 @@ services:
           type: web
           name: digital-mentor-mentee-frontend
           envVarKey: RENDER_EXTERNAL_URL
-      # MongoDB is the record store. The current production guard still requires
-      # DATA_DIR to be on a persistent volume; keep it on the mounted disk.
-      # UPLOADS_DIR holds document bytes that must survive a redeploy.
+      # Render Free has no disk. Point both stores at the writable OS temporary
+      # filesystem; the app also falls back to a TMPDIR subdirectory when these
+      # are unset. Both directories are ephemeral.
       - key: DATA_DIR
-        value: /mnt/data/data
+        value: /tmp/ksrce-mentor-data
       - key: UPLOADS_DIR
-        value: /mnt/data/uploads
-      # Current production topology assertion: the app refuses to start unless
-      # this is exactly 1. Do not remove or bypass it until the guard is updated.
-      - key: EXPECTED_BACKEND_INSTANCES
-        value: "1"
-      # Scheduled off-host backups. Values are supplied in the platform secret
-      # store; no secret value is stored in this blueprint. The startup guard
-      # fails closed if the schedule is enabled but any destination name is unset.
-      - key: BACKUP_INTERVAL_MINUTES
-        value: "360"
-      - key: BACKUP_S3_ENDPOINT
-        sync: false
-      - key: BACKUP_S3_BUCKET
-        sync: false
-      - key: BACKUP_S3_REGION
-        sync: false
-      - key: BACKUP_S3_ACCESS_KEY_ID
-        sync: false
-      - key: BACKUP_S3_SECRET_ACCESS_KEY
-        sync: false
-      # Optional only for temporary S3 credentials; omit for long-lived keys.
-      - key: BACKUP_S3_SESSION_TOKEN
-        sync: false
-      - key: BACKUP_S3_PREFIX
-        value: ksrce/prod
-      - key: BACKUP_LOCAL_DIR
-        value: /mnt/data/backups
-      - key: BACKUP_LOCAL_RETENTION_COUNT
-        value: "7"
-      - key: BACKUP_MAX_OBJECT_BYTES
-        value: "536870912"
+        value: /tmp/ksrce-mentor-uploads
+      #
+      # No EXPECTED_BACKEND_INSTANCES, BACKUP_INTERVAL_MINUTES or BACKUP_S3_*
+      # variables are required or expected. Scheduled off-host backups are
+      # optional and must be configured manually outside this blueprint.
 
   # ------------------------------------------------------------
   # KSRCE Digital Mentor-Mentee Frontend Static Web Application
@@ -139,8 +96,9 @@ services:
         source: /*
         destination: /index.html
     envVars:
-      # The browser needs the backend's PUBLIC URL. RENDER_EXTERNAL_URL is the
-      # browser-reachable HTTPS origin; do not substitute a private host value.
+      # The browser needs the backend's PUBLIC URL. `envVarKey: RENDER_EXTERNAL_URL`
+      # resolves to the browser-reachable HTTPS origin; do not substitute the
+      # private-network `property: host` value.
       - key: VITE_API_URL
         fromService:
           type: web

@@ -36,7 +36,7 @@ export const StudentNotFound: React.FC<StudentNotFoundProps> = ({
     <ErrorStateLayout
       title="Student Not Found"
       message="The requested student profile could not be found."
-      icon={<UserX size={32} color="#DC2626" />}
+      icon={<UserX size={32} style={{ color: 'var(--tone-danger-fg)' }} />}
       primaryAction={{
         label: 'Back to Students',
         onClick: handleBackToStudents,

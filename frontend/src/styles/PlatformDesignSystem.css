@@ -1,0 +1,1619 @@
+/**
+ * PLATFORM DESIGN SYSTEM — enterprise cohesion layer
+ * ---------------------------------------------------------------------------
+ * UI-only presentation overrides shared by every role portal.
+ *
+ * This file deliberately contains no business logic, data access, role rules,
+ * routes, or new palette values. All colours, spacing, radius, shadow, motion
+ * and typography resolve through the canonical tokens in `styles/index.css`,
+ * so existing themes and dark mode continue to work.
+ *
+ * Scoped surfaces (`.aa-root`, `.asm-page`, `.notif-centre`,
+ * `.sys-notifications-page`) keep their own presentation layers; rules here
+ * provide the common foundation underneath them.
+ */
+
+:root {
+  --ds-page-gap: 1.25rem;
+  --ds-panel-radius: var(--radius-lg);
+  --ds-panel-shadow: 0 1px 2px rgba(15, 23, 42, 0.04), 0 12px 28px rgba(15, 23, 42, 0.035);
+  --ds-role-accent: var(--accent);
+  --ds-role-wash: var(--tone-gold-bg);
+  --ds-role-ink: var(--tone-gold-fg);
+}
+
+/* -------------------------------------------------------------------------- */
+/* Shell and typography                                                        */
+/* -------------------------------------------------------------------------- */
+
+.platform-app {
+  min-width: 0;
+  min-height: 100vh;
+  background: var(--bg-page);
+  color: var(--text-primary);
+}
+
+.platform-app .main-content,
+.platform-app .page-body {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.platform-app .page-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ds-page-gap);
+  padding: var(--space-6) var(--space-8);
+}
+
+.platform-app h1,
+.platform-app h2,
+.platform-app h3,
+.platform-app h4,
+.platform-app h5 {
+  color: var(--heading);
+  letter-spacing: -0.012em;
+}
+
+.platform-app p {
+  color: var(--text-secondary);
+}
+
+.platform-app a {
+  color: var(--tone-info-fg);
+}
+
+.platform-app hr {
+  border-color: var(--border-color);
+}
+
+/* Role accents are presentation-only; permissions remain untouched. */
+.platform-app[data-role='ADMIN'] {
+  --ds-role-accent: var(--color-navy-600);
+  --ds-role-wash: var(--color-navy-50);
+  --ds-role-ink: var(--color-navy-700);
+}
+
+.platform-app[data-role='PRINCIPAL'] {
+  --ds-role-accent: var(--color-gold-600);
+  --ds-role-wash: var(--tone-gold-bg);
+  --ds-role-ink: var(--tone-gold-fg);
+}
+
+.platform-app[data-role='HOD'] {
+  --ds-role-accent: var(--tone-info-fg);
+  --ds-role-wash: var(--tone-info-bg);
+  --ds-role-ink: var(--tone-info-fg);
+}
+
+.platform-app[data-role='FACULTY'] {
+  --ds-role-accent: var(--tone-success-fg);
+  --ds-role-wash: var(--tone-success-bg);
+  --ds-role-ink: var(--tone-success-fg);
+}
+
+.platform-app[data-role='STUDENT'] {
+  --ds-role-accent: var(--tone-violet-fg);
+  --ds-role-wash: var(--tone-violet-bg);
+  --ds-role-ink: var(--tone-violet-fg);
+}
+
+/* -------------------------------------------------------------------------- */
+/* Top bar and navigation                                                      */
+/* -------------------------------------------------------------------------- */
+
+.platform-app .ksrce-header {
+  border-bottom-color: var(--color-gold-500);
+  box-shadow: var(--shadow-sm), 0 14px 28px -22px var(--color-navy-900);
+}
+
+/* The header is an inverse navy surface. The generic `.platform-app h1` rule
+   below would otherwise repaint the branding with theme ink in dark mode and
+   make it disappear into the bar; keep the full brand white/gold in every role
+   and theme. */
+.platform-app .ksrce-header .ksrce-brand-text h1 {
+  color: #ffffff;
+}
+
+.platform-app .ksrce-header .ksrce-brand-text p {
+  color: var(--color-gold-300);
+}
+
+/* The login hero is another inverse navy surface. The same generic heading and
+   paragraph rules above would repaint its heading dark navy and its description
+   slate over the campus photograph. Keep the full hero white/light in every
+   theme while the `.lg-hero-accent` span retains the gold emphasis. */
+.platform-app.lg-page .lg-hero-title {
+  color: #ffffff;
+}
+
+.platform-app.lg-page .lg-hero-text {
+  color: rgba(235, 241, 249, 0.96);
+}
+
+.platform-app.lg-page .lg-feature-title {
+  color: #ffffff;
+}
+
+.platform-app.lg-page .lg-feature-desc {
+  color: rgba(235, 241, 249, 0.92);
+}
+
+.platform-app .sidebar {
+  border-right-color: var(--border-color);
+  box-shadow: var(--shadow-sm);
+}
+
+/* The rail is an inverse (navy) surface, so its text must not inherit theme
+   light-surface tokens. These explicit values keep the navy/white/gold system
+   readable in both light and dark palettes and for every role. */
+.platform-app .nav-section-label {
+  color: var(--color-gold-300);
+  font-size: var(--text-xs);
+  font-weight: 700;
+  letter-spacing: 0.075em;
+  text-transform: uppercase;
+}
+
+.platform-app .nav-item {
+  min-height: var(--touch-target-sm);
+  border-radius: var(--radius-md);
+  color: rgba(226, 232, 240, 0.92);
+  font-weight: 600;
+  transition:
+    background-color var(--motion-fast) var(--ease-standard),
+    color var(--motion-fast) var(--ease-standard),
+    box-shadow var(--motion-fast) var(--ease-standard);
+}
+
+.platform-app .nav-item:hover {
+  background: rgba(255, 255, 255, 0.11);
+  color: #ffffff;
+}
+
+.platform-app .nav-item.active {
+  background: rgba(212, 175, 55, 0.16);
+  border-color: rgba(212, 175, 55, 0.45);
+  color: #ffffff;
+  box-shadow: inset 3px 0 0 var(--color-gold-400);
+}
+
+.platform-app .nav-item.active svg {
+  color: var(--color-gold-300);
+}
+
+.platform-app .nav-item:focus-visible,
+.platform-app .sidebar-collapse:focus-visible,
+.platform-app .sidebar-close:focus-visible,
+.platform-app .btn-hamburger:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring-shadow);
+}
+
+.platform-app .sidebar-user-name {
+  color: #ffffff;
+  font-weight: 700;
+}
+
+.platform-app .sidebar-user-role {
+  color: var(--color-gold-300);
+}
+
+/* -------------------------------------------------------------------------- */
+/* Cards, panels and page headers                                              */
+/* -------------------------------------------------------------------------- */
+
+.platform-app .page-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+  min-width: 0;
+  padding: var(--space-4) var(--space-5);
+  border: 1px solid var(--border-color);
+  border-radius: var(--ds-panel-radius);
+  background-color: var(--surface);
+  background-image: radial-gradient(circle at 100% 0%, var(--ds-role-wash), transparent 42%);
+  box-shadow: var(--ds-panel-shadow);
+  flex-wrap: wrap;
+}
+
+.platform-app .page-header h1,
+.platform-app .page-header h2 {
+  margin: 0;
+  font-size: var(--text-2xl);
+  font-weight: 750;
+  line-height: var(--leading-tight);
+}
+
+.platform-app .page-subtitle,
+.platform-app .page-header p {
+  margin: var(--space-1) 0 0;
+  color: var(--text-tertiary);
+  font-size: var(--text-base);
+}
+
+.platform-app .card,
+.platform-app .panel,
+.platform-app .stat-card,
+.platform-app .summary-card,
+.platform-app .info-card,
+.platform-app .detail-card {
+  min-width: 0;
+  border: 1px solid var(--border-color);
+  border-radius: var(--ds-panel-radius);
+  background: var(--surface);
+  box-shadow: var(--shadow-sm);
+}
+
+.platform-app .card-header,
+.platform-app .panel-header,
+.platform-app .card-head,
+.platform-app .panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-4) var(--space-5);
+  border-bottom: 1px solid var(--border-color);
+  background: linear-gradient(180deg, var(--surface), var(--surface-subtle));
+  flex-wrap: wrap;
+}
+
+.platform-app .card-body,
+.platform-app .panel-body {
+  min-width: 0;
+  padding: var(--space-5);
+}
+
+.platform-app .section-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  margin-bottom: var(--space-3);
+  flex-wrap: wrap;
+}
+
+.platform-app .section-heading h2,
+.platform-app .section-heading h3 {
+  margin: 0;
+  font-size: var(--text-lg);
+  font-weight: 700;
+}
+
+/* Breadcrumbs and drill-down affordances */
+.platform-app .breadcrumb,
+.platform-app .breadcrumbs {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  margin-bottom: var(--space-3);
+  color: var(--text-tertiary);
+  font-size: var(--text-base);
+  flex-wrap: wrap;
+}
+
+.platform-app .breadcrumb button,
+.platform-app .breadcrumbs button {
+  border: 0;
+  background: transparent;
+  color: var(--tone-info-fg);
+  font-weight: 650;
+  cursor: pointer;
+}
+
+/* -------------------------------------------------------------------------- */
+/* Buttons and controls                                                        */
+/* -------------------------------------------------------------------------- */
+
+.platform-app .btn,
+.platform-app button.btn,
+.empty-state .btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  min-height: var(--touch-target-sm);
+  padding: 0.5rem 0.85rem;
+  border-radius: var(--radius-md);
+  font-weight: 650;
+  line-height: var(--leading-tight);
+  text-decoration: none;
+  white-space: nowrap;
+  transition:
+    background-color var(--motion-fast) var(--ease-standard),
+    border-color var(--motion-fast) var(--ease-standard),
+    color var(--motion-fast) var(--ease-standard),
+    box-shadow var(--motion-fast) var(--ease-standard),
+    transform var(--motion-fast) var(--ease-standard);
+}
+
+.platform-app .btn:hover:not(:disabled),
+.platform-app button.btn:hover:not(:disabled),
+.empty-state .btn:hover:not(:disabled) {
+  box-shadow: var(--shadow-sm);
+  transform: translateY(-1px);
+}
+
+.platform-app .btn:active:not(:disabled),
+.platform-app button.btn:active:not(:disabled),
+.empty-state .btn:active:not(:disabled) {
+  transform: translateY(0);
+}
+
+.platform-app .btn:disabled,
+.platform-app button.btn:disabled,
+.empty-state .btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+  box-shadow: none;
+  transform: none;
+}
+
+.platform-app .btn:focus-visible,
+.platform-app button:focus-visible,
+.empty-state button:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring-shadow);
+}
+
+.platform-app .form-control,
+.platform-app .form-select,
+.platform-app input,
+.platform-app select,
+.platform-app textarea {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.platform-app .form-control,
+.platform-app .form-select {
+  min-height: var(--touch-target-sm);
+  border: 1px solid var(--input-border);
+  border-radius: var(--radius-md);
+  background: var(--input-bg);
+  color: var(--input-text);
+  transition:
+    border-color var(--motion-fast) var(--ease-standard),
+    box-shadow var(--motion-fast) var(--ease-standard);
+}
+
+.platform-app .form-control::placeholder {
+  color: var(--input-placeholder);
+}
+
+.platform-app .form-control:focus,
+.platform-app .form-select:focus,
+.platform-app input:focus-visible,
+.platform-app select:focus-visible,
+.platform-app textarea:focus-visible {
+  outline: none;
+  border-color: var(--border-color-focus);
+  box-shadow: var(--focus-ring-shadow);
+}
+
+.platform-app label {
+  color: var(--text-secondary);
+  font-weight: 600;
+}
+
+.platform-app .required,
+.platform-app .required-field::after {
+  color: var(--tone-danger-fg);
+  content: ' *';
+}
+
+.platform-app .field-error,
+.platform-app .validation-error {
+  display: block;
+  margin-top: var(--space-1);
+  color: var(--tone-danger-fg);
+  font-size: var(--text-sm);
+}
+
+/* -------------------------------------------------------------------------- */
+/* Tables and data presentation                                                */
+/* -------------------------------------------------------------------------- */
+
+.platform-app .table-responsive {
+  width: 100%;
+  max-width: 100%;
+  overflow-x: auto;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+}
+
+.platform-app table {
+  width: 100%;
+  max-width: 100%;
+  border-collapse: collapse;
+}
+
+.platform-app th {
+  position: sticky;
+  top: 0;
+  z-index: var(--z-sticky);
+  padding: var(--space-3) var(--space-4);
+  border-bottom: 1px solid var(--border-color);
+  background: var(--surface-subtle);
+  color: var(--text-tertiary);
+  font-size: var(--text-xs);
+  font-weight: 750;
+  letter-spacing: 0.06em;
+  text-align: left;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.platform-app td {
+  padding: var(--space-3) var(--space-4);
+  border-bottom: 1px solid var(--border-color);
+  color: var(--text-primary);
+  vertical-align: middle;
+}
+
+.platform-app tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+.platform-app tbody tr:hover td {
+  background: var(--surface-hover);
+}
+
+.platform-app .badge,
+.platform-app .status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: 0.24rem 0.55rem;
+  border: 1px solid transparent;
+  border-radius: var(--radius-full);
+  font-size: var(--text-sm);
+  font-weight: 700;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+
+.platform-app .badge-success,
+.platform-app .status-success {
+  border-color: var(--tone-success-border);
+  background: var(--tone-success-bg);
+  color: var(--tone-success-fg);
+}
+
+.platform-app .badge-warning,
+.platform-app .badge-gold,
+.platform-app .status-warning {
+  border-color: var(--tone-warning-border);
+  background: var(--tone-warning-bg);
+  color: var(--tone-warning-fg);
+}
+
+.platform-app .badge-danger,
+.platform-app .status-danger {
+  border-color: var(--tone-danger-border);
+  background: var(--tone-danger-bg);
+  color: var(--tone-danger-fg);
+}
+
+.platform-app .badge-primary,
+.platform-app .badge-info,
+.platform-app .status-info {
+  border-color: var(--tone-info-border);
+  background: var(--tone-info-bg);
+  color: var(--tone-info-fg);
+}
+
+.platform-app .badge-secondary,
+.platform-app .status-neutral {
+  border-color: var(--tone-neutral-border);
+  background: var(--tone-neutral-bg);
+  color: var(--tone-neutral-fg);
+}
+
+.platform-app .row-actions,
+.platform-app .table-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  white-space: nowrap;
+}
+
+.platform-app .row-actions .btn,
+.platform-app .table-actions .btn {
+  min-width: var(--touch-target-sm);
+  padding-inline: var(--space-2);
+}
+
+/* Pagination shared anatomy */
+.platform-app .pagination,
+.platform-app .pagination-bar,
+.platform-app .table-pagination {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  border-top: 1px solid var(--border-color);
+  background: var(--surface-subtle);
+  color: var(--text-tertiary);
+  font-size: var(--text-base);
+  flex-wrap: wrap;
+}
+
+.platform-app .pagination-controls,
+.platform-app .pagination-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+}
+
+/* -------------------------------------------------------------------------- */
+/* Filter bars                                                                 */
+/* -------------------------------------------------------------------------- */
+
+.platform-app .filter-bar,
+.platform-app .filters,
+.platform-app .filter-panel,
+.platform-app .search-filter-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr));
+  gap: var(--space-3);
+  align-items: end;
+  min-width: 0;
+  padding: var(--space-4);
+  border: 1px solid var(--border-color);
+  border-radius: var(--ds-panel-radius);
+  background: var(--surface);
+  box-shadow: var(--shadow-xs);
+}
+
+.platform-app .filter-field,
+.platform-app .filter-group {
+  min-width: 0;
+}
+
+.platform-app .filter-field label,
+.platform-app .filter-group label {
+  display: block;
+  margin-bottom: var(--space-1);
+  font-size: var(--text-xs);
+  font-weight: 700;
+  letter-spacing: 0.055em;
+  text-transform: uppercase;
+}
+
+/* -------------------------------------------------------------------------- */
+/* Modals, dialogs, toasts                                                     */
+/* -------------------------------------------------------------------------- */
+
+.platform-app .modal-overlay {
+  z-index: var(--z-modal);
+  padding: var(--space-4);
+  background: var(--overlay-scrim);
+  backdrop-filter: blur(3px);
+}
+
+.platform-app .modal-content {
+  width: 100%;
+  max-width: min(100%, 960px);
+  max-height: 92vh;
+  overflow-y: auto;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  box-shadow: var(--shadow-2xl);
+  color: var(--text-primary);
+}
+
+.platform-app .modal-header {
+  padding: var(--space-4) var(--space-5);
+  border-bottom: 1px solid var(--border-color);
+  background: linear-gradient(180deg, var(--surface), var(--surface-subtle));
+}
+
+.platform-app .modal-body {
+  min-width: 0;
+  padding: var(--space-5);
+}
+
+.platform-app .modal-footer {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  padding: var(--space-4) var(--space-5);
+  border-top: 1px solid var(--border-color);
+  background: var(--surface-subtle);
+  flex-wrap: wrap;
+}
+
+.toast-container,
+.toast-viewport {
+  z-index: var(--z-toast) !important;
+}
+
+.toast,
+.toast-card {
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-md);
+  background: var(--surface-elevated);
+  box-shadow: var(--shadow-lg);
+  color: var(--text-primary);
+}
+
+.toast-success {
+  border-color: var(--tone-success-border);
+}
+
+.toast-error {
+  border-color: var(--tone-danger-border);
+}
+
+.toast-warning {
+  border-color: var(--tone-warning-border);
+}
+
+.toast-info {
+  border-color: var(--tone-info-border);
+}
+
+/* -------------------------------------------------------------------------- */
+/* Empty states, errors and loading                                            */
+/* -------------------------------------------------------------------------- */
+
+.empty-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  margin: var(--space-3) 0;
+  padding: var(--space-10) var(--space-6);
+  border: 1px dashed var(--border-color);
+  border-radius: var(--ds-panel-radius);
+  background: var(--surface-subtle);
+  text-align: center;
+}
+
+.empty-state.is-compact {
+  padding: var(--space-8) var(--space-4);
+}
+
+.empty-state__icon {
+  display: inline-grid;
+  place-items: center;
+  width: 3.5rem;
+  height: 3.5rem;
+  flex: 0 0 auto;
+  margin-bottom: var(--space-4);
+  border-radius: var(--radius-full);
+  background: var(--surface-sunken);
+  color: var(--text-tertiary);
+}
+
+.empty-state.is-compact .empty-state__icon {
+  width: 2.75rem;
+  height: 2.75rem;
+}
+
+.empty-state h3,
+.empty-state h4 {
+  margin: 0 0 var(--space-1);
+  color: var(--heading);
+  font-weight: 700;
+}
+
+.empty-state p {
+  max-width: 30rem;
+  margin: 0 0 var(--space-5);
+  color: var(--text-tertiary);
+  line-height: var(--leading-relaxed);
+}
+
+.empty-state p:last-child {
+  margin-bottom: 0;
+}
+
+.platform-app .error-panel,
+.platform-app .error-state,
+.platform-app .service-error {
+  min-width: 0;
+  padding: var(--space-5);
+  border: 1px solid var(--tone-danger-border);
+  border-radius: var(--ds-panel-radius);
+  background: var(--tone-danger-bg);
+  color: var(--tone-danger-fg);
+}
+
+.skeleton-pulse,
+.skeleton-line,
+.skeleton-card {
+  position: relative;
+  overflow: hidden;
+  background: var(--surface-sunken);
+}
+
+.skeleton-pulse::after,
+.skeleton-line::after,
+.skeleton-card::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, transparent, var(--surface-hover), transparent);
+  transform: translateX(-100%);
+  animation: ds-shimmer 1.4s var(--ease-standard) infinite;
+}
+
+@keyframes ds-shimmer {
+  100% {
+    transform: translateX(100%);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .skeleton-pulse::after,
+  .skeleton-line::after,
+  .skeleton-card::after {
+    animation: none;
+  }
+}
+
+/* -------------------------------------------------------------------------- */
+/* Offline banner and global overlays                                          */
+/* -------------------------------------------------------------------------- */
+
+.ksrce-offline-banner {
+  min-height: var(--touch-target);
+  border-bottom: 1px solid var(--tone-danger-border);
+  background: var(--tone-danger-bg);
+  color: var(--tone-danger-fg);
+  box-shadow: var(--shadow-sm);
+}
+
+.ksrce-offline-banner svg {
+  color: var(--tone-danger-fg);
+}
+
+/* -------------------------------------------------------------------------- */
+/* Responsive behavior                                                         */
+/* -------------------------------------------------------------------------- */
+
+@media (max-width: 1180px) {
+  .platform-app .page-body {
+    padding: var(--space-5) var(--space-6);
+  }
+
+  .platform-app .page-header {
+    align-items: flex-start;
+  }
+}
+
+@media (max-width: 960px) {
+  .platform-app .page-body {
+    padding: var(--space-5);
+  }
+
+  .platform-app .table-responsive {
+    border-radius: var(--radius-md);
+  }
+
+  .platform-app .modal-content {
+    max-height: 88vh;
+  }
+}
+
+@media (max-width: 768px) {
+  .platform-app .page-body {
+    gap: var(--space-4);
+    padding: var(--space-4);
+  }
+
+  .platform-app .page-header {
+    width: 100%;
+    padding: var(--space-4);
+  }
+
+  .platform-app .page-header h1,
+  .platform-app .page-header h2 {
+    font-size: var(--text-xl);
+  }
+
+  .platform-app .card-body,
+  .platform-app .panel-body,
+  .platform-app .modal-body {
+    padding: var(--space-4);
+  }
+
+  .platform-app .filter-bar,
+  .platform-app .filters,
+  .platform-app .filter-panel,
+  .platform-app .search-filter-row {
+    grid-template-columns: 1fr;
+  }
+
+  .platform-app .btn,
+  .platform-app button.btn,
+  .empty-state .btn {
+    min-height: var(--touch-target);
+  }
+
+  .platform-app table {
+    min-width: max-content;
+  }
+
+  .platform-app .pagination,
+  .platform-app .pagination-bar,
+  .platform-app .table-pagination {
+    justify-content: center;
+    text-align: center;
+  }
+
+  .platform-app .modal-overlay {
+    padding: var(--space-2);
+  }
+
+  .platform-app .modal-content {
+    max-height: 94vh;
+    border-radius: var(--radius-md);
+  }
+
+  .platform-app .modal-footer {
+    justify-content: stretch;
+  }
+
+  .platform-app .modal-footer .btn {
+    flex: 1;
+  }
+
+  .empty-state {
+    padding: var(--space-8) var(--space-4);
+  }
+}
+
+@media (max-width: 420px) {
+  .platform-app .page-body {
+    padding: var(--space-3);
+  }
+
+  .platform-app .page-header {
+    padding: var(--space-3);
+  }
+
+  .platform-app .card-header,
+  .platform-app .panel-header,
+  .platform-app .card-head,
+  .platform-app .panel-head {
+    padding: var(--space-3) var(--space-4);
+  }
+
+  .platform-app .section-heading {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+}
+
+/* -------------------------------------------------------------------------- */
+/* Role-group refinements                                                      */
+/* -------------------------------------------------------------------------- */
+
+/* Shared detail/profile routes sit outside the dashboard shell. ------------- */
+.detail-route-shell {
+  min-width: 0;
+  max-width: 100%;
+  color: var(--text-primary);
+}
+
+.detail-route-shell > button:first-child {
+  min-height: var(--touch-target);
+}
+
+.mentor-mentee-profile,
+.faculty-detail-profile,
+.profile-settings-container {
+  min-width: 0;
+  max-width: 100%;
+  border-radius: var(--ds-panel-radius);
+}
+
+/* Only real shared tab bars get the sticky treatment. Page section headings
+   and filter groups also used role="tablist", and the broad selector clipped
+   content on Student and HOD pages. */
+.mentor-tab-bar,
+.faculty-tab-bar {
+  position: sticky;
+  top: var(--header-hpx);
+  z-index: var(--z-sticky);
+  min-width: 0;
+  max-width: 100%;
+  padding: var(--space-2);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  box-shadow: var(--shadow-xs);
+  overflow-x: auto;
+}
+
+.ksrce-error-card {
+  min-width: 0;
+  max-width: min(100%, 520px);
+  border: 1px solid var(--border-color);
+  border-radius: var(--ds-panel-radius);
+  background: var(--surface);
+  box-shadow: var(--shadow-lg);
+  color: var(--text-primary);
+}
+
+.ksrce-error-card .btn {
+  min-height: var(--touch-target);
+  border-radius: var(--radius-md);
+}
+
+/* Admin -------------------------------------------------------------------- */
+.platform-app[data-role='ADMIN'] .page-header {
+  border-left: 3px solid var(--color-navy-600);
+}
+
+.platform-app[data-role='ADMIN'] [role='tablist'] {
+  border-color: var(--border-color);
+  background: var(--surface);
+}
+
+.platform-app[data-role='ADMIN'] .table-responsive {
+  border-radius: var(--radius-md);
+}
+
+/* Principal ---------------------------------------------------------------- */
+.platform-app[data-role='PRINCIPAL'] .pd-root {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+  min-width: 0;
+}
+
+.platform-app[data-role='PRINCIPAL'] .pd-tabs {
+  position: sticky;
+  top: var(--header-hpx);
+  z-index: var(--z-sticky);
+  min-width: 0;
+  padding: var(--space-2);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  box-shadow: var(--shadow-xs);
+  overflow-x: auto;
+}
+
+.platform-app[data-role='PRINCIPAL'] .pd-pagehead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+  min-width: 0;
+  padding: var(--space-4) var(--space-5);
+  border: 1px solid var(--border-color);
+  border-left: 3px solid var(--color-gold-500);
+  border-radius: var(--ds-panel-radius);
+  background: var(--surface);
+  box-shadow: var(--ds-panel-shadow);
+  flex-wrap: wrap;
+}
+
+.platform-app[data-role='PRINCIPAL'] .pd-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: var(--space-4);
+  min-width: 0;
+  max-width: 100%;
+}
+
+.platform-app[data-role='PRINCIPAL'] .pd-analytics-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr));
+  gap: var(--space-4);
+  min-width: 0;
+}
+
+/* Principal report KPI bands. `minmax(0, 1fr)` guarantees each track shares
+   the parent width without a minimum forcing the grid past its container. */
+@media (max-width: 1599px) {
+  .platform-app[data-role='PRINCIPAL'] .pd-kpi-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 900px) {
+  .platform-app[data-role='PRINCIPAL'] .pd-kpi-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 700px) {
+  .platform-app[data-role='PRINCIPAL'] .pd-kpi-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .platform-app[data-role='PRINCIPAL'] .pd-section-head:has(.pd-input) {
+    align-items: stretch;
+  }
+
+  .platform-app[data-role='PRINCIPAL'] .pd-section-head:has(.pd-input) .pd-toolbar {
+    width: 100%;
+    justify-content: space-between;
+  }
+}
+
+.platform-app[data-role='PRINCIPAL'] .pd-kpi,
+.platform-app[data-role='PRINCIPAL'] .pd-section,
+.platform-app[data-role='PRINCIPAL'] .pd-dept-card,
+.platform-app[data-role='PRINCIPAL'] .pd-activity,
+.platform-app[data-role='PRINCIPAL'] .pd-alerts {
+  min-width: 0;
+  border: 1px solid var(--border-color);
+  border-radius: var(--ds-panel-radius);
+  background: var(--surface);
+  box-shadow: var(--shadow-sm);
+}
+
+.platform-app[data-role='PRINCIPAL'] .pd-toolbar,
+.platform-app[data-role='PRINCIPAL'] .pd-crumbs {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  flex-wrap: wrap;
+}
+
+.platform-app[data-role='PRINCIPAL'] .pd-input,
+.platform-app[data-role='PRINCIPAL'] .pd-select {
+  min-height: var(--touch-target-sm);
+  border: 1px solid var(--input-border);
+  border-radius: var(--radius-md);
+  background: var(--input-bg);
+  color: var(--input-text);
+}
+
+/* HOD ---------------------------------------------------------------------- */
+.platform-app[data-role='HOD'] .hod-split-wide {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+  gap: var(--space-4);
+  min-width: 0;
+}
+
+.platform-app[data-role='HOD'] .hod-split-half,
+.platform-app[data-role='HOD'] .faculty-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr));
+  gap: var(--space-4);
+  min-width: 0;
+}
+
+.platform-app[data-role='HOD'] .mentor-report-table {
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+}
+
+/* Faculty and mentor ------------------------------------------------------- */
+.platform-app[data-role='FACULTY'] .faculty-card,
+.platform-app[data-role='FACULTY'] .faculty-timeline-card,
+.platform-app[data-role='FACULTY'] .faculty-detail-profile {
+  min-width: 0;
+  border: 1px solid var(--border-color);
+  border-radius: var(--ds-panel-radius);
+  background: var(--surface);
+  box-shadow: var(--shadow-sm);
+}
+
+.platform-app[data-role='FACULTY'] .faculty-overview-grid,
+.platform-app[data-role='FACULTY'] .faculty-note-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr));
+  gap: var(--space-4);
+  min-width: 0;
+}
+
+.platform-app[data-role='FACULTY'] .faculty-chip-row {
+  display: flex;
+  gap: var(--space-2);
+  min-width: 0;
+  flex-wrap: wrap;
+}
+
+/* Faculty and student inverse navy banners --------------------------------- */
+/* These banners set a white parent colour, but the generic heading rules at
+   the top of this file repaint h2/h3 with theme ink. Keep these scoped banner
+   headings white (and their metadata light) in every role and theme. */
+.platform-app[data-role='STUDENT'] .student-hero {
+  color: #ffffff;
+  background-color: var(--color-navy-800);
+  background-image: linear-gradient(135deg, var(--color-navy-800) 0%, var(--color-navy-700) 100%);
+  border-color: transparent;
+}
+
+.platform-app[data-role='FACULTY'] .faculty-saturday-banner h3,
+.platform-app[data-role='STUDENT'] .student-hero-title,
+.platform-app[data-role='STUDENT'] .student-hero-name {
+  color: #ffffff;
+}
+
+.platform-app[data-role='FACULTY'] .faculty-saturday-banner p,
+.platform-app[data-role='STUDENT'] .student-hero-meta {
+  color: #cbd5e1;
+}
+
+.platform-app[data-role='STUDENT'] .student-hero-meta strong {
+  color: #f8fafc;
+}
+
+/* Achievement leaderboard inverse navy banner ------------------------------ */
+/* Shared by Principal, HOD, Faculty and Student. The generic `.platform-app
+   h1/p` rules above outrank the component's own light-colour declarations,
+   so correct only this banner instead of changing every dashboard heading. */
+.platform-app .lb-banner {
+  color: #ffffff;
+  background-color: #061831;
+  background-image: linear-gradient(125deg, #061831 0%, #0B2545 56%, #13315C 100%);
+  border-color: rgba(212, 175, 55, 0.28);
+}
+
+.platform-app .lb-banner .lb-banner-title {
+  color: #ffffff;
+}
+
+.platform-app .lb-banner .lb-banner-sub {
+  color: #dce6f2;
+}
+
+/* Student ------------------------------------------------------------------ */
+.platform-app[data-role='STUDENT'] .student-hero-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+  min-width: 0;
+  flex-wrap: wrap;
+}
+
+.platform-app[data-role='STUDENT'] .student-hero-actions,
+.platform-app[data-role='STUDENT'] .student-hero-subactions {
+  display: flex;
+  gap: var(--space-2);
+  min-width: 0;
+  flex-wrap: wrap;
+}
+
+.platform-app[data-role='STUDENT'] .profile-settings-layout {
+  display: grid;
+  grid-template-columns: minmax(200px, 240px) minmax(0, 1fr);
+  gap: var(--space-4);
+  min-width: 0;
+}
+
+.platform-app[data-role='STUDENT'] .profile-nav-card,
+.platform-app[data-role='STUDENT'] .profile-tab-card {
+  min-width: 0;
+  border: 1px solid var(--border-color);
+  border-radius: var(--ds-panel-radius);
+  background: var(--surface);
+  box-shadow: var(--shadow-sm);
+}
+
+/* Role-group responsive rules ---------------------------------------------- */
+/* The base HOD grid in index.css stacks at <=1024px. Match that boundary
+   here so the later cohesion rules cannot reintroduce two cramped columns. */
+@media (max-width: 1024px) {
+  .platform-app[data-role='HOD'] .hod-split-wide,
+  .platform-app[data-role='HOD'] .hod-split-half,
+  .platform-app[data-role='HOD'] .faculty-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .platform-app[data-role='STUDENT'] .profile-settings-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 768px) {
+  .mentor-tab-bar,
+  .faculty-tab-bar,
+  .platform-app[data-role='PRINCIPAL'] .pd-tabs {
+    top: var(--header-hpx);
+    border-radius: var(--radius-sm);
+  }
+
+  .platform-app[data-role='PRINCIPAL'] .pd-analytics-grid,
+  .platform-app[data-role='HOD'] .hod-split-half,
+  .platform-app[data-role='HOD'] .faculty-grid,
+  .platform-app[data-role='FACULTY'] .faculty-overview-grid,
+  .platform-app[data-role='FACULTY'] .faculty-note-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .platform-app[data-role='PRINCIPAL'] .pd-pagehead {
+    padding: var(--space-4);
+  }
+
+  /* The cohesion layer loads after index.css, so it must repeat the compact
+     page padding or it silently restores wide tablet/phone gutters. */
+  .platform-app .page-body {
+    padding: var(--space-4);
+  }
+}
+
+@media (max-width: 480px) {
+
+  .platform-app .page-body {
+    padding: var(--space-3);
+  }
+}
+
+/* -------------------------------------------------------------------------- */
+/* Platform-wide primitives — auth, wizard, error and detail routes           */
+/* -------------------------------------------------------------------------- */
+
+/* A visible focus indicator wins wherever a legacy rule removed the outline. */
+:where(a, button, input, select, textarea, summary, [tabindex]):focus-visible {
+  outline: none;
+  border-color: var(--border-color-focus);
+  box-shadow: var(--focus-ring-shadow);
+}
+
+#root,
+.app-container,
+.lg-page,
+.login-page,
+.wizard-container,
+.detail-route-shell {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.form-group,
+.field-group,
+.filter-field,
+.filter-group,
+.form-grid-2,
+.form-grid-3 {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.form-label,
+.field-label,
+.section-title,
+.card-title,
+.profile-card-title,
+.cop-panel-title {
+  color: var(--heading);
+  font-weight: 700;
+  letter-spacing: -0.005em;
+}
+
+.form-text,
+.field-value,
+.section-description,
+.profile-card-desc,
+.section-subtitle {
+  color: var(--text-tertiary);
+  line-height: var(--leading-relaxed);
+}
+
+.required-star,
+.required,
+.required-field::after {
+  color: var(--tone-danger-fg);
+}
+
+.card,
+.panel,
+.stats-card,
+.detail-card,
+.info-card,
+.report-metric-card,
+.msd-card,
+.snh-card,
+.ew-card,
+.ew-kpi-card,
+.fu-stat,
+.gtl-panel,
+.lb-section-title,
+.pr-tile,
+.bu-dropzone,
+.ap-chart-card,
+.cop-panel,
+.profile-nav-card,
+.profile-tab-card,
+.wizard-section-title,
+.wizard-review-section {
+  min-width: 0;
+  max-width: 100%;
+  border: 1px solid var(--border-color);
+  border-radius: var(--ds-panel-radius);
+  background: var(--surface);
+  box-shadow: var(--shadow-sm);
+}
+
+.card-title,
+.pd-card-title,
+.section-title {
+  margin-bottom: var(--space-2);
+}
+
+.card-body,
+.pd-card-body,
+.msd-card-body {
+  min-width: 0;
+}
+
+.alert,
+.notice {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  min-width: 0;
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--tone-info-border);
+  border-radius: var(--radius-md);
+  background: var(--tone-info-bg);
+  color: var(--tone-info-fg);
+  line-height: var(--leading-relaxed);
+}
+
+.alert-info,
+.notice-info {
+  border-color: var(--tone-info-border);
+  background: var(--tone-info-bg);
+  color: var(--tone-info-fg);
+}
+
+.alert-warning,
+.notice-warning,
+.wizard-review-notice {
+  border-color: var(--tone-warning-border);
+  background: var(--tone-warning-bg);
+  color: var(--tone-warning-fg);
+}
+
+.alert-danger,
+.wizard-error {
+  border-color: var(--tone-danger-border);
+  background: var(--tone-danger-bg);
+  color: var(--tone-danger-fg);
+}
+
+.progress-track,
+.pd-bar-track,
+.pd-dist-track {
+  min-width: 0;
+  overflow: hidden;
+  border-radius: var(--radius-full);
+  background: var(--surface-sunken);
+}
+
+.progress-fill,
+.pd-bar-fill,
+.pd-dist-fill {
+  border-radius: var(--radius-full);
+  background: var(--ds-role-accent);
+  transition: width var(--motion-base, 200ms) var(--ease-standard);
+}
+
+.timeline {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.timeline-item {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.timeline-dot {
+  border: 2px solid var(--ds-role-accent);
+  background: var(--surface);
+}
+
+.table-responsive,
+.bu-table-wrap,
+.msd-table-wrap {
+  width: 100%;
+  max-width: 100%;
+  overflow-x: auto;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+}
+
+table {
+  max-width: 100%;
+  border-collapse: collapse;
+}
+
+.overview-summary-grid,
+.bu-stat-grid,
+.ew-stats,
+.fu-stats,
+.snh-kpi-grid,
+.report-metric-grid,
+.aa-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr));
+  gap: var(--space-4);
+  min-width: 0;
+}
+
+.overview-summary-card,
+.bu-stat,
+.ew-stat,
+.fu-stat,
+.report-metric-card,
+.msd-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding: var(--space-4);
+}
+
+.overview-summary-label,
+.bu-stat-label,
+.ew-stat-label,
+.fu-stat-label,
+.report-metric-label,
+.msd-card-label {
+  color: var(--text-tertiary);
+  font-size: var(--text-xs);
+  font-weight: 700;
+  letter-spacing: 0.055em;
+  text-transform: uppercase;
+}
+
+.overview-summary-value,
+.bu-stat-value,
+.ew-stat-value,
+.fu-stat-value,
+.report-metric-value,
+.msd-card-value {
+  color: var(--heading-strong);
+  font-size: var(--text-2xl);
+  font-weight: 750;
+  line-height: var(--leading-tight);
+}
+
+.ew-filters,
+.fu-filters,
+.gtl-filters,
+.bu-filters,
+.filter-bar,
+.filters,
+.filter-panel,
+.search-filter-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr));
+  gap: var(--space-3);
+  align-items: end;
+  min-width: 0;
+  padding: var(--space-4);
+  border: 1px solid var(--border-color);
+  border-radius: var(--ds-panel-radius);
+  background: var(--surface);
+}
+
+.ew-root,
+.fu-root,
+.gtl-root,
+.lb-root,
+.msd-root,
+.bu-root,
+.ap-root,
+.cop-root,
+.snh-root {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  min-width: 0;
+  max-width: 100%;
+}
+
+.pagination,
+.pagination-bar,
+.table-pagination,
+.ew-pagination,
+.bu-pagination {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  min-width: 0;
+  padding: var(--space-3) var(--space-4);
+  border-top: 1px solid var(--border-color);
+  background: var(--surface-subtle);
+  color: var(--text-tertiary);
+  flex-wrap: wrap;
+}
+
+.wizard-container,
+.lg-page,
+.login-page {
+  min-height: 100vh;
+}
+
+.wizard-stepper {
+  overflow-x: auto;
+}
+
+.wizard-section-title,
+.wizard-review-heading {
+  padding: var(--space-3) var(--space-4);
+  border-bottom: 1px solid var(--border-color);
+  color: var(--heading);
+  font-size: var(--text-lg);
+  font-weight: 700;
+}
+
+.wizard-nav-row,
+.wizard-review-section,
+.review-grid {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.pref-toggle-row,
+.pwd-rule-item,
+.profile-menu-item,
+.profile-nav-item {
+  min-height: var(--touch-target-sm);
+  border-radius: var(--radius-md);
+}
+
+.ios-switch {
+  min-width: var(--touch-target);
+  min-height: var(--touch-target-sm);
+  border: 1px solid var(--input-border);
+  background: var(--surface-sunken);
+}
+
+.ios-switch-slider {
+  background: var(--ds-role-accent);
+}
+
+@media (max-width: 960px) {
+  .form-grid-2,
+  .form-grid-3,
+  .review-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 768px) {
+  .alert,
+  .notice {
+    padding: var(--space-3);
+  }
+
+  .timeline-item {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .pagination,
+  .pagination-bar,
+  .table-pagination,
+  .ew-pagination,
+  .bu-pagination {
+    justify-content: center;
+    text-align: center;
+  }
+
+  .wizard-container,
+  .lg-page,
+  .login-page {
+    min-height: 100dvh;
+  }
+}

@@ -20,7 +20,20 @@ import { AuthRequest } from '../../middleware/auth.middleware.js';
 import { logAudit } from '../../middleware/audit.middleware.js';
 import { ROLES } from '../../config/constants.js';
 import { calculateArrearStatistics, parseSubjectCodes } from '../../utils/arrears.util.js';
-import { checkStudentAccess, isActiveMentorOf, toIdString } from '../../utils/access.util.js';
+import { buildScopedStudentFilter, checkStudentAccess, isActiveMentorOf, toIdString } from '../../utils/access.util.js';
+import {
+  ScopeQueryError,
+  accessibleStudentIds,
+  academicYearForNewRecord,
+  buildRecordScopeFilter,
+  parseRecordScopeQuery,
+  resolveRecordScope,
+  scopeErrorMessage,
+  scopeFieldsForWrite,
+  type RecordScope,
+  withAccessibleStudentFilter,
+  withRecordScope,
+} from '../../utils/recordScope.util.js';
 import {
   parseStrictNumber,
   parseGrade,
@@ -33,15 +46,35 @@ import {
 } from '../../utils/validation.util.js';
 import { syncStudentDetailsPdf } from '../documents/student-details-pdf.service.js';
 import { isValidId, toLocalId, type LocalId } from '../../services/localId.js';
+import { buildEvidenceViews, normaliseEvidenceRefs } from '../counselling/evidence.service.js';
+import { calculateProfileCompletion } from '../../utils/profile-completion.util.js';
+import { parseBloodGroup } from '../../utils/bloodGroup.util.js';
+import { resolveTemporaryPassword } from '../../utils/temporary-password.util.js';
 
 /** User input is matched literally: a stray `(` must not become a 500 or a regex bomb. */
 function escapeSearchTerm(value: string): string {
   return value.slice(0, 100).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
-import { buildEvidenceViews, normaliseEvidenceRefs } from '../counselling/evidence.service.js';
-import { calculateProfileCompletion } from '../../utils/profile-completion.util.js';
-import { parseBloodGroup } from '../../utils/bloodGroup.util.js';
-import { resolveTemporaryPassword } from '../../utils/temporary-password.util.js';
+
+/**
+ * Older clients put a department CODE in `departmentId`. Resolve it to a real
+ * id before handing the query to the shared scope parser; the parser still owns
+ * all validation, and an unresolved value is reported by `ScopeQueryError`.
+ */
+async function normaliseScopeQuery(query: Record<string, any>): Promise<Record<string, any>> {
+  const next = { ...query };
+  const raw = next.departmentId ?? next.department;
+  if (raw && !isValidId(String(raw))) {
+    const dept = await Department.findOne({
+      $or: [{ code: String(raw).trim().toUpperCase() }, { name: String(raw).trim() }],
+    });
+    if (dept) {
+      if (next.departmentId !== undefined) next.departmentId = toIdString(dept._id) ?? undefined;
+      else next.department = toIdString(dept._id) ?? undefined;
+    }
+  }
+  return next;
+}
 
 /**
  * SINGLE SOURCE OF TRUTH for a student's institutional email.
@@ -100,64 +133,69 @@ export const MAX_STUDENT_PAGE_SIZE = 250;
 // Get list of students with comprehensive search & filtering
 export async function getStudents(req: AuthRequest, res: Response) {
   try {
-    const {
-      search,
-      departmentId,
-      batchId,
-      mentorId,
-      assignmentStatus,
-      isActive,
-      page = '1',
-      limit,
-    } = req.query as Record<string, string>;
+    const query = req.query as Record<string, any>;
+    const { search, batchId, mentorId, assignmentStatus, isActive, page = '1', limit } = query;
 
-    const filter: any = {};
-
-    // RBAC: HOD restricted to own department
-    if (req.user?.role === ROLES.HOD && req.user.departmentId) {
-      filter.department = req.user.departmentId;
-    } else if (departmentId) {
-      if (isValidId(departmentId)) {
-        filter.department = departmentId;
-      } else {
-        const d = await Department.findOne({ $or: [{ code: departmentId.toUpperCase() }, { _id: departmentId }] });
-        if (d) filter.department = d._id;
+    let scope: RecordScope;
+    let yearValue: number | undefined;
+    let sectionValue: string | undefined;
+    try {
+      scope = await resolveRecordScope(
+        req.user,
+        parseRecordScopeQuery(await normaliseScopeQuery(query))
+      );
+      if (query.year !== undefined && String(query.year).trim() !== '') {
+        const yearResult = parseStudyYear(query.year);
+        if (!yearResult.ok) throw new ScopeQueryError(yearResult.error as string);
+        yearValue = yearResult.value;
       }
+      if (query.section !== undefined && String(query.section).trim() !== '') {
+        const sectionResult = parseSection(query.section);
+        if (!sectionResult.ok) throw new ScopeQueryError(sectionResult.error as string);
+        sectionValue = sectionResult.value;
+      }
+    } catch (err: any) {
+      const detail = scopeErrorMessage(err);
+      if (detail) return sendError(res, detail.message, detail.statusCode);
+      throw err;
     }
 
+    // Everything except department/year scope lives in `extra`; the shared
+    // builder merges the two without letting either one widen role scope.
+    const extra: Record<string, any> = {};
+
     if (batchId) {
-      if (isValidId(batchId)) {
-        filter.batch = batchId;
+      if (isValidId(String(batchId))) {
+        extra.batch = batchId;
       } else {
-        const b = await Batch.findOne({ name: batchId });
-        if (b) filter.batch = b._id;
+        const b = await Batch.findOne({ name: String(batchId) });
+        if (b) extra.batch = b._id;
       }
     }
 
     if (isActive !== undefined && isActive !== '') {
-      filter.isActive = isActive === 'true' || isActive === '1';
+      extra.isActive = isActive === 'true' || isActive === '1';
     }
 
-    if (search && search.trim() !== '') {
-      const regex = new RegExp(escapeSearchTerm(search.trim()), 'i');
-      filter.$or = [{ fullName: regex }, { registerNumber: regex }, { email: regex }];
+    if (yearValue !== undefined) extra.year = yearValue;
+    if (sectionValue !== undefined) extra.section = sectionValue;
+
+    if (search && String(search).trim() !== '') {
+      const regex = new RegExp(escapeSearchTerm(String(search).trim()), 'i');
+      extra.$or = [{ fullName: regex }, { registerNumber: regex }, { email: regex }];
     }
 
-    // Role-based filtering for Faculty
-    if (req.user?.role === ROLES.FACULTY && req.user.facultyId) {
-      const activeAssignments = await MentorAssignment.find({
-        mentor: req.user.facultyId,
-        status: 'ACTIVE',
-      }).select('student');
-      const studentIds = activeAssignments.map((a) => a.student);
-      filter._id = { $in: studentIds };
+    // Faculty remain limited to ACTIVE mentees; buildScopedStudentFilter handles
+    // employee-id tokens as well as raw faculty ids.
+    if (req.user?.role === ROLES.FACULTY) {
+      const scoped = await buildScopedStudentFilter(req.user);
+      extra._id = scoped._id ?? { $in: [] };
     } else if (mentorId) {
       const activeAssignments = await MentorAssignment.find({
         mentor: mentorId,
         status: 'ACTIVE',
       }).select('student');
-      const studentIds = activeAssignments.map((a) => a.student);
-      filter._id = { $in: studentIds };
+      extra._id = { $in: activeAssignments.map((a) => a.student) };
     } else if (assignmentStatus === 'assigned' || assignmentStatus === 'unassigned') {
       // Mentoring-coverage filter. Applied at the QUERY level (not to the page
       // after it is fetched) so `total` and the pager are correct: filtering the
@@ -166,8 +204,10 @@ export async function getStudents(req: AuthRequest, res: Response) {
         'student'
       );
       const assignedIds = activeAssignments.map((a) => a.student);
-      filter._id = assignmentStatus === 'assigned' ? { $in: assignedIds } : { $nin: assignedIds };
+      extra._id = assignmentStatus === 'assigned' ? { $in: assignedIds } : { $nin: assignedIds };
     }
+
+    const filter = buildRecordScopeFilter(scope, extra);
 
     // ---- Pagination -------------------------------------------------------
     // `page`/`limit` are optional. When `limit` is omitted the *entire* filtered
@@ -309,6 +349,9 @@ export async function getStudents(req: AuthRequest, res: Response) {
         department_id: dept?._id?.toString() || '',
         department_name: dept?.name || '',
         department_code: dept?.code || '',
+        departmentId: toIdString(s.departmentId) || dept?._id?.toString() || '',
+        departmentCode: s.departmentCode || dept?.code || '',
+        academicYear: s.academicYear || '',
         batch_id: batch?._id?.toString() || '',
         batch_name: batch?.name || '',
         year: s.year || 2,
@@ -359,8 +402,60 @@ export async function getStudents(req: AuthRequest, res: Response) {
       'Students list fetched successfully.'
     );
   } catch (err: any) {
+    const detail = scopeErrorMessage(err);
+    if (detail) return sendError(res, detail.message, detail.statusCode);
     console.error('getStudents error:', err);
     return sendError(res, 'Failed to fetch students directory.', 500);
+  }
+}
+
+/**
+ * GET /api/students/academic-records
+ * Institution/HOD/Faculty ledger of semester rows. Student access is enforced
+ * through `accessibleStudentIds` so a department/year filter can only narrow
+ * the caller's existing role scope. Legacy rows without an academicYear are
+ * visible unless a year filter was explicitly requested.
+ */
+export async function getStudentAcademicRecords(req: AuthRequest, res: Response) {
+  try {
+    const role = req.user?.role;
+    if (!([ROLES.ADMIN, ROLES.HOD, ROLES.FACULTY] as string[]).includes(role as string)) {
+      return sendError(res, 'Access denied: unsupported role.', 403);
+    }
+
+    const query = req.query as Record<string, any>;
+    const scope = await resolveRecordScope(req.user, parseRecordScopeQuery(query));
+    const accessibleIds = await accessibleStudentIds(req.user);
+    let filter = buildRecordScopeFilter(scope);
+    filter = withAccessibleStudentFilter(filter, accessibleIds, 'student');
+
+    const pageNum = Math.max(1, parseInt(String(query.page ?? '1'), 10) || 1);
+    const parsedLimit = parseInt(String(query.limit ?? '50'), 10);
+    const limitNum = Math.min(MAX_STUDENT_PAGE_SIZE, Math.max(1, Number.isNaN(parsedLimit) ? 50 : parsedLimit));
+    const skip = (pageNum - 1) * limitNum;
+
+    const [rows, total] = await Promise.all([
+      AcademicRecord.find(filter).sort({ student: 1, semesterNumber: 1 }).skip(skip).limit(limitNum).lean<any[]>(),
+      AcademicRecord.countDocuments(filter),
+    ]);
+    const pages = Math.max(1, Math.ceil(total / limitNum));
+
+    return sendSuccess(
+      res,
+      {
+        records: rows,
+        total,
+        page: pageNum,
+        limit: limitNum,
+        pages,
+      },
+      'Academic records fetched successfully.'
+    );
+  } catch (err: any) {
+    const detail = scopeErrorMessage(err);
+    if (detail) return sendError(res, detail.message, detail.statusCode);
+    console.error('getStudentAcademicRecords error:', err);
+    return sendError(res, 'Failed to fetch academic records.', 500);
   }
 }
 
@@ -542,6 +637,9 @@ export async function getStudentById(req: AuthRequest, res: Response) {
       department_id: dept?._id?.toString() || '',
       department_name: dept?.name || '',
       department_code: dept?.code || '',
+      departmentId: toIdString(student.departmentId) || dept?._id?.toString() || '',
+      departmentCode: student.departmentCode || dept?.code || '',
+      academicYear: student.academicYear || '',
       batch_id: batch?._id?.toString() || '',
       batch_name: batch?.name || '',
       year: student.year || 2,
@@ -659,6 +757,15 @@ export async function createStudent(req: AuthRequest, res: Response) {
       batchDoc = await Batch.findOne();
     }
 
+    // Session/dept scope for the NEW rows only. `academicYearForNewRecord`
+    // accepts an explicit request and otherwise uses the institution's current
+    // session; it never writes a guessed value onto an existing legacy record.
+    const newRecordScope = withRecordScope(
+      {},
+      deptDoc,
+      academicYearForNewRecord(null, req.body.academicYear)
+    );
+
     const { password: effectivePassword, generated: mustChangePassword } =
       resolveTemporaryPassword(temporaryPassword);
     const passwordHash = await bcrypt.hash(effectivePassword, 10);
@@ -683,6 +790,7 @@ export async function createStudent(req: AuthRequest, res: Response) {
       registerNumber: registerNumber.trim(),
       fullName: fullName.trim(),
       department: deptDoc?._id,
+      ...newRecordScope,
       batch: batchDoc?._id,
       email: institutionalEmail,
       profileCompleted: false,
@@ -696,6 +804,7 @@ export async function createStudent(req: AuthRequest, res: Response) {
     for (let sem = 1; sem <= 8; sem++) {
       await AcademicRecord.create({
         student: newStudent._id,
+        ...newRecordScope,
         semesterNumber: sem,
         cgpa: 0,
         sgpa: 0,
@@ -1018,6 +1127,12 @@ export async function submitStudentProfile(req: AuthRequest, res: Response) {
     student.profileCompleted = true;
     student.profileCompletedAt = new Date();
 
+    // Only NEW semester rows receive these fields; legacy rows stay untouched.
+    const newRecordScope = scopeFieldsForWrite(
+      student.department,
+      academicYearForNewRecord(student, req.body.academicYear)
+    );
+
     student.parent = {
       fatherName: fatherName || student.parent?.fatherName || '',
       fatherContact: fatherContact || student.parent?.fatherContact || '',
@@ -1103,6 +1218,7 @@ export async function submitStudentProfile(req: AuthRequest, res: Response) {
           $set: setFields,
           $setOnInsert: {
             student: student._id,
+            ...newRecordScope,
             semesterNumber: w.semesterNumber,
             sgpa: w.sgpa ?? 0,
             clearedSubjects: [],
@@ -1397,7 +1513,14 @@ export async function updateStudent(req: AuthRequest, res: Response) {
         await User.findByIdAndUpdate(student.user, { username: newReg });
       }
       if (req.body.departmentId) {
-        student.department = req.body.departmentId;
+        let dept = await Department.findById(req.body.departmentId);
+        if (!dept) {
+          dept = await Department.findOne({ code: String(req.body.departmentId).trim().toUpperCase() });
+        }
+        student.department = dept?._id || req.body.departmentId;
+        Object.assign(student, withRecordScope({}, dept, req.body.academicYear));
+      } else if (req.body.academicYear !== undefined) {
+        Object.assign(student, withRecordScope({}, student.department, req.body.academicYear));
       }
       if (req.body.batchId) {
         student.batch = req.body.batchId;
@@ -1737,6 +1860,13 @@ export async function updateStudentAcademics(req: AuthRequest, res: Response) {
       student.section = sectionResult.value || student.section;
     }
 
+    // Applied via `$setOnInsert` only: a legacy AcademicRecord already on disk
+    // keeps its missing fields instead of acquiring a guessed session.
+    const newRecordScope = scopeFieldsForWrite(
+      student.department,
+      academicYearForNewRecord(student, req.body.academicYear)
+    );
+
     const touchesSchool =
       tenthMark !== undefined ||
       tenthSchool !== undefined ||
@@ -1811,6 +1941,7 @@ export async function updateStudentAcademics(req: AuthRequest, res: Response) {
             },
             $setOnInsert: {
               student: student._id,
+              ...newRecordScope,
               semesterNumber: plan.semesterNumber,
               clearedSubjects: [],
               remarks: '',
@@ -1944,9 +2075,16 @@ export async function clearArrear(req: AuthRequest, res: Response) {
       semesterNumber: semCleared,
     });
 
+    // Scope is added only to a NEW semester row, never to an existing legacy one.
+    const newRecordScope = scopeFieldsForWrite(
+      student.department,
+      academicYearForNewRecord(student, req.body.academicYear)
+    );
+
     if (!clearedSemRecord) {
       clearedSemRecord = new AcademicRecord({
         student: student._id,
+        ...newRecordScope,
         semesterNumber: semCleared,
         cgpa: 0,
         sgpa: 0,

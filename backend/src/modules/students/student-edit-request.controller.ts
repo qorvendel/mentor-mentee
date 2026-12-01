@@ -16,6 +16,7 @@ import { toIdString } from '../../utils/access.util.js';
 import { ROLES } from '../../config/constants.js';
 import { syncStudentDetailsPdf } from '../documents/student-details-pdf.service.js';
 import { isValidId, toLocalId, type LocalId } from '../../services/localId.js';
+import { scopeFieldsForWrite } from '../../utils/recordScope.util.js';
 
 /** Escape a user-supplied string so it is safe to embed in a RegExp. */
 function escapeRegex(value: string): string {
@@ -278,10 +279,21 @@ export async function reviewIdentityEditRequest(req: AuthRequest, res: Response)
 
       if (department) {
         student.department = department;
-        // Keep mentor assignments aligned so HOD scoping and mentor views stay correct.
+
+        // Keep the redundant scope columns on the student and on active
+        // assignments aligned. Only the department master is authoritative for
+        // the code, and no academic year is inferred onto either record.
+        const newDepartment = await Department.findById(department).select('code').lean();
+        const scoped = scopeFieldsForWrite(newDepartment || department, student.academicYear);
+        if (scoped.departmentId) student.departmentId = scoped.departmentId as any;
+        if (scoped.departmentCode) student.departmentCode = scoped.departmentCode;
+
+        const assignmentScope: Record<string, any> = { department };
+        if (scoped.departmentId) assignmentScope.departmentId = scoped.departmentId;
+        if (scoped.departmentCode) assignmentScope.departmentCode = scoped.departmentCode;
         await MentorAssignment.updateMany(
           { student: student._id, status: 'ACTIVE' },
-          { $set: { department } }
+          { $set: assignmentScope }
         );
       }
 

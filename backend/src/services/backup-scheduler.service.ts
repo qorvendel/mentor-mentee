@@ -79,8 +79,8 @@ function positiveInteger(name: string, raw: string | undefined, fallback: number
 
 /**
  * Resolve uploads at backup time, not module-import time. Production sets
- * UPLOADS_DIR explicitly; the import-time constant is only a fallback for
- * environments that rely on the storage module's default candidate.
+ * UPLOADS_DIR explicitly; the import-time constant is the resolved writable
+ * fallback for environments that do not set it.
  */
 function currentUploadsDir(): string {
   const explicit = String(process.env.UPLOADS_DIR || '').trim();

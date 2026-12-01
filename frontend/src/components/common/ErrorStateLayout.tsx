@@ -56,7 +56,7 @@ export const ErrorStateLayout: React.FC<ErrorStateLayoutProps> = ({
         </div>
       </div>
 
-      <div style={{ height: '1px', background: 'linear-gradient(90deg, transparent, #CBD5E1, transparent)', marginBottom: '1.75rem' }} />
+      <div style={{ height: '1px', background: 'linear-gradient(90deg, transparent, var(--border-color), transparent)', marginBottom: '1.75rem' }} />
 
       {/* Error Code & Icon */}
       <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', marginBottom: '1.25rem' }}>
@@ -134,6 +134,7 @@ export const ErrorStateLayout: React.FC<ErrorStateLayoutProps> = ({
         >
           {primaryAction && (
             <button
+              type="button"
               onClick={primaryAction.onClick}
               className="btn btn-primary"
               style={{
@@ -156,6 +157,7 @@ export const ErrorStateLayout: React.FC<ErrorStateLayoutProps> = ({
 
           {secondaryAction && (
             <button
+              type="button"
               onClick={secondaryAction.onClick}
               className="btn btn-secondary"
               style={{

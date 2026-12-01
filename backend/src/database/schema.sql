@@ -27,7 +27,7 @@ CREATE TABLE IF NOT EXISTS users (
   id TEXT PRIMARY KEY,
   username TEXT UNIQUE NOT NULL,
   password_hash TEXT NOT NULL,
-  role TEXT NOT NULL CHECK(role IN ('ADMIN', 'HOD', 'FACULTY', 'STUDENT')),
+  role TEXT NOT NULL CHECK(role IN ('ADMIN', 'PRINCIPAL', 'HOD', 'FACULTY', 'STUDENT')),
   email TEXT UNIQUE NOT NULL,
   full_name TEXT NOT NULL,
   department_id TEXT REFERENCES departments(id) ON DELETE SET NULL,

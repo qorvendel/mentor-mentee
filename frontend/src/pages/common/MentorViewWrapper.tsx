@@ -47,7 +47,7 @@ export const MentorViewWrapper: React.FC = () => {
 
   if (loading) {
     return (
-      <div style={{ padding: '2rem 1.5rem', maxWidth: '1200px', margin: '0 auto' }}>
+      <div className="platform-app detail-route-shell" style={{ padding: '2rem 1.5rem', maxWidth: '1200px', margin: '0 auto' }}>
         <FacultySkeleton />
       </div>
     );
@@ -100,7 +100,7 @@ export const MentorViewWrapper: React.FC = () => {
   }
 
   return (
-    <div style={{ padding: '2rem 1.5rem', maxWidth: '1200px', margin: '0 auto' }}>
+    <div className="platform-app detail-route-shell" style={{ padding: '2rem 1.5rem', maxWidth: '1200px', margin: '0 auto' }}>
       <button
         onClick={() => navigate('/')}
         className="btn btn-secondary"

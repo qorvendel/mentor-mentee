@@ -3,7 +3,7 @@ import multer from 'multer';
 import path from 'path';
 import fs from 'fs';
 import crypto from 'crypto';
-import { StudentDocument, Student, StudentProgress } from '../../models/index.js';
+import { StudentDocument, Student, StudentProgress, Department } from '../../models/index.js';
 import { sendSuccess, sendError } from '../../utils/response.js';
 import { AuthRequest } from '../../middleware/auth.middleware.js';
 import { logAudit } from '../../middleware/audit.middleware.js';
@@ -34,6 +34,17 @@ import {
 } from '../student-progress/student-progress.controller.js';
 import { watermarkDocumentBuffer, isWatermarkableMime, WATERMARK_TEXT } from '../../services/document-watermark.service.js';
 import { isValidId, toLocalId, type LocalId } from '../../services/localId.js';
+import {
+  academicYearForNewRecord,
+  accessibleStudentIds,
+  buildRecordScopeFilter,
+  matchesRecordScope,
+  parseRecordScopeQuery,
+  resolveRecordScope,
+  scopeErrorMessage,
+  scopeFieldsForWrite,
+  withAccessibleStudentFilter,
+} from '../../utils/recordScope.util.js';
 
 // Ensure a writable upload directory exists (safe on read-only hosts such as Render)
 export const UPLOADS_DIR = resolveWritableUploadsDir('documents');
@@ -280,6 +291,61 @@ async function findStudent(idOrReg: string) {
     if (byId) return byId;
   }
   return Student.findOne({ registerNumber: String(idOrReg).toUpperCase() });
+}
+
+function parseListPaging(page: unknown, limit: unknown, defaultLimit = 25) {
+  const pageNum = Math.max(1, parseInt(String(page || '1'), 10) || 1);
+  const rawLimit = parseInt(String(limit || String(defaultLimit)), 10);
+  const limitNum = Math.min(200, Math.max(1, Number.isNaN(rawLimit) ? defaultLimit : rawLimit));
+  return { pageNum, limitNum };
+}
+
+/** Department + session fields for a NEW document row. Never back-fills legacy rows. */
+async function documentScopeFields(student: any, providedYear: unknown) {
+  const departmentId = toIdString(student?.department) || toIdString(student?.departmentId) || '';
+  const department = departmentId
+    ? await Department.findById(departmentId).select('code').lean()
+    : null;
+  const source =
+    department || (departmentId ? { _id: departmentId, code: student?.departmentCode } : null);
+  return scopeFieldsForWrite(source, academicYearForNewRecord(student, providedYear));
+}
+
+/** Shared row mapping for the per-student and the scoped list surface. */
+function formatDocumentRow(d: any, role?: string) {
+  return {
+    id: d._id.toString(),
+    _id: d._id.toString(),
+    studentId: toIdString(d.studentId) || '',
+    documentType: d.documentType || (d.isPrimary ? 'student_details_form' : 'certificate'),
+    isPrimary: Boolean(d.isPrimary),
+    fileName: d.fileName || (d.isPrimary ? 'Student Details Form.pdf' : d.title),
+    // Files are served through the authenticated document endpoints.
+    fileUrl: d.fileUrl,
+    fileUrlDownload: `/api/documents/${d._id.toString()}/download`,
+    fileUrlView: `/api/documents/${d._id.toString()}/file`,
+    fileType: d.fileType || 'application/pdf',
+    fileSize: d.fileSize || 0,
+    watermarkStatus: d.watermarkStatus || 'unsupported',
+    watermarkText: d.watermarkText || '',
+    title: d.title || d.fileName,
+    category: d.category || 'Other',
+    eventName: d.eventName || '',
+    organizer: d.organizer || '',
+    eventDate: d.eventDate || '',
+    description: d.description || '',
+    verificationStatus: d.verificationStatus || RECORD_STATE.PENDING,
+    permissions: deriveRecordPermissions(d.verificationStatus, role),
+    rejectionReason: d.rejectionReason || '',
+    rejectedByName: d.rejectedBy?.fullName || null,
+    rejectedDate: d.rejectedDate || null,
+    uploadedByName: d.uploadedBy?.fullName || null,
+    uploadedAt: d.uploadedAt,
+    updatedAt: d.updatedAt,
+    ...(d.departmentId ? { departmentId: String(d.departmentId), department_id: String(d.departmentId) } : {}),
+    ...(d.departmentCode ? { departmentCode: d.departmentCode, department_code: d.departmentCode } : {}),
+    ...(d.academicYear ? { academicYear: d.academicYear, academic_year: d.academicYear } : {}),
+  };
 }
 
 /**
@@ -533,8 +599,10 @@ export async function uploadDocument(req: AuthRequest, res: Response) {
     // original remains usable.
     const watermark = await createWatermarkedCopy(file.path, actualType, file.filename, 'uploadDocument');
 
+    const scopeFields = await documentScopeFields(student, req.body?.academicYear);
     const newDoc = await StudentDocument.create({
       studentId: student._id,
+      ...scopeFields,
       documentType: docType,
       isPrimary: false,
       fileName: file.originalname,
@@ -583,6 +651,7 @@ export async function uploadDocument(req: AuthRequest, res: Response) {
         id: newDoc._id.toString(),
         _id: newDoc._id.toString(),
         studentId: student._id.toString(),
+        ...scopeFields,
         documentType: newDoc.documentType,
         isPrimary: newDoc.isPrimary,
         title: newDoc.title,
@@ -613,11 +682,72 @@ export async function uploadDocument(req: AuthRequest, res: Response) {
   }
 }
 
+/**
+ * Scoped document ledger for Admin / HOD / Faculty / Principal. Object-level
+ * access on the existing per-student and file routes is unchanged.
+ */
+export async function getAllDocuments(req: AuthRequest, res: Response) {
+  try {
+    const q = req.query as Record<string, any>;
+    const { pageNum, limitNum } = parseListPaging(q.page, q.limit);
+    const requested = parseRecordScopeQuery(q);
+    const scope = Object.keys(requested).length
+      ? await resolveRecordScope(req.user, requested)
+      : {};
+    const accessible = await accessibleStudentIds(req.user);
+
+    const extra: Record<string, any> = {};
+    if (q.studentId) {
+      const student = await findStudent(String(q.studentId).trim());
+      if (!student) {
+        return sendSuccess(res, { documents: [], total: 0, page: pageNum, limit: limitNum, pages: 1 });
+      }
+      const id = String(student._id);
+      if (accessible !== null && !accessible.includes(id)) {
+        return sendError(res, 'Access denied: student is outside your scope.', 403);
+      }
+      // Keep the drill-down in `$and` so the role filter applied below cannot
+      // overwrite it on the same `studentId` path.
+      extra.$and = [{ studentId: student._id }];
+    }
+
+    const base = buildRecordScopeFilter(scope, extra);
+    const filter = withAccessibleStudentFilter(base, accessible, 'studentId');
+
+    const total = await StudentDocument.countDocuments(filter);
+    const docs = await StudentDocument.find(filter)
+      .populate('rejectedBy', 'fullName username role')
+      .populate('uploadedBy', 'fullName username role')
+      .sort({ isPrimary: -1, uploadedAt: -1 })
+      .skip((pageNum - 1) * limitNum)
+      .limit(limitNum);
+
+    return sendSuccess(res, {
+      documents: docs.map((d: any) => formatDocumentRow(d, req.user?.role)),
+      total,
+      page: pageNum,
+      limit: limitNum,
+      pages: Math.max(1, Math.ceil(total / limitNum)),
+    });
+  } catch (err: any) {
+    const scopeError = scopeErrorMessage(err);
+    if (scopeError) return sendError(res, scopeError.message, scopeError.statusCode);
+    console.error('getAllDocuments error:', err);
+    return sendError(res, 'Failed to retrieve student documents.', 500);
+  }
+}
+
 // 2. Get Documents for a specific Student
 export async function getStudentDocuments(req: AuthRequest, res: Response) {
   const studentId = req.params.studentId as string;
 
   try {
+    const q = req.query as Record<string, any>;
+    const requested = parseRecordScopeQuery(q);
+    const scope = Object.keys(requested).length
+      ? await resolveRecordScope(req.user, requested)
+      : {};
+
     const student = await findStudent(studentId);
     if (!student) {
       return sendError(res, 'Student record not found.', 404);
@@ -642,51 +772,41 @@ export async function getStudentDocuments(req: AuthRequest, res: Response) {
       await syncStudentDetailsPdf(student._id);
     }
 
+    // Deliberately unpaginated: this per-student view historically returned the
+    // complete set of documents and certificates, and the admin document drill
+    // down must not silently truncate a student with many records.
     const docs = await StudentDocument.find({ studentId: student._id })
       .populate('rejectedBy', 'fullName username role')
       .populate('uploadedBy', 'fullName username role')
       .sort({ isPrimary: -1, uploadedAt: -1 });
 
-    const formatted = docs.map((d: any) => ({
-      id: d._id.toString(),
-      _id: d._id.toString(),
-      studentId: d.studentId.toString(),
-      documentType: d.documentType || (d.isPrimary ? 'student_details_form' : 'certificate'),
-      isPrimary: Boolean(d.isPrimary),
-      fileName: d.fileName || (d.isPrimary ? 'Student Details Form.pdf' : d.title),
-      // Files are served through the authenticated document endpoints.
-      fileUrl: d.fileUrl,
-      fileUrlDownload: `/api/documents/${d._id.toString()}/download`,
-      fileUrlView: `/api/documents/${d._id.toString()}/file`,
-      fileType: d.fileType || 'application/pdf',
-      fileSize: d.fileSize || 0,
-      watermarkStatus: d.watermarkStatus || 'unsupported',
-      watermarkText: d.watermarkText || '',
-      title: d.title || d.fileName,
-      category: d.category || 'Other',
-      eventName: d.eventName || '',
-      organizer: d.organizer || '',
-      eventDate: d.eventDate || '',
-      description: d.description || '',
-      verificationStatus: d.verificationStatus || RECORD_STATE.PENDING,
-      // The authoritative capability set for this caller. The UI renders these
-      // verbatim instead of re-deriving them from the status string.
-      permissions: deriveRecordPermissions(d.verificationStatus, req.user?.role),
-      rejectionReason: d.rejectionReason || '',
-      rejectedByName: d.rejectedBy?.fullName || null,
-      rejectedDate: d.rejectedDate || null,
-      uploadedByName: d.uploadedBy?.fullName || null,
-      uploadedAt: d.uploadedAt,
-      updatedAt: d.updatedAt,
-    }));
+    const formatted = docs.map((d: any) => formatDocumentRow(d, req.user?.role));
 
     // Achievement certificates live in StudentProgress, not StudentDocument.
     // Merge them in (de-duped against the document store) so My Documents shows
     // the student's uploaded certificates WITHOUT creating a duplicate record.
     const achievementCertificates = await formatAchievementCertificates(student._id, req);
 
-    return sendSuccess(res, [...formatted, ...achievementCertificates]);
+    // StudentProgress rows predate the scope fields. Attribute them to the
+    // already-authorised student so a department/year filter can narrow them
+    // without inventing a session on the legacy progress row itself.
+    const department = student.department
+      ? await Department.findById(student.department).select('code').lean()
+      : null;
+    const derivedScope = scopeFieldsForWrite(
+      department || student.departmentId || student.department,
+      student.academicYear
+    );
+
+    return sendSuccess(res, [
+      ...formatted.filter((row: any) => matchesRecordScope(row, scope)),
+      ...achievementCertificates
+        .map((row: any) => ({ ...derivedScope, ...row }))
+        .filter((row: any) => matchesRecordScope(row, scope)),
+    ]);
   } catch (err: any) {
+    const scopeError = scopeErrorMessage(err);
+    if (scopeError) return sendError(res, scopeError.message, scopeError.statusCode);
     console.error('getStudentDocuments error:', err);
     return sendError(res, 'Failed to retrieve student documents.', 500);
   }

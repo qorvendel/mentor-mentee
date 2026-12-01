@@ -42,6 +42,34 @@ export interface StudentsListResponse {
 /** Page sizes offered by the Students Master directory selector. */
 export const STUDENT_PAGE_SIZES = [25, 50, 100, 250] as const;
 
+/**
+ * Additive list filters shared by the department / academic-year list APIs.
+ *
+ * Every field is optional: omitting one leaves the existing behaviour intact,
+ * and the server remains authoritative about which records this user may see.
+ */
+export interface ScopeListParams {
+  departmentId?: string;
+  departmentCode?: string;
+  academicYear?: string;
+  year?: string | number;
+  section?: string;
+  status?: string;
+  studentId?: string;
+  page?: string | number;
+  limit?: string | number;
+}
+
+/** Build a query string from optional scope filters, skipping blank values. */
+function scopeQuery(params?: ScopeListParams | Record<string, string | number | undefined>): string {
+  const q = new URLSearchParams();
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined && value !== null && String(value) !== '') q.set(key, String(value));
+  });
+  const query = q.toString();
+  return query ? `?${query}` : '';
+}
+
 /* ---------------------------------------------------------------- HOD types */
 
 /**
@@ -136,6 +164,25 @@ export interface AdminHodManagementRow {
 
 export interface AdminHodManagementData {
   hods: AdminHodManagementRow[];
+  summary: { total: number; active: number; inactive: number };
+}
+
+/** Principal Management tab — one row per independent PRINCIPAL account. */
+export interface AdminPrincipalManagementRow {
+  id: string;
+  username: string;
+  full_name: string;
+  email: string;
+  is_active: 0 | 1;
+  must_change_password: boolean;
+  last_login_at: string | null;
+  created_at: string | null;
+  /** One-time hand-off from create/reset; never stored on the row. */
+  temporaryPassword?: string;
+}
+
+export interface AdminPrincipalManagementData {
+  principals: AdminPrincipalManagementRow[];
   summary: { total: number; active: number; inactive: number };
 }
 
@@ -3632,7 +3679,8 @@ export const api = {
         return downloadExportFile(`${API_BASE}/admin/subjects/export?${q.toString()}`, `Subjects_Export.${fmt}`);
       },
     },
-    getFaculty: () => request('/admin/faculty'),
+    /** Optional department / academic-year filters; no args keeps the full roster. */
+    getFaculty: (params?: ScopeListParams) => request(`/admin/faculty${scopeQuery(params)}`),
     createFaculty: (fac: any) =>
       request('/admin/faculty', { method: 'POST', body: JSON.stringify(fac) }),
     toggleFacultyStatus: (facultyId: string) =>
@@ -3651,8 +3699,8 @@ export const api = {
      * Faculty / Mentor bulk actions. Faculty records ARE the mentor records in
      * this data model, so one action covers both, exactly as the screen does.
      */
-    facultySelectionIds: () =>
-      request<{ ids: string[]; total: number }>('/admin/faculty/selection/ids'),
+    facultySelectionIds: (params?: ScopeListParams) =>
+      request<{ ids: string[]; total: number }>(`/admin/faculty/selection/ids${scopeQuery(params)}`),
     bulkDeleteFaculty: (ids: string[]) =>
       request<BulkDeleteOutcome>('/admin/faculty/bulk-delete', {
         method: 'POST',
@@ -3749,6 +3797,38 @@ export const api = {
       request<{ id: string; username: string; fullName: string }>(`/admin/hods/${hodId}`, {
         method: 'DELETE',
       }),
+
+    // Principal Management — Admin-only account surface. Multiple independent
+    // PRINCIPAL users share the same dashboard/permissions; these endpoints only
+    // manage their identities and credentials. The server never returns a
+    // password except the one-time temporary value on create/reset.
+    getPrincipals: () => request<AdminPrincipalManagementData>('/admin/principals'),
+    createPrincipal: (data: {
+      fullName: string;
+      email: string;
+      username?: string;
+      password?: string;
+      isActive?: boolean;
+    }) => request<AdminPrincipalManagementRow>('/admin/principals', {
+      method: 'POST',
+      body: JSON.stringify(data),
+    }),
+    updatePrincipal: (
+      principalId: string,
+      data: { fullName?: string; email?: string; isActive?: boolean }
+    ) => request<AdminPrincipalManagementRow>(`/admin/principals/${principalId}`, {
+      method: 'PUT',
+      body: JSON.stringify(data),
+    }),
+    setPrincipalStatus: (principalId: string, isActive: boolean) =>
+      request<AdminPrincipalManagementRow>(`/admin/principals/${principalId}/status`, {
+        method: 'PATCH',
+        body: JSON.stringify({ isActive }),
+      }),
+    resetPrincipalPassword: (principalId: string) =>
+      request<AdminPrincipalManagementRow>(`/admin/principals/${principalId}/reset-password`, {
+        method: 'POST',
+      }),
   },
 
   /**
@@ -3832,7 +3912,7 @@ export const api = {
       request('/students/identity-edit-request/my'),
     /** Year and Section are the ONLY academic fields a student edits directly. */
     getMonthlyAttendance: (studentId: string) =>
-      request<{ records: MonthlyAttendanceRecord[]; summary: any }>(`/students/${studentId}/attendance/monthly`),
+      request<{ records: MonthlyAttendanceRecord[]; summary: any }>(`/students/${studentId}/monthly-attendance`),
     updateYearSection: (id: string, data: { year?: number; section?: string }) =>
       request(`/students/${id}/year-section`, { method: 'PUT', body: JSON.stringify(data) }),
   },
@@ -3881,24 +3961,31 @@ export const api = {
     reassign: (data: { studentId: string; newMentorId: string; effectiveDate?: string; reasonForChange: string }) =>
       request('/mentorship/reassign', { method: 'POST', body: JSON.stringify(data) }),
     getHistory: (studentId: string) => request(`/mentorship/history/${studentId}`),
+    /** Paginated, role-scoped assignment list with optional department/year filters. */
+    listAssignments: (params?: ScopeListParams) =>
+      request(`/mentorship/assignments${scopeQuery(params)}`),
     /**
      * Smart Mentor Dashboard (Step 3): one mentor-scoped aggregate. The server
      * resolves the mentor from the verified token, so no identifier is passed.
      * Faculty-only — other roles are refused by the route.
      */
     getDashboard: () => request<MentorDashboardResponse>('/mentorship/dashboard'),
-    downloadOverallMenteesUniversal: async (params?: { mentorId?: string; academicYear?: string; format?: 'xlsx' | 'csv' | 'pdf' }) => {
+    downloadOverallMenteesUniversal: async (params?: { mentorId?: string; departmentId?: string; departmentCode?: string; academicYear?: string; format?: 'xlsx' | 'csv' | 'pdf' }) => {
       const q = new URLSearchParams();
       if (params?.mentorId) q.append('mentorId', params.mentorId);
+      if (params?.departmentId) q.append('departmentId', params.departmentId);
+      if (params?.departmentCode) q.append('departmentCode', params.departmentCode);
       if (params?.academicYear) q.append('academicYear', params.academicYear);
       if (params?.format) q.append('format', params.format);
       const fmt = params?.format || 'xlsx';
       return downloadExportFile(`${API_BASE}/mentor/export/mentees?${q.toString()}`, `Mentees_Export.${fmt}`);
     },
-    downloadOverallMenteesExcel: async (params?: { mentorId?: string; academicYear?: string }) => {
+    downloadOverallMenteesExcel: async (params?: { mentorId?: string; departmentId?: string; departmentCode?: string; academicYear?: string }) => {
       const token = getAuthToken();
       const q = new URLSearchParams();
       if (params?.mentorId) q.append('mentorId', params.mentorId);
+      if (params?.departmentId) q.append('departmentId', params.departmentId);
+      if (params?.departmentCode) q.append('departmentCode', params.departmentCode);
       if (params?.academicYear) q.append('academicYear', params.academicYear);
 
       const endpoint = `${API_BASE}/mentor/export/mentees${q.toString() ? `?${q.toString()}` : ''}`;
@@ -3959,6 +4046,10 @@ export const api = {
   counselling: {
     /** Server-authoritative feature status; defaults to disabled on any error. */
     getStatus: () => request<{ enabled: boolean }>('/counselling/status'),
+    /** Scope-filtered mentoring-records list (the per-student getter is unchanged). */
+    list: (params?: ScopeListParams) => request(`/counselling/records${scopeQuery(params)}`),
+    /** Scope-filtered mentoring-actions list. */
+    listActions: (params?: ScopeListParams) => request(`/counselling/actions${scopeQuery(params)}`),
     getByStudent: (studentId: string) => request(`/counselling/${studentId}`),
     create: (data: any) =>
       request('/counselling', { method: 'POST', body: JSON.stringify(data) }),
@@ -4155,8 +4246,16 @@ export const api = {
         method: 'POST',
         body: formData,
       }),
-    getByStudent: (studentId: string) =>
-      request<any[]>(`/documents/student/${studentId}`),
+    /** Scope-filtered document ledger (paginated). */
+    list: (params?: ScopeListParams) => request(`/documents${scopeQuery(params)}`),
+    /**
+     * Complete per-student document view. The server preserves the historical
+     * behaviour here: it auto-refreshes the generated form, merges achievement
+     * certificates from StudentProgress and returns every record unpaginated.
+     * Optional scope fields only narrow an already-authorised student's rows.
+     */
+    getByStudent: (studentId: string, params?: ScopeListParams) =>
+      request<any[]>(`/documents/student/${studentId}${scopeQuery(params)}`),
     // Save a certificate. Legal only from a student-editable state
     // (Approved / Editing / Rejected); Pending, Submitted and Verified are
     // refused server-side with a reason.
@@ -4244,6 +4343,8 @@ return { success: true, filename: fileName };
 
   // Monthly Progress
   progress: {
+    /** Scope-filtered monthly-progress list; the per-student getter is unchanged. */
+    list: (params?: ScopeListParams) => request(`/progress${scopeQuery(params)}`),
     getByStudent: (studentId: string) => request(`/progress/${studentId}`),
     create: (data: any) =>
       request('/progress', { method: 'POST', body: JSON.stringify(data) }),
@@ -4801,19 +4902,23 @@ return { success: true, filename: fileName };
   // Reports
   reports: {
     getDepartmentReport: () => request('/reports/departments'),
-    exportStudents: async (params?: { format?: string; departmentId?: string; year?: number; section?: string }) => {
+    exportStudents: async (params?: { format?: string; departmentId?: string; departmentCode?: string; academicYear?: string; year?: number; section?: string }) => {
       const q = new URLSearchParams();
       if (params?.format) q.set('format', params.format);
       if (params?.departmentId) q.set('departmentId', params.departmentId);
+      if (params?.departmentCode) q.set('departmentCode', params.departmentCode);
+      if (params?.academicYear) q.set('academicYear', params.academicYear);
       if (params?.year) q.set('year', String(params.year));
       if (params?.section) q.set('section', params.section);
       const fmt = params?.format || 'xlsx';
       return downloadExportFile(`${API_BASE}/reports/export/students?${q.toString()}`, `Students_Roster.${fmt}`);
     },
-    exportFaculty: async (params?: { format?: string; departmentId?: string }) => {
+    exportFaculty: async (params?: { format?: string; departmentId?: string; departmentCode?: string; academicYear?: string }) => {
       const q = new URLSearchParams();
       if (params?.format) q.set('format', params.format);
       if (params?.departmentId) q.set('departmentId', params.departmentId);
+      if (params?.departmentCode) q.set('departmentCode', params.departmentCode);
+      if (params?.academicYear) q.set('academicYear', params.academicYear);
       const fmt = params?.format || 'xlsx';
       return downloadExportFile(`${API_BASE}/reports/export/faculty?${q.toString()}`, `Faculty_Roster.${fmt}`);
     },
@@ -4839,10 +4944,11 @@ return { success: true, filename: fileName };
   // file is generated server-side; the browser only saves the returned bytes.
   exportCentre: {
     catalogue: () => request<ReportExportCatalogue>('/reports/exports'),
-    download: async (reportId: string, format: string) => {
+    download: async (reportId: string, format: string, params?: ScopeListParams) => {
       const token = getAuthToken();
+      const scope = scopeQuery(params);
       const res = await fetch(
-        `${API_BASE}/reports/exports/${encodeURIComponent(reportId)}?format=${encodeURIComponent(format)}`,
+        `${API_BASE}/reports/exports/${encodeURIComponent(reportId)}?format=${encodeURIComponent(format)}${scope.replace('?', '&')}`,
         { headers: token ? { Authorization: `Bearer ${token}` } : {} }
       );
       if (!res.ok) {
@@ -5045,7 +5151,7 @@ return { success: true, filename: fileName };
         const q = new URLSearchParams({ year: String(params.year), section: params.section });
         if (params.academicYear) q.set('academicYear', params.academicYear);
         if (params.month) q.set('month', params.month);
-        return request<ClassAttendanceRecordsResponse>(`/hod/class-management/attendance?${q.toString()}`);
+        return request<ClassAttendanceRecordsResponse>(`/hod/class-management/attendance/records?${q.toString()}`);
       },
       downloadTemplate: async (params: { year: number; section: string; academicYear?: string; month?: string }) => {
         const q = new URLSearchParams({ year: String(params.year), section: params.section });

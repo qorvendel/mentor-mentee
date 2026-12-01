@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import {
   uploadDocument,
+  getAllDocuments,
   getStudentDocuments,
   downloadDocument,
   viewDocumentFile,
@@ -28,6 +29,14 @@ router.post(
   authorize(ROLES.STUDENT, ROLES.FACULTY, ROLES.HOD, ROLES.ADMIN),
   documentUploadMiddleware.single('file'),
   uploadDocument
+);
+
+// 1a. Role-scoped document ledger. Declared BEFORE `/student/:studentId` so the
+//     static path is never interpreted as a student id.
+router.get(
+  '/',
+  authorize(ROLES.ADMIN, ROLES.HOD, ROLES.FACULTY, ROLES.PRINCIPAL),
+  getAllDocuments
 );
 
 // 2. List documents for a specific student.

@@ -1,5 +1,3 @@
-import fs from 'fs';
-import path from 'path';
 import { isProduction } from './security.js';
 
 /**
@@ -7,10 +5,10 @@ import { isProduction } from './security.js';
  * PRODUCTION CONFIGURATION GUARD
  * ============================================================================
  *
- * The application ships with development-friendly defaults (permissive CORS,
- * ephemeral local storage). Those defaults are correct for a laptop and unsafe
- * for a real deployment, so this module makes the unsafe states explicit and
- * either refuses to boot or prints a loud, unmissable warning.
+ * The application uses temporary JSON-file storage. Storage topology is an
+ * operator decision, not a boot-time gate: on Render's free plan DATA_DIR and
+ * UPLOADS_DIR are necessarily ephemeral and are lost on redeploy. Startup only
+ * fails closed on security issues (session signing and browser origins).
  *
  * Everything here is pure with respect to the process: `evaluateProductionConfig`
  * takes the environment and the resolved storage paths and returns a plain
@@ -30,13 +28,13 @@ export interface ConfigIssue {
 
 export interface ProductionConfigInput {
   env: NodeJS.ProcessEnv;
-  /** Absolute data directory the store will actually write to. */
+  /** Absolute data directory the store will actually write to (informational). */
   dataDir: string;
-  /** Absolute uploads directory newly written files land in. */
+  /** Absolute uploads directory newly written files land in (informational). */
   uploadsDir: string;
   /** True when the process is treated as a production deployment. */
   production: boolean;
-  /** Filesystem probe, injectable for tests. */
+  /** Retained for API compatibility; storage persistence is no longer probed. */
   existsSync?: (p: string) => boolean;
 }
 
@@ -47,29 +45,6 @@ export interface ProductionConfigResult {
   /** True when there is at least one fatal issue. */
   blocked: boolean;
 }
-
-/** Directories that are wiped by a redeploy / container restart. */
-const EPHEMERAL_PREFIXES = ['/tmp', '/var/tmp', '/dev/shm'];
-
-/** The Render persistent disk mount documented for this project. */
-export const RENDER_PERSISTENT_MOUNT = '/mnt/data';
-
-/**
- * JSON storage keeps one in-memory snapshot per process. A second writer would
- * rewrite whole collections from stale data, so production must declare exactly
- * one backend instance. Render cannot scale a service with an attached disk;
- * this explicit declaration is checked again at boot.
- */
-export const EXPECTED_BACKEND_INSTANCE_COUNT = '1';
-
-/** Required off-host backup variables when scheduled backups are enabled. */
-const BACKUP_REQUIRED_ENV_VARS = [
-  'BACKUP_S3_ENDPOINT',
-  'BACKUP_S3_BUCKET',
-  'BACKUP_S3_REGION',
-  'BACKUP_S3_ACCESS_KEY_ID',
-  'BACKUP_S3_SECRET_ACCESS_KEY',
-] as const;
 
 /**
  * Secrets documented as examples in this repository. They are public values, so
@@ -95,42 +70,6 @@ function isLocalOrigin(value: string): boolean {
   }
 }
 
-function isUnder(candidate: string, roots: string[]): boolean {
-  const abs = path.resolve(candidate);
-  return roots.some((root) => {
-    // Compare after resolving so POSIX-style roots still match when the tests
-    // run on Windows (`path.resolve('/tmp/x')` -> `A:\tmp\x`).
-    const resolvedRoot = path.resolve(root);
-    return abs === resolvedRoot || abs.startsWith(resolvedRoot + path.sep);
-  });
-}
-
-/**
- * Is the path on a volume that survives a redeploy?
- *
- * A path is considered persistent when it does NOT sit under a well-known
- * temporary location AND (on Render) it lives under the mounted disk. The second
- * clause is only enforced on Render, because other hosts mount volumes anywhere
- * and an explicit absolute `DATA_DIR` there is a deliberate operator choice.
- */
-export function isPersistentPath(
-  target: string,
-  env: NodeJS.ProcessEnv,
-  existsSync: (p: string) => boolean = fs.existsSync
-): boolean {
-  if (isUnder(target, EPHEMERAL_PREFIXES)) return false;
-
-  const onRender = String(env.RENDER || '').toLowerCase() === 'true' || env.RENDER === '1';
-  if (!onRender) return true;
-
-  // On Render, only the mounted disk survives a redeploy.
-  if (existsSync(RENDER_PERSISTENT_MOUNT)) {
-    return isUnder(target, [RENDER_PERSISTENT_MOUNT]);
-  }
-  // No disk attached at all (e.g. the free plan): nothing is persistent.
-  return false;
-}
-
 /**
  * Evaluate the production posture and return every problem found.
  *
@@ -138,8 +77,7 @@ export function isPersistentPath(
  * are things an operator should fix but which the app can still run with.
  */
 export function evaluateProductionConfig(input: ProductionConfigInput): ProductionConfigResult {
-  const { env, dataDir, uploadsDir, production } = input;
-  const existsSync = input.existsSync || fs.existsSync;
+  const { env, production } = input;
   const issues: ConfigIssue[] = [];
 
   // --- Secret handling -----------------------------------------------------
@@ -215,72 +153,11 @@ export function evaluateProductionConfig(input: ProductionConfigInput): Producti
     }
   }
 
-  // --- Persistent storage --------------------------------------------------
-  if (production) {
-    if (!isPersistentPath(dataDir, env, existsSync)) {
-      issues.push({
-        code: 'DATA_DIR_NOT_PERSISTENT',
-        severity: 'fatal',
-        envVar: 'DATA_DIR',
-        message:
-          `The data directory "${dataDir}" is not on a persistent volume. Every record would be lost on the next ` +
-          `redeploy or host change. Attach a persistent disk and point DATA_DIR at it (on Render: ${RENDER_PERSISTENT_MOUNT}/data).`,
-      });
-    }
-    if (!isPersistentPath(uploadsDir, env, existsSync)) {
-      issues.push({
-        code: 'UPLOADS_DIR_NOT_PERSISTENT',
-        severity: 'fatal',
-        envVar: 'UPLOADS_DIR',
-        message:
-          `The uploads directory "${uploadsDir}" is not on a persistent volume. Uploaded documents would be lost on the ` +
-          `next redeploy or host change. Attach a persistent disk and point UPLOADS_DIR at it (on Render: ${RENDER_PERSISTENT_MOUNT}/uploads).`,
-      });
-    }
-  }
-
-  // --- Single-writer topology ---------------------------------------------
-  if (production) {
-    const declaredInstances = String(env.EXPECTED_BACKEND_INSTANCES || '').trim();
-    if (declaredInstances !== EXPECTED_BACKEND_INSTANCE_COUNT) {
-      issues.push({
-        code: 'SINGLE_WRITER_INSTANCE_COUNT_INVALID',
-        severity: 'fatal',
-        envVar: 'EXPECTED_BACKEND_INSTANCES',
-        message:
-          `Production JSON storage requires EXPECTED_BACKEND_INSTANCES=${EXPECTED_BACKEND_INSTANCE_COUNT}. ` +
-          'The JSON store is single-writer; horizontal scaling is unsupported. Render also forbids scaling a service with a persistent disk.',
-      });
-    }
-  }
-
-  // --- Scheduled off-host backups -----------------------------------------
-  if (production) {
-    const intervalRaw = String(env.BACKUP_INTERVAL_MINUTES || '').trim();
-    if (intervalRaw !== '') {
-      const minutes = Number(intervalRaw);
-      if (!Number.isSafeInteger(minutes) || minutes <= 0) {
-        issues.push({
-          code: 'BACKUP_INTERVAL_INVALID',
-          severity: 'fatal',
-          envVar: 'BACKUP_INTERVAL_MINUTES',
-          message:
-            'BACKUP_INTERVAL_MINUTES must be a positive integer number of minutes when scheduled backups are enabled.',
-        });
-      }
-      const missing = BACKUP_REQUIRED_ENV_VARS.filter((name) => !String(env[name] || '').trim());
-      if (missing.length > 0) {
-        issues.push({
-          code: 'BACKUP_CONFIG_INCOMPLETE',
-          severity: 'fatal',
-          envVar: missing.join(','),
-          message:
-            `Scheduled backups are enabled but ${missing.join(', ')} are not set. ` +
-            'Configure the off-host S3-compatible destination before enabling the schedule (variable names only; never log values).',
-        });
-      }
-    }
-  }
+  // --- Storage --------------------------------------------------------------
+  // DATA_DIR / UPLOADS_DIR and scheduled backups are deliberately not part of
+  // the boot gate. Temporary JSON storage runs on ephemeral hosting (Render's
+  // free plan) with no persistent disk or S3 destination. Operators who need
+  // durable data use the offline backup/restore scripts outside the boot path.
 
   // --- Auth hardening (warnings only) -------------------------------------
   const trustProxy = String(env.TRUST_PROXY || '').trim();
@@ -307,9 +184,10 @@ export function evaluateProductionConfig(input: ProductionConfigInput): Producti
  * Fatal issues abort the process (fail closed) with an actionable message.
  * Warnings are printed so they appear in the deploy log.
  *
- * `allowInsecure` (from `ALLOW_INSECURE_PRODUCTION_START=1`) is an explicit,
- * auditable escape hatch for an operator who deliberately accepts the risk;
- * it never silences the warnings and never applies to a missing JWT secret.
+ * `allowInsecure` (from `ALLOW_INSECURE_PRODUCTION_START=1`) is retained for
+ * compatibility with existing deployments. It never silences warnings and
+ * never bypasses a missing/placeholder JWT secret; storage topology is no
+ * longer part of this gate.
  */
 export function enforceProductionConfig(opts: {
   env?: NodeJS.ProcessEnv;
@@ -332,15 +210,7 @@ export function enforceProductionConfig(opts: {
   if (result.blocked) {
     // A missing or publicly documented secret can never be accepted by the
     // escape hatch; doing so would make token forgery possible in production.
-    // These protections can never be waived: forging tokens, running two JSON
-    // writers or silently skipping configured backups would corrupt/lose data.
-    const nonOverridable = new Set([
-      'JWT_SECRET_MISSING',
-      'JWT_SECRET_PLACEHOLDER',
-      'SINGLE_WRITER_INSTANCE_COUNT_INVALID',
-      'BACKUP_INTERVAL_INVALID',
-      'BACKUP_CONFIG_INCOMPLETE',
-    ]);
+    const nonOverridable = new Set(['JWT_SECRET_MISSING', 'JWT_SECRET_PLACEHOLDER']);
     const overridable = result.fatal.every((i) => !nonOverridable.has(i.code));
     const bypass = opts.allowInsecure === true && overridable;
     for (const f of result.fatal) {

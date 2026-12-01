@@ -25,10 +25,10 @@ A centralized, enterprise-grade Digital Mentor–Mentee Management and Academic 
 > with the `DATA_DIR` and `UPLOADS_DIR` environment variables.
 >
 > **What this costs you:** data survives a normal process restart, but **not** a
-> redeploy, a rebuild, or a change of host. Render's free plan has no persistent
-> disk, so on that plan every record and every uploaded certificate is lost on
-> each cold start. Attach a persistent disk and point `DATA_DIR` / `UPLOADS_DIR`
-> at it before relying on this anywhere real.
+> redeploy, a rebuild, or a change of host. The deployed blueprint targets
+> Render's free plan, which has no persistent disk: every record and uploaded
+> certificate is lost on each cold start. Do not rely on the free deployment for
+> data you need to keep.
 >
 > The model layer (`backend/src/services/localModel.ts`) is a deliberate
 > Mongoose-compatible shim over the JSON store so that no controller, workflow,

@@ -26,7 +26,7 @@ export const ServiceUnavailableState: React.FC<ServiceUnavailableStateProps> = (
       code="503"
       title="Service Temporarily Unavailable"
       message="We're having trouble loading your data. Please try again shortly."
-      icon={<Database size={32} color="#D97706" />}
+      icon={<Database size={32} style={{ color: 'var(--tone-warning-fg)' }} />}
       primaryAction={{
         label: 'Retry',
         onClick: handleRetry,

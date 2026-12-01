@@ -121,7 +121,7 @@ async function run(): Promise<void> {
   assert(pdfBatch, 'bootstrap did not create a batch');
 
   // ── 1. Provisioning ─────────────────────────────────────────────────────
-  let principal: any = await User.findOne({ role: 'PRINCIPAL' });
+  let principal: any = await User.findOne({ username: PRINCIPAL_USERNAME.toLowerCase() });
   assert(principal, 'bootstrap did not create the PRINCIPAL account');
   check('provisioned: a PRINCIPAL account exists', true);
   check('provisioned: username resolves to "Principal" (store normalises case)', principal.username.toLowerCase() === PRINCIPAL_USERNAME.toLowerCase());
@@ -186,7 +186,7 @@ async function run(): Promise<void> {
   });
   check('change: new password equal to current rejected (400)', sameAsCurrent.status === 400);
 
-  let stillFlagged = await User.findOne({ role: 'PRINCIPAL' });
+  let stillFlagged = await User.findOne({ username: PRINCIPAL_USERNAME.toLowerCase() });
   check('change: flag still set after every rejected attempt', stillFlagged?.mustChangePassword === true);
 
   // ── 5. Correct change succeeds ─────────────────────────────────────────
@@ -200,7 +200,7 @@ async function run(): Promise<void> {
   const freshUser = changeRes.body?.data?.user || changeRes.body?.user;
   check('change: fresh token has mustChangePassword=false', freshUser?.mustChangePassword === false);
 
-  let afterChange = await User.findOne({ role: 'PRINCIPAL' });
+  let afterChange = await User.findOne({ username: PRINCIPAL_USERNAME.toLowerCase() });
   check('change: flag cleared in the store', afterChange?.mustChangePassword === false);
   check(
     'change: new hash persisted (bcrypt, not plaintext)',
@@ -286,7 +286,7 @@ async function run(): Promise<void> {
   await ensureSystemBootstrap();
   await ensureSystemBootstrap();
 
-  const afterRestart = await User.findOne({ role: 'PRINCIPAL' });
+  const afterRestart = await User.findOne({ username: PRINCIPAL_USERNAME.toLowerCase() });
   principalCount = await User.countDocuments({ role: 'PRINCIPAL' });
   check('restart: exactly one PRINCIPAL account after repeated boots', principalCount === 1);
   check('restart: stored hash is byte-identical (never re-hashed)', afterRestart?.passwordHash === hashBeforeRestart);

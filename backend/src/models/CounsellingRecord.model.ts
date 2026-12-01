@@ -1,4 +1,5 @@
 import { defineModel, getModel, Schema, LocalId, type LocalDocument } from '../services/localModel.js';
+import { ACADEMIC_YEAR_PATTERN } from '../utils/academicYear.util.js';
 
 export const COUNSELLING_5_CATEGORIES = [
   'Academic Development',
@@ -39,6 +40,9 @@ export interface MentoringEvidenceRef {
 export interface ICounsellingRecord extends LocalDocument {
   student: LocalId;
   studentId: LocalId;
+  departmentId?: LocalId;
+  departmentCode?: string;
+  academicYear?: string;
   mentor: LocalId;
   mentorId: LocalId;
   date: string; // YYYY-MM-DD
@@ -79,6 +83,23 @@ const CounsellingRecordSchema = new Schema<ICounsellingRecord>(
     studentId: {
       type: 'ObjectId',
       ref: 'Student',
+      index: true,
+    },
+    departmentId: {
+      type: 'ObjectId',
+      ref: 'Department',
+      index: true,
+    },
+    departmentCode: {
+      type: String,
+      uppercase: true,
+      trim: true,
+      index: true,
+    },
+    academicYear: {
+      type: String,
+      trim: true,
+      pattern: ACADEMIC_YEAR_PATTERN,
       index: true,
     },
     mentor: {

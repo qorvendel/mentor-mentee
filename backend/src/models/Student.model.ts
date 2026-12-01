@@ -1,4 +1,5 @@
 import { defineModel, getModel, Schema, LocalId, type LocalDocument } from '../services/localModel.js';
+import { ACADEMIC_YEAR_PATTERN } from '../utils/academicYear.util.js';
 
 export interface ISibling {
   siblingName: string;
@@ -49,6 +50,10 @@ export interface IStudent extends LocalDocument {
   registerNumber: string;
   fullName: string;
   department: LocalId;
+  /** Redundant, index-friendly copy of the department reference on new records. */
+  departmentId?: LocalId;
+  /** Canonical uppercase department code copied from the Department master. */
+  departmentCode?: string;
   batch: LocalId;
   /** July–June academic session in canonical `YYYY-YYYY` format (e.g. `2026-2027`). */
   academicYear?: string;
@@ -106,6 +111,17 @@ const StudentSchema = new Schema<IStudent>(
       required: true,
       index: true,
     },
+    departmentId: {
+      type: 'ObjectId',
+      ref: 'Department',
+      index: true,
+    },
+    departmentCode: {
+      type: String,
+      uppercase: true,
+      trim: true,
+      index: true,
+    },
     batch: {
       type: 'ObjectId',
       ref: 'Batch',
@@ -115,6 +131,8 @@ const StudentSchema = new Schema<IStudent>(
     academicYear: {
       type: String,
       trim: true,
+      pattern: ACADEMIC_YEAR_PATTERN,
+      index: true,
     },
     dob: {
       type: String,

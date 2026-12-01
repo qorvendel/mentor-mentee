@@ -98,7 +98,10 @@ const BACKEND_DIR = (() => {
  * Absolute directory that holds the JSON collections.
  *
  * `DATA_DIR` overrides the default, which is how tests point at a throwaway
- * directory.
+ * directory. On Render Free neither the project directory nor a stale
+ * stale persistent-disk value is writable, so an unusable explicit value falls
+ * back to a subdirectory of `process.env.TMPDIR` (or `/tmp`). Existing JSON files are
+ * never moved or deleted to make that decision.
  *
  * Resolved LAZILY, on first use, and re-resolved if `DATA_DIR` changes. It used to
  * be an eagerly-evaluated `const`, which made the directory depend on module
@@ -110,25 +113,78 @@ const BACKEND_DIR = (() => {
 let resolvedDataDir: string | undefined;
 let resolvedFrom: string | undefined;
 
+function uniqueDirs(entries: Array<string | null | undefined>): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const entry of entries) {
+    if (!entry || String(entry).trim() === '') continue;
+    const abs = path.resolve(entry);
+    const key = process.platform === 'win32' ? abs.toLowerCase() : abs;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(abs);
+  }
+  return out;
+}
+
+/** Writable temporary roots, in priority order, with an OS-agnostic last resort. */
+function temporaryDataDirs(): string[] {
+  const configured = String(process.env.TMPDIR || '').trim();
+  return uniqueDirs([
+    configured ? path.join(path.resolve(configured), 'ksrce-mentor-data') : null,
+    process.platform === 'win32' ? null : path.join('/tmp', 'ksrce-mentor-data'),
+    path.join(os.tmpdir(), 'ksrce-mentor-data'),
+  ]);
+}
+
+/** Create a directory (if absent) and prove it accepts a private probe file. */
+function ensureWritableDir(dir: string): boolean {
+  let probe = '';
+  try {
+    fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+    probe = path.join(dir, `.write-probe-${process.pid}`);
+    fs.writeFileSync(probe, 'ok', { mode: 0o600 });
+    fs.unlinkSync(probe);
+    return true;
+  } catch {
+    try {
+      if (probe) fs.unlinkSync(probe);
+    } catch {
+      // The original failure is the useful one; ignore cleanup errors.
+    }
+    return false;
+  }
+}
+
 export function dataDir(): string {
   const explicit = process.env.DATA_DIR;
   if (resolvedDataDir !== undefined && resolvedFrom === explicit) return resolvedDataDir;
 
-  const candidates = explicit
-    ? [path.resolve(explicit)]
-    : BACKEND_DIR
-      ? [path.join(BACKEND_DIR, 'data')]
-      : [path.join(process.cwd(), 'data')];
+  const candidates = uniqueDirs(
+    explicit
+      ? // An explicit operator choice never silently falls back to another
+        // project directory; only to the writable temporary location.
+        [path.resolve(explicit), ...temporaryDataDirs()]
+      : [
+          BACKEND_DIR ? path.join(BACKEND_DIR, 'data') : null,
+          path.join(process.cwd(), 'data'),
+          ...temporaryDataDirs(),
+        ]
+  );
 
-  let chosen = candidates[0];
+  let chosen = candidates[candidates.length - 1];
   for (const dir of candidates) {
-    try {
-      fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+    if (ensureWritableDir(dir)) {
       chosen = dir;
       break;
-    } catch {
-      // Try the next candidate; storage setup must never abort the process.
     }
+  }
+
+  if (explicit && chosen !== path.resolve(explicit)) {
+    console.warn(
+      `[localStorage] DATA_DIR "${path.resolve(explicit)}" is not writable; using "${chosen}" instead. ` +
+        'Existing JSON files were not moved or deleted.'
+    );
   }
 
   // A cached collection still holds parsed records read from the previous

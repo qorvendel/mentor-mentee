@@ -3,6 +3,7 @@ import {
   Student,
   User,
   Faculty,
+  Department,
   AcademicRecord,
   AcademicEditRequest,
   MentorAssignment,
@@ -22,6 +23,7 @@ import {
 import { parseGrade, parseSemesterNumber, joinErrors } from '../../utils/validation.util.js';
 import { syncStudentDetailsPdf } from '../documents/student-details-pdf.service.js';
 import { isValidId, toLocalId, type LocalId } from '../../services/localId.js';
+import { scopeFieldsForWrite } from '../../utils/recordScope.util.js';
 
 const MAX_PENDING_PER_SEMESTER = 1;
 
@@ -359,6 +361,17 @@ export async function approveAcademicEditRequest(req: AuthRequest, res: Response
     const newCgpa = cgpa.value as number;
     const newSgpa = sgpa.value as number;
 
+    // If the upsert creates a missing semester row, give it the student's
+    // authoritative scope. A legacy row that already exists is never backfilled,
+    // and a missing session is omitted rather than inferred from the clock.
+    const department = student.department
+      ? await Department.findById(student.department).select('code').lean()
+      : null;
+    const newRecordScope = scopeFieldsForWrite(
+      department || student.departmentId || student.department,
+      student.academicYear
+    );
+
     // ---- Validated: now write.
     const updated = await AcademicRecord.findOneAndUpdate(
       { student: student._id, semesterNumber: editReq.semesterNumber },
@@ -369,6 +382,7 @@ export async function approveAcademicEditRequest(req: AuthRequest, res: Response
         },
         $setOnInsert: {
           student: student._id,
+          ...newRecordScope,
           semesterNumber: editReq.semesterNumber,
           arrearsCount: 0,
           arrearsSubjects: '',
