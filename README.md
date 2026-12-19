@@ -1,126 +1,150 @@
+# 🦅 DIGITAL MENTOR–MENTEE
 
-## Centralized Digital Mentor–Mentee Management System
+### Empowering Students. Connecting Mentors. Transforming Education.
 
-[![TypeScript](https://img.shields.io/badge/TypeScript-5.x-blue.svg)](https://www.typescriptlang.org/)
-[![React](https://img.shields.io/badge/React-18.x-61dafb.svg)](https://react.dev/)
-[![Node.js](https://img.shields.io/badge/Node.js-18%2B-green.svg)](https://nodejs.org/)
-[![License](https://img.shields.io/badge/License-Proprietary-red.svg)]()
+\<p align="center">   \*\*A Smart Institutional Mentoring & Academic Management Platform\*\*   \<br/>   Built for K.S.R. College of Engineering (Autonomous), Tiruchengode \</p>
 
-A centralized, enterprise-grade Digital Mentor–Mentee Management and Academic Counseling platform tailored for **K.S.R. College of Engineering (Autonomous), Tiruchengode**.
-
-> ### ⚠️ Temporary local file storage
->
-> Temporary local file storage. Replace with a persistent database/storage implementation before production deployment.
->
-> MongoDB and Mongoose have been removed. There is no database server to install
-> and no connection string to configure. The backend persists everything as
-> local files:
->
-> | What | Where |
-> |---|---|
-> | All records (JSON, one file per collection) | `backend/data/` |
-> | Uploaded documents (PDFs, images) | `backend/storage/uploads/` |
->
-> Both directories are created automatically on first run and are overridable
-> with the `DATA_DIR` and `UPLOADS_DIR` environment variables.
->
-> **What this costs you:** data survives a normal process restart, but **not** a
-> redeploy, a rebuild, or a change of host. The deployed blueprint targets
-> Render's free plan, which has no persistent disk: every record and uploaded
-> certificate is lost on each cold start. Do not rely on the free deployment for
-> data you need to keep.
->
-> The model layer (`backend/src/services/localModel.ts`) is a deliberate
-> Mongoose-compatible shim over the JSON store so that no controller, workflow,
-> RBAC rule or API response had to be rewritten. Replacing it with a real
-> database later means swapping that one layer, not the application.
+\<p align="center">   \<img src="[https://img.shields.io/badge/PROJECT-DIGITAL%20MENTOR--MENTEE-14213D?style=for-the-badge](https://img.shields.io/badge/PROJECT-DIGITAL%20MENTOR--MENTEE-14213D?style=for-the-badge)" />   \<img src="[https://img.shields.io/badge/REACT-TYPESCRIPT-3178C6?style=for-the-badge&logo=react](https://img.shields.io/badge/REACT-TYPESCRIPT-3178C6?style=for-the-badge\&logo=react)" />   \<img src="[https://img.shields.io/badge/NODE.JS-EXPRESS-339933?style=for-the-badge&logo=nodedotjs&logoColor=white](https://img.shields.io/badge/NODE.JS-EXPRESS-339933?style=for-the-badge\&logo=nodedotjs\&logoColor=white)" />   \<img src="[https://img.shields.io/badge/STATUS-IN%20DEVELOPMENT-orange?style=for-the-badge](https://img.shields.io/badge/STATUS-IN%20DEVELOPMENT-orange?style=for-the-badge)" /> \</p>
 
 ---
 
-## 🏛️ System Features & Capabilities
+## ✨ One Platform. Every Student. Every Milestone.
 
-- **Institutional Authentication & RBAC**:
-  - Four distinct roles: `ADMIN`, `HOD`, `FACULTY` (Mentor), and `STUDENT` (Mentee).
-  - Environment-based Admin initial account bootstrap with Bcrypt cryptographic hashing.
-  - JWT session management with HTTP interceptors.
+A centralized digital ecosystem that brings students, mentors, faculty and administrators together.
 
-- **Dynamic Student Admission & School Directory**:
-  - Searchable dropdown supporting 80+ feeder higher secondary schools with keyboard navigation and custom input option.
-  - Complete 360° student profile management (Personal, Parents/Guardian, HSC/SSLC marks, Feeder school metadata).
+From academic performance to counselling, attendance, achievements and placement preparation — manage the complete student mentoring journey in one place.
 
-- **Academic Ledger & Arrear Clearance Tracking**:
-  - Semester-specific historical tracking preserving past semester records (e.g. Sem 4 arrear cleared in Sem 5 remains documented in Sem 4 history, while Sem 5 displays clearance status and current active arrears count as 0).
-  - CGPA, GPA, subject credits, and active vs. historical arrear computation.
+## 🚀 Explore the Platform
 
-- **Mentor Assignment & Transition Engine**:
-  - Bulk and individual student mentor assignments.
-  - Safe mentor reassignment preserving previous mentorship meeting notes and history.
+|              🎓 Student Management              |               🤝 Mentor Management              |
+| :---------------------------------------------: | :---------------------------------------------: |
+| Student profiles, academic history and progress | Mentor allocation, reassignment and counselling |
 
-- **Counseling & Mentorship Meetings**:
-  - Structured meeting logs with student concerns, mentor recommendations, and parent communication flags.
-  - Monthly progress evaluations.
+|         📊 Academic Intelligence         |               🎯 Placement Readiness              |
+| :--------------------------------------: | :-----------------------------------------------: |
+| GPA, CGPA, arrears and semester tracking | Dynamic preparation tasks and progress monitoring |
 
-- **Permanent Deletion & Cascade Safety**:
-  - Administrative delete option for Student records with atomic cleanup of 8 associated collections (`Student`, `User`, `AcademicRecord`, `MentorAssignment`, `Meeting`, `CounsellingRecord`, `MonthlyProgress`, `StudentDocument`).
-  - Administrative delete option for Faculty members with safe termination of active mentorship assignments and release of students for reassignment.
-  - Comprehensive immutable Audit Logging (`AuditLog`).
+|            📝 Counselling & Meetings            |           🔔 Smart Notifications           |
+| :---------------------------------------------: | :----------------------------------------: |
+| Meeting records, recommendations and follow-ups | Announcements and role-based notifications |
 
-- **Official PDF Dossier Export**:
-  - Automated generation of the official **KSRCE Digital Mentor–Mentee Record Book** containing the college crest, student details, academic ledger, and mentor meeting logs.
+|         🏆 Achievements & Certificates         |             🔐 Secure Administration             |
+| :--------------------------------------------: | :----------------------------------------------: |
+| Evidence, certificates and document management | Role-based access, password reset and audit logs |
+
+## 💎 Built With Modern Technology
+
+\<p align="center">   \<img src="[https://skillicons.dev/icons?i=react,ts,vite,tailwind,nodejs,express,mongodb,git,github](https://skillicons.dev/icons?i=react,ts,vite,tailwind,nodejs,express,mongodb,git,github)" /> \</p>
+
+## 🏗️ How It Works
+
+```mermaid
+flowchart TD
+    A[Students / Mentors / Faculty / Admin] --> B[React Frontend]
+    B --> C[REST API]
+    C --> D[Node.js + Express]
+    D --> E[Authentication & RBAC]
+    D --> F[Application Modules]
+    F --> G[Local JSON Persistence]
+    F --> H[MongoDB Integration - Opt-in]
+```
+
+## 📸 Experience the Interface
+
+> Add actual application screenshots here.
+
+| Admin Dashboard          | Student Dashboard      |
+| ------------------------ | ---------------------- |
+| Add dashboard screenshot | Add student screenshot |
+
+| Mentor Workspace      | Placement Readiness      |
+| --------------------- | ------------------------ |
+| Add mentor screenshot | Add placement screenshot |
+
+## ⚙️ Quick Start
+
+**Requirements:** Node.js 18+, npm and Git.
+
+```bash
+git clone https://github.com/vishnu-techub/DIGITAL-MENTOR-MENTEE.git
+cd DIGITAL-MENTOR-MENTEE
+```
+
+Install backend dependencies:
+
+```bash
+cd backend
+npm install
+```
+
+Configure environment:
+
+```powershell
+Copy-Item ..\.env.example .env
+```
+
+Install frontend dependencies:
+
+```bash
+cd ../frontend
+npm install
+```
+
+Start development from the project root:
+
+```bash
+npm run dev
+```
+
+**Local URLs**
+
+- Frontend: `http://localhost:3000`
+- Backend: `http://localhost:5050`
+
+## 🧪 Engineering & Verification
+
+| Verification             | Latest Result |
+| ------------------------ | ------------: |
+| TypeScript Build         |        ✅ PASS |
+| MongoDB Structure        |       ✅ 66/66 |
+| MongoDB Schema Tests     |         ✅ 6/6 |
+| Migration Tests          |         ✅ 5/5 |
+| Connection Tests         |         ✅ 8/8 |
+| Hybrid Tests             |       ✅ 12/12 |
+| Staging Safety Tests     |         ✅ 9/9 |
+| Live MongoDB Integration |    ⏸️ Not run |
+
+## 🛣️ Project Roadmap
+
+- [x] Core mentoring and student management
+- [x] Academic and counselling workflows
+- [x] Placement readiness module
+- [x] MongoDB schema and migration tooling
+- [ ] Live MongoDB deployment and data migration
+- [ ] AI integration
+- [ ] Google Drive integration
+- [ ] Production hosting
+
+## ⚠️ Deployment Status
+
+Local JSON persistence remains the default. MongoDB is integrated as an opt-in layer, but live database migration and production readiness are not yet verified. Persistent production file storage and hosting are also pending.
+
+## 🔒 Security
+
+- Environment-based secrets
+- Role-based authorization
+- Password hashing
+- Protected administrative workflows
+- Audit logging
+
+Never commit `.env` files, credentials or private student information.
 
 ---
 
-## 🚀 Getting Started
-
-### Prerequisites
-- Node.js (v18 or higher)
-- npm or yarn
-- ~~MongoDB (Local or MongoDB Atlas)~~ — **no longer used.** Records are local
-  JSON files, so there is nothing to install.
-
-### Setup & Installation
-
-1. **Clone the Repository**:
-   ```bash
-   git clone https://github.com/vishnu-techub/DIGITAL-MENTOR-MENTEE.git
-   cd DIGITAL-MENTOR-MENTEE
-   ```
-
-2. **Backend Configuration**:
-   ```bash
-   cd backend
-   npm install
-   cp .env.example .env
-   ```
-   *Edit `.env` to set your JWT secret and admin password. There is no connection
-   string to set. `backend/data/` and `backend/storage/uploads/` are created on
-   first run.*
-
-3. **Frontend Configuration**:
-   ```bash
-   cd ../frontend
-   npm install
-   ```
-
-4. **Running Locally (live development with HMR)**:
-   - From the repository root:
-     ```powershell
-     npm run dev
-     ```
-   - Or run them in two terminals:
-     - Backend: `npm run dev:backend` (API on http://localhost:5050)
-     - Frontend: `npm run dev:frontend` (Vite dev server on http://localhost:3000)
-   - Open **http://localhost:3000** in the browser. Saved
-     React/TypeScript/CSS changes update in place through Vite HMR — do **not**
-     run `npm run build` for each change.
-   - `npm run build` is only for producing the production bundle in
-     `frontend/dist`. It does not update a running browser, and opening
-     `dist/index.html`, `vite preview` (port 4173), the backend port 5050, or a
-     deployed Render URL will not show live edits.
-   - Full instructions, the service-worker cache cleanup, and API-routing
-     checks are in [`docs/DEVELOPMENT_WORKFLOW.md`](docs/DEVELOPMENT_WORKFLOW.md).
-
----
-
-## 🛡️ Security Note
-All environment variables, admin credentials, and session secrets are kept out of source control via `.gitignore`. The `backend/data/` and `backend/storage/uploads/` directories are gitignored as well, so no student record or uploaded certificate is ever committed.
+\<p align="center">
+&#x20; \*\*🦅 DIGITAL MENTOR–MENTEE\*\*
+&#x20; \<br/>
+&#x20; \*Guiding Potential. Tracking Progress. Building Futures.\*
+&#x20; \<br/>\<br/>
+&#x20; Developed for K.S.R. College of Engineering (Autonomous)
+\</p>
