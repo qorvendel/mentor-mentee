@@ -1,166 +1,231 @@
-﻿
-## Centralized Digital Mentorâ€“Mentee Management System
+# 🦅 DIGITAL MENTOR–MENTEE
 
-[![TypeScript](https://img.shields.io/badge/TypeScript-5.x-blue.svg)](https://www.typescriptlang.org/)
-[![React](https://img.shields.io/badge/React-18.x-61dafb.svg)](https://react.dev/)
-[![Node.js](https://img.shields.io/badge/Node.js-18%2B-green.svg)](https://nodejs.org/)
-[![License](https://img.shields.io/badge/License-Proprietary-red.svg)]()
+<p align="center">
+  <strong>Empowering Students. Connecting Mentors. Transforming Education.</strong><br/>
+  A Smart Institutional Mentoring & Academic Management Platform<br/>
+  <strong>K.S.R. College of Engineering (Autonomous), Tiruchengode</strong>
+</p>
 
-A centralized, enterprise-grade Digital Mentorâ€“Mentee Management and Academic Counseling platform tailored for **K.S.R. College of Engineering (Autonomous), Tiruchengode**.
-
-> ### âš ï¸ Temporary local file storage
->
-> Temporary local file storage. Replace with a persistent database/storage implementation before production deployment.
->
-> Local JSON/file storage remains the default and the fallback. A complete
-> MongoDB/Mongoose layer under `backend/src/mongodb/` is now integrated behind an
-> opt-in flag: with `MONGODB_PERSISTENCE_ENABLED=true` and a live connection,
-> MongoDB is authoritative; otherwise local files serve every request. No data
-> has been migrated and no upload bytes have been moved. There is no database
-> server to install for normal development. The backend persists locally as:
->
-> | What | Where |
-> |---|---|
-> | All records (JSON, one file per collection) | `backend/data/` |
-> | Uploaded documents (PDFs, images) | `backend/storage/uploads/` |
->
-> Both directories are created automatically on first run and are overridable
-> with the `DATA_DIR` and `UPLOADS_DIR` environment variables.
->
-> **What this costs you:** data survives a normal process restart, but **not** a
-> redeploy, a rebuild, or a change of host. The deployed blueprint targets
-> Render's free plan, which has no persistent disk: every record and uploaded
-> certificate is lost on each cold start. Do not rely on the free deployment for
-> data you need to keep.
->
-> The model layer (`backend/src/services/localModel.ts`) is a deliberate
-> Mongoose-compatible shim over the JSON store so that no controller, workflow,
-> RBAC rule or API response had to be rewritten. Replacing it with a real
-> database later means swapping that one layer, not the application.
->
-> **MongoDB is integrated as an opt-in hybrid layer:** centralized connection
-> config, 21 registered models/collections, ObjectId refs, validation, indexes
-> and a database guide live in
-> [`backend/docs/MONGODB_STRUCTURE.md`](backend/docs/MONGODB_STRUCTURE.md).
-> When a URI is configured the server connects in the background and
-> `GET /api/health/mongodb` verifies it. Set `MONGODB_PERSISTENCE_ENABLED=true`
-> to make MongoDB authoritative; `MONGODB_PERSISTENCE_STRICT=true` makes Mongo
-> write failures fail the request instead of falling back. Uploaded file bytes
-> always stay local; only metadata is mirrored.
-> The [phased plan and Phase 5 results](backend/docs/MONGODB_MIGRATION_PLAN.md)
-> record the module-wise integration and test results. Also see the
-> [relationship map](backend/docs/MONGODB_RELATIONSHIPS.md) and
-> [verification report](backend/docs/MONGODB_VERIFICATION_REPORT.md).
-> Verify offline with `npm --prefix backend run mongodb:verify`,
-> `npm --prefix backend run test:phase5-hybrid` and
-> `npm --prefix backend run test:phase5-announcements`.
+<p align="center">
+  <img src="https://img.shields.io/badge/PROJECT-DIGITAL%20MENTOR--MENTEE-14213D?style=for-the-badge" alt="Digital Mentor–Mentee"/>
+  <img src="https://img.shields.io/badge/REACT-TYPESCRIPT-3178C6?style=for-the-badge&logo=react&logoColor=white" alt="React and TypeScript"/>
+  <img src="https://img.shields.io/badge/NODE.JS-EXPRESS-339933?style=for-the-badge&logo=nodedotjs&logoColor=white" alt="Node and Express"/>
+  <img src="https://img.shields.io/badge/STATUS-IN%20DEVELOPMENT-orange?style=for-the-badge" alt="In development"/>
+</p>
 
 ---
 
-## ðŸ›ï¸ System Features & Capabilities
+<p align="center">
+  <em>One Platform. Every Student. Every Milestone.</em>
+</p>
 
-- **Institutional Authentication & RBAC**:
-  - Four distinct roles: `ADMIN`, `HOD`, `FACULTY` (Mentor), and `STUDENT` (Mentee).
-  - Environment-based Admin initial account bootstrap with Bcrypt cryptographic hashing.
-  - JWT session management with HTTP interceptors.
+A centralized digital ecosystem that brings students, mentors, faculty and administrators together. Track academic progress, manage mentoring and counselling activities, coordinate student development, and monitor placement readiness through one institutional platform.
 
-- **Dynamic Student Admission & School Directory**:
-  - Searchable dropdown supporting 80+ feeder higher secondary schools with keyboard navigation and custom input option.
-  - Complete 360Â° student profile management (Personal, Parents/Guardian, HSC/SSLC marks, Feeder school metadata).
+## ✨ Explore the Platform
 
-- **Academic Ledger & Arrear Clearance Tracking**:
-  - Semester-specific historical tracking preserving past semester records (e.g. Sem 4 arrear cleared in Sem 5 remains documented in Sem 4 history, while Sem 5 displays clearance status and current active arrears count as 0).
-  - CGPA, GPA, subject credits, and active vs. historical arrear computation.
+<table>
+  <tr>
+    <td width="50%">
+      <h3>🎓 Student Management</h3>
+      Student profiles, personal information, academic history and progress monitoring.
+    </td>
+    <td width="50%">
+      <h3>🤝 Mentor Management</h3>
+      Mentor allocation, reassignment, student monitoring and mentorship history.
+    </td>
+  </tr>
+  <tr>
+    <td>
+      <h3>📊 Academic Intelligence</h3>
+      Semester records, GPA, CGPA, subject credits and arrear tracking.
+    </td>
+    <td>
+      <h3>🎯 Placement Readiness</h3>
+      Dynamic preparation tasks, completion status and progress monitoring.
+    </td>
+  </tr>
+  <tr>
+    <td>
+      <h3>📝 Counselling & Meetings</h3>
+      Counselling records, meeting notes, recommendations and follow-ups.
+    </td>
+    <td>
+      <h3>🔔 Smart Notifications</h3>
+      Announcements and role-based notification workflows.
+    </td>
+  </tr>
+  <tr>
+    <td>
+      <h3>🏆 Achievements & Documents</h3>
+      Certificates, event achievements, evidence and student documents.
+    </td>
+    <td>
+      <h3>🔐 Secure Administration</h3>
+      Role-based access, administrator-controlled password resets and audit logs.
+    </td>
+  </tr>
+</table>
 
-- **Mentor Assignment & Transition Engine**:
-  - Bulk and individual student mentor assignments.
-  - Safe mentor reassignment preserving previous mentorship meeting notes and history.
+## 💎 Technology Stack
 
-- **Counseling & Mentorship Meetings**:
-  - Structured meeting logs with student concerns, mentor recommendations, and parent communication flags.
-  - Monthly progress evaluations.
+<p align="center">
+  <img src="https://skillicons.dev/icons?i=react,ts,vite,tailwind,nodejs,express,mongodb,git,github" alt="Technology stack icons"/>
+</p>
 
-- **Permanent Deletion & Cascade Safety**:
-  - Administrative delete option for Student records with atomic cleanup of 8 associated collections (`Student`, `User`, `AcademicRecord`, `MentorAssignment`, `Meeting`, `CounsellingRecord`, `MonthlyProgress`, `StudentDocument`).
-  - Administrative delete option for Faculty members with safe termination of active mentorship assignments and release of students for reassignment.
-  - Comprehensive immutable Audit Logging (`AuditLog`).
+| Layer | Technologies |
+|---|---|
+| Frontend | React, TypeScript, Vite, Tailwind CSS |
+| Backend | Node.js, Express.js, TypeScript |
+| Authentication | JWT, Bcrypt, role-based authorization |
+| Data | Local JSON persistence; opt-in MongoDB/Mongoose layer |
+| Engineering | npm, automated tests, TypeScript build, browser QA |
 
-- **Official PDF Dossier Export**:
-  - Automated generation of the official **KSRCE Digital Mentorâ€“Mentee Record Book** containing the college crest, student details, academic ledger, and mentor meeting logs.
+## 🏗️ System Architecture
 
----
+```mermaid
+flowchart TD
+    U[Students • Mentors • Faculty • Admin] --> FE[React + TypeScript Frontend]
+    FE --> API[REST API]
+    API --> BE[Node.js + Express Backend]
+    BE --> AUTH[Authentication & RBAC]
+    BE --> MOD[Application Modules]
+    MOD --> LOCAL[Local JSON Persistence]
+    MOD -. Opt-in integration .-> MONGO[MongoDB Layer]
+```
 
-## ðŸš€ Getting Started
+## 👥 Role-Based Workflows
+
+The platform provides role-oriented experiences for institutional administrators, Principal, HOD, faculty/mentors and students. Available screens and operations are governed by backend authorization and user permissions.
+
+## 🖥️ Platform Preview
+
+Add genuine application screenshots below to showcase the live interface. Replace these placeholders with committed image paths when screenshots are ready.
+
+| Admin Dashboard | Student Dashboard |
+|---|---|
+| _Add admin dashboard screenshot_ | _Add student dashboard screenshot_ |
+
+| Mentor Workspace | Placement Readiness |
+|---|---|
+| _Add mentor workspace screenshot_ | _Add placement readiness screenshot_ |
+
+## ⚡ Quick Start
 
 ### Prerequisites
-- Node.js (v18 or higher)
-- npm or yarn
-- ~~MongoDB (Local or MongoDB Atlas)~~ â€” **not required to run the app.**
-  Records are local JSON files by default. MongoDB schemas are integrated behind
-  an opt-in flag; no server or connection string is needed today.
 
-### Setup & Installation
+- Node.js 18 or later
+- npm
+- Git
 
-1. **Clone the Repository**:
-   ```bash
-   git clone https://github.com/vishnu-techub/DIGITAL-MENTOR-MENTEE.git
-   cd DIGITAL-MENTOR-MENTEE
-   ```
+MongoDB is **not required** for the default local development workflow.
 
-2. **Backend Configuration**:
-   ```bash
-   cd backend
-   npm install
-   cp ../.env.example .env
-   ```
-   *Edit `.env` to set your JWT secret and admin password. The MongoDB variables are optional; persistence stays local unless `MONGODB_PERSISTENCE_ENABLED=true` and a live connection are configured. `backend/data/` and `backend/storage/uploads/` are created on
-   first run.*
+### 1. Clone the repository
 
-3. **Frontend Configuration**:
-   ```bash
-   cd ../frontend
-   npm install
-   ```
+```bash
+git clone https://github.com/vishnu-techub/DIGITAL-MENTOR-MENTEE.git
+cd DIGITAL-MENTOR-MENTEE
+```
 
-4. **Running Locally (live development with HMR)**:
-   - From the repository root:
-     ```powershell
-     npm run dev
-     ```
-   - Or run them in two terminals:
-     - Backend: `npm run dev:backend` (API on http://localhost:5050)
-     - Frontend: `npm run dev:frontend` (Vite dev server on http://localhost:3000)
-   - Open **http://localhost:3000** in the browser. Saved
-     React/TypeScript/CSS changes update in place through Vite HMR â€” do **not**
-     run `npm run build` for each change.
-   - `npm run build` is only for producing the production bundle in
-     `frontend/dist`. It does not update a running browser, and opening
-     `dist/index.html`, `vite preview` (port 4173), the backend port 5050, or a
-     deployed Render URL will not show live edits.
-   - Full instructions, the service-worker cache cleanup, and API-routing
-     checks are in [`docs/DEVELOPMENT_WORKFLOW.md`](docs/DEVELOPMENT_WORKFLOW.md).
+### 2. Install backend dependencies
+
+```bash
+cd backend
+npm install
+```
+
+Create your local environment file from the example:
+
+```powershell
+Copy-Item ..\.env.example .env
+```
+
+Set the required local values, including a strong JWT secret and initial administrator credentials. Never commit your `.env` file.
+
+### 3. Install frontend dependencies
+
+```bash
+cd ../frontend
+npm install
+```
+
+### 4. Start the application
+
+From the repository root, run:
+
+```bash
+npm run dev
+```
+
+Or start the configured services in separate terminals:
+
+```bash
+npm run dev:backend
+npm run dev:frontend
+```
+
+| Service | Development URL |
+|---|---|
+| Frontend | http://localhost:3000 |
+| Backend API | http://localhost:5050 |
+
+## 🧪 Engineering & Verification
+
+Latest recorded local verification for the `safe-push` development work:
+
+| Verification | Result |
+|---|---:|
+| TypeScript production build | ✅ PASS |
+| MongoDB structure verification | ✅ 66/66 |
+| MongoDB schema tests | ✅ 6/6 |
+| MongoDB migration tests | ✅ 5/5 |
+| MongoDB connection tests | ✅ 8/8 |
+| Phase 5 hybrid tests | ✅ 12/12 |
+| MongoDB staging safety tests | ✅ 9/9 |
+| Live MongoDB integration test | ⏸️ SKIPPED |
+
+The live integration test was skipped because `MONGODB_TEST_URI` was not configured. Offline verification does not prove live database or production readiness.
+
+## 🧭 Development Roadmap
+
+- [x] Core mentor–mentee and student management workflows
+- [x] Academic and counselling workflows
+- [x] Placement readiness module
+- [x] Password reset request workflow
+- [x] MongoDB schemas and migration tooling
+- [ ] Live MongoDB deployment and data migration
+- [ ] Production-ready persistent file storage
+- [ ] AI integration
+- [ ] Google Drive integration
+- [ ] Production hosting and deployment verification
+
+## ⚠️ Data & Deployment Status
+
+Local JSON persistence remains the default. MongoDB is integrated as an opt-in layer, but live database deployment and data migration have not been verified. Uploaded file bytes remain in local storage; persistent production file storage and hosting are still pending.
+
+Do not use an ephemeral/free deployment for important student records or uploaded documents. Configure persistent storage and verified backups before production use.
+
+Technical documentation:
+- [MongoDB Structure](backend/docs/MONGODB_STRUCTURE.md)
+- [MongoDB Migration Plan](backend/docs/MONGODB_MIGRATION_PLAN.md)
+- [MongoDB Relationships](backend/docs/MONGODB_RELATIONSHIPS.md)
+- [MongoDB Verification Report](backend/docs/MONGODB_VERIFICATION_REPORT.md)
+
+## 🔒 Security
+
+- Keep secrets and credentials in environment variables.
+- Never commit `.env` files, database credentials or private student data.
+- Use strong JWT secrets and secure administrator credentials.
+- Enforce authorization on the backend for privileged operations.
+- Configure persistent storage and reliable backups before production deployment.
+
+## 📄 License
+
+This project is developed for institutional use at **K.S.R. College of Engineering (Autonomous), Tiruchengode**. Proprietary — all rights reserved unless otherwise authorized.
 
 ---
 
-## ðŸŽ¯ Placement Readiness Control Module API & RBAC
-
-The Placement Readiness Control Module extends placement preparation across **First Year, Second Year, Third Year, and Final Year**, while preserving the existing Final Year Placement Monitoring (`/api/placements/*`) and Step 12 Preparation Checklist (`/api/placement-readiness/student/:id`, `/students`, `/items/:category`).
-
-### Backend Endpoints (`/api/placement-readiness`)
-
-| Method & Path | Allowed Roles | Behavior |
-|---|---|---|
-| `GET /control/meta` | `ADMIN`, `PRINCIPAL`, `HOD` | Returns academic year scopes (`ALL_YEARS`, `FIRST_YEAR`â€“`FINAL_YEAR`), role-scoped departments, categories, and capability flags. |
-| `GET /control/tasks` | `ADMIN`, `PRINCIPAL`, `HOD` | Lists dynamic placement readiness tasks (default 20 seeded once; unlimited additions), completion aggregates, and KPI counts (`totalTasks`, `activeTasks`, `inactiveTasks`, `completedTasks`, `pendingTasks`). HOD views own department tasks as manageable + global `ALL` tasks read-only (`canManage: false`). |
-| `POST /control/tasks` | `ADMIN`, `PRINCIPAL`, `HOD` | Creates a dynamic task with duplicate detection (`409` on overlapping normalized title + dept + year). HOD is strictly restricted to authorized department(s) (`403` otherwise). |
-| `PUT /control/tasks/:taskId` | `ADMIN`, `PRINCIPAL`, `HOD` | Updates task definition (`title`, `description`, `academicYear`, `departmentScope`/`departmentId`, `category`, `isRequired`, `isActive`, `displayOrder`) without mutating historical student completion snapshots. |
-| `PATCH /control/tasks/:taskId/status` | `ADMIN`, `PRINCIPAL`, `HOD` | Activates or deactivates a task (`isActive`). |
-| `PATCH /control/tasks/reorder` | `ADMIN`, `PRINCIPAL`, `HOD` | Atomically updates `displayOrder` across authorized tasks. |
-| `DELETE /control/tasks/:taskId` | `ADMIN`, `PRINCIPAL`, `HOD` | Soft-archives (`isArchived: true`, `isActive: false`) when historical student completion records depend on the task; deletes cleanly when unused. |
-| `GET /student/:studentId/tasks` | `ADMIN`, `PRINCIPAL`, `HOD`, `FACULTY`, `STUDENT` | Resolves active tasks applicable to the student's academic year (1â€“4) & department, merges individual `PENDING`/`COMPLETED` records, calculates `progressPercent`, surfaces Final Year placement summary when applicable, and exposes preserved `historicalCompletions`. |
-| `PUT /student/:studentId/tasks/:taskId` | `STUDENT` (self only) | Toggles own completion status (`PENDING` / `COMPLETED`), stamps `completedAt`, `lastUpdatedAt`, and historical task snapshots under serialized concurrency lock. Refuses cross-student, Faculty, inactive/archived, or out-of-scope tasks (`403`/`409`). |
-
-### Storage Collections (`backend/data/`)
-
-- `placement_readiness_tasks.json` (`PlacementReadinessTask`)
-- `placement_readiness_completions.json` (`PlacementReadinessCompletion`, uniquely keyed by `studentTask
+<p align="center">
+  <strong>🦅 DIGITAL MENTOR–MENTEE</strong><br/>
+  <em>Guiding Potential. Tracking Progress. Building Futures.</em><br/><br/>
+  Developed for K.S.R. College of Engineering (Autonomous)
+</p>
