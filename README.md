@@ -1,76 +1,48 @@
 # 🦅 DIGITAL MENTOR–MENTEE
 
-<p align="center">
-  <strong>Empowering Students. Connecting Mentors. Transforming Education.</strong><br/>
-  A Smart Institutional Mentoring & Academic Management Platform<br/>
-  <strong>K.S.R. College of Engineering (Autonomous), Tiruchengode</strong>
-</p>
+### Empowering Students. Connecting Mentors. Transforming Education.
 
-<p align="center">
-  <img src="https://img.shields.io/badge/PROJECT-DIGITAL%20MENTOR--MENTEE-14213D?style=for-the-badge" alt="Digital Mentor–Mentee"/>
-  <img src="https://img.shields.io/badge/REACT-TYPESCRIPT-3178C6?style=for-the-badge&logo=react&logoColor=white" alt="React and TypeScript"/>
-  <img src="https://img.shields.io/badge/NODE.JS-EXPRESS-339933?style=for-the-badge&logo=nodedotjs&logoColor=white" alt="Node and Express"/>
-  <img src="https://img.shields.io/badge/STATUS-IN%20DEVELOPMENT-orange?style=for-the-badge" alt="In development"/>
-</p>
+**A Smart Institutional Mentoring & Academic Management Platform**  
+*K.S.R. College of Engineering (Autonomous), Tiruchengode*
+
+![Project](https://img.shields.io/badge/PROJECT-DIGITAL%20MENTOR--MENTEE-14213D?style=for-the-badge)
+![React + TypeScript](https://img.shields.io/badge/REACT-TYPESCRIPT-3178C6?style=for-the-badge&logo=react&logoColor=white)
+![Node.js + Express](https://img.shields.io/badge/NODE.JS-EXPRESS-339933?style=for-the-badge&logo=nodedotjs&logoColor=white)
+![Development](https://img.shields.io/badge/STATUS-IN%20DEVELOPMENT-orange?style=for-the-badge)
 
 ---
 
-<p align="center">
-  <em>One Platform. Every Student. Every Milestone.</em>
-</p>
-
-A centralized digital ecosystem that brings students, mentors, faculty and administrators together. Track academic progress, manage mentoring and counselling activities, coordinate student development, and monitor placement readiness through one institutional platform.
+> **One Platform. Every Student. Every Milestone.**
+>
+> A centralized digital ecosystem connecting students, mentors, faculty and administrators. Track academic progress, manage mentoring and counselling activities, and monitor student development and placement readiness.
 
 ## ✨ Explore the Platform
 
-<table>
-  <tr>
-    <td width="50%">
-      <h3>🎓 Student Management</h3>
-      Student profiles, personal information, academic history and progress monitoring.
-    </td>
-    <td width="50%">
-      <h3>🤝 Mentor Management</h3>
-      Mentor allocation, reassignment, student monitoring and mentorship history.
-    </td>
-  </tr>
-  <tr>
-    <td>
-      <h3>📊 Academic Intelligence</h3>
-      Semester records, GPA, CGPA, subject credits and arrear tracking.
-    </td>
-    <td>
-      <h3>🎯 Placement Readiness</h3>
-      Dynamic preparation tasks, completion status and progress monitoring.
-    </td>
-  </tr>
-  <tr>
-    <td>
-      <h3>📝 Counselling & Meetings</h3>
-      Counselling records, meeting notes, recommendations and follow-ups.
-    </td>
-    <td>
-      <h3>🔔 Smart Notifications</h3>
-      Announcements and role-based notification workflows.
-    </td>
-  </tr>
-  <tr>
-    <td>
-      <h3>🏆 Achievements & Documents</h3>
-      Certificates, event achievements, evidence and student documents.
-    </td>
-    <td>
-      <h3>🔐 Secure Administration</h3>
-      Role-based access, administrator-controlled password resets and audit logs.
-    </td>
-  </tr>
-</table>
+| 🎓 Student Management | 🤝 Mentor Management |
+|---|---|
+| Student profiles, personal information, academic history and progress monitoring. | Mentor allocation, reassignment, student monitoring and mentorship history. |
+
+| 📊 Academic Intelligence | 🎯 Placement Readiness |
+|---|---|
+| Semester records, GPA, CGPA, subject credits and arrear tracking. | Dynamic preparation tasks, completion status and progress monitoring. |
+
+| 📝 Counselling & Meetings | 🔔 Smart Notifications |
+|---|---|
+| Counselling records, meeting notes, recommendations and follow-ups. | Announcements and role-based notification workflows. |
+
+| 🏆 Achievements & Documents | 🔐 Secure Administration |
+|---|---|
+| Certificates, event achievements, evidence and student documents. | Role-based access, administrator-controlled password resets and audit logs. |
 
 ## 💎 Technology Stack
 
-<p align="center">
-  <img src="https://skillicons.dev/icons?i=react,ts,vite,tailwind,nodejs,express,mongodb,git,github" alt="Technology stack icons"/>
-</p>
+![React](https://img.shields.io/badge/React-61DAFB?style=flat-square&logo=react&logoColor=black)
+![TypeScript](https://img.shields.io/badge/TypeScript-3178C6?style=flat-square&logo=typescript&logoColor=white)
+![Vite](https://img.shields.io/badge/Vite-646CFF?style=flat-square&logo=vite&logoColor=white)
+![Tailwind CSS](https://img.shields.io/badge/Tailwind_CSS-06B6D4?style=flat-square&logo=tailwindcss&logoColor=white)
+![Node.js](https://img.shields.io/badge/Node.js-339933?style=flat-square&logo=nodedotjs&logoColor=white)
+![Express](https://img.shields.io/badge/Express-000000?style=flat-square&logo=express&logoColor=white)
+![MongoDB](https://img.shields.io/badge/MongoDB-47A248?style=flat-square&logo=mongodb&logoColor=white)
 
 | Layer | Technologies |
 |---|---|
@@ -99,15 +71,15 @@ The platform provides role-oriented experiences for institutional administrators
 
 ## 🖥️ Platform Preview
 
-Add genuine application screenshots below to showcase the live interface. Replace these placeholders with committed image paths when screenshots are ready.
+Add genuine application screenshots here when ready. Replace the placeholders below with repository-relative image paths.
 
 | Admin Dashboard | Student Dashboard |
 |---|---|
-| _Add admin dashboard screenshot_ | _Add student dashboard screenshot_ |
+| _Screenshot coming soon_ | _Screenshot coming soon_ |
 
 | Mentor Workspace | Placement Readiness |
 |---|---|
-| _Add mentor workspace screenshot_ | _Add placement readiness screenshot_ |
+| _Screenshot coming soon_ | _Screenshot coming soon_ |
 
 ## ⚡ Quick Start
 
@@ -133,7 +105,7 @@ cd backend
 npm install
 ```
 
-Create your local environment file from the example:
+Create your local environment file:
 
 ```powershell
 Copy-Item ..\.env.example .env
@@ -150,13 +122,13 @@ npm install
 
 ### 4. Start the application
 
-From the repository root, run:
+From the repository root:
 
 ```bash
 npm run dev
 ```
 
-Or start the configured services in separate terminals:
+Alternatively, use the configured service scripts in separate terminals:
 
 ```bash
 npm run dev:backend
@@ -202,9 +174,10 @@ The live integration test was skipped because `MONGODB_TEST_URI` was not configu
 
 Local JSON persistence remains the default. MongoDB is integrated as an opt-in layer, but live database deployment and data migration have not been verified. Uploaded file bytes remain in local storage; persistent production file storage and hosting are still pending.
 
-Do not use an ephemeral/free deployment for important student records or uploaded documents. Configure persistent storage and verified backups before production use.
+Do not use an ephemeral deployment for important student records or uploaded documents. Configure persistent storage and verified backups before production use.
 
 Technical documentation:
+
 - [MongoDB Structure](backend/docs/MONGODB_STRUCTURE.md)
 - [MongoDB Migration Plan](backend/docs/MONGODB_MIGRATION_PLAN.md)
 - [MongoDB Relationships](backend/docs/MONGODB_RELATIONSHIPS.md)
@@ -220,12 +193,10 @@ Technical documentation:
 
 ## 📄 License
 
-This project is developed for institutional use at **K.S.R. College of Engineering (Autonomous), Tiruchengode**. Proprietary — all rights reserved unless otherwise authorized.
+Developed for **K.S.R. College of Engineering (Autonomous), Tiruchengode**. Proprietary — all rights reserved unless otherwise authorized.
 
 ---
 
-<p align="center">
-  <strong>🦅 DIGITAL MENTOR–MENTEE</strong><br/>
-  <em>Guiding Potential. Tracking Progress. Building Futures.</em><br/><br/>
-  Developed for K.S.R. College of Engineering (Autonomous)
-</p>
+### 🦅 DIGITAL MENTOR–MENTEE
+
+*Guiding Potential. Tracking Progress. Building Futures.*
