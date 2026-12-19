@@ -96,11 +96,11 @@ export interface BuiltExport {
   columnCount: number;
 }
 
-const ALL_READ_ROLES = [ROLES.ADMIN, ROLES.PRINCIPAL, ROLES.HOD, ROLES.FACULTY, ROLES.STUDENT];
+const ALL_READ_ROLES = [ROLES.ADMIN, ROLES.PRINCIPAL, ROLES.DIRECTOR, ROLES.HOD, ROLES.FACULTY, ROLES.STUDENT];
 
 /** Wording identical to the placement-readiness controller's scope banner. */
 export function scopeForRole(role: string): ExportScope {
-  if (role === ROLES.ADMIN)
+  if (role === ROLES.ADMIN || role === ROLES.DIRECTOR)
     return { role, label: 'Institution-wide', description: 'Every student across all departments.' };
   if (role === ROLES.PRINCIPAL)
     return {
@@ -414,7 +414,7 @@ const REPORTS: ReportDefinition[] = [
     rowUnit: 'action',
     formats: [...EXPORT_FORMATS],
     columns: FOLLOWUP_COLUMNS,
-    roles: [ROLES.ADMIN, ROLES.PRINCIPAL, ROLES.HOD, ROLES.FACULTY],
+    roles: [ROLES.ADMIN, ROLES.DIRECTOR, ROLES.PRINCIPAL, ROLES.HOD, ROLES.FACULTY],
     build: buildFollowUpActions,
   },
   {
@@ -426,7 +426,7 @@ const REPORTS: ReportDefinition[] = [
     rowUnit: 'department',
     formats: [...EXPORT_FORMATS],
     columns: DEPARTMENT_COLUMNS,
-    roles: [ROLES.ADMIN, ROLES.PRINCIPAL, ROLES.HOD],
+    roles: [ROLES.ADMIN, ROLES.DIRECTOR, ROLES.PRINCIPAL, ROLES.HOD],
     build: buildDepartmentComparison,
   },
 ];

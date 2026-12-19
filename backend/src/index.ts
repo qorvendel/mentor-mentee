@@ -5,16 +5,29 @@ import dotenv from 'dotenv';
 import { connectDB, disconnectDB, getStoreHealth } from './config/database.js';
 import { ensureSystemBootstrap } from './database/bootstrap.js';
 import { warmUpLexicon } from './modules/grammar/vocabulary/lexicon.js';
-import { authenticate, enforcePasswordChange } from './middleware/auth.middleware.js';
+import { authenticate, enforcePasswordChange, enforceGuestReadOnly } from './middleware/auth.middleware.js';
 import { serveLegacyUpload, UPLOADS_DIR } from './modules/documents/document.controller.js';
 import { buildCorsOptions, resolveTrustProxy, isProduction } from './config/security.js';
 import { enforceProductionConfig } from './config/production-config.js';
 import { apiRateLimit } from './middleware/api-rate-limit.middleware.js';
+import {
+  createPolicyLimiter,
+  endpointRateLimit,
+} from './middleware/endpoint-rate-limit.middleware.js';
 import { dataDir } from './services/localStorage.service.js';
 import { startBackupScheduler, stopBackupScheduler } from './services/backup-scheduler.service.js';
 import { UPLOADS_BASE } from './config/storage.js';
+// Optional MongoDB connectivity. Hybrid model façades register their canonical
+// Mongoose models on import; reads/writes only prefer MongoDB after the
+// persistence flag is enabled and a live connection has been established.
+import {
+  connectMongoIfConfigured,
+  disconnectMongo,
+  getMongoHealth,
+} from './mongodb/connection.js';
 
 import authRoutes from './modules/auth/auth.routes.js';
+import passwordResetRoutes from './modules/password-reset/password-reset.routes.js';
 import adminRoutes from './modules/admin/admin.routes.js';
 import adminOverviewRoutes from './modules/admin/admin-overview.routes.js';
 import subjectRoutes from './modules/subjects/subject.routes.js';
@@ -28,6 +41,7 @@ import aiAssistantRoutes from './modules/ai/ai-assistant.routes.js';
 import hodRoutes from './modules/hod/hod.routes.js';
 import progressRoutes from './modules/monthly-progress/progress.routes.js';
 import notificationRoutes from './modules/notifications/notification.routes.js';
+import announcementRoutes from './modules/announcements/announcement.routes.js';
 import pdfRoutes from './modules/pdf/pdf.routes.js';
 import auditRoutes from './modules/audit/audit.routes.js';
 import reportRoutes from './modules/reports/report.routes.js';
@@ -45,6 +59,7 @@ import growthPlanRoutes from './modules/growth-plans/growth-plan.routes.js';
 import placementReadinessRoutes from './modules/placement-readiness/placement-readiness.routes.js';
 import certificateRoutes from './modules/certificates/certificate.routes.js';
 import snhRoutes from './modules/snh/snh.routes.js';
+import guestRoutes from './modules/guest/guest.routes.js';
 import academicYearRoutes from './modules/academic-year/promotion.routes.js';
 import {
   scheduleMeetingNotificationSync,
@@ -96,7 +111,9 @@ app.use(express.urlencoded({ extended: true, limit: '15mb' }));
 // ownership-checked handler that resolves the file through its StudentDocument
 // record, so existing stored fileUrl values keep working without being public.
 // ---------------------------------------------------------------------------
-app.get('/uploads/*', authenticate, (req, res, next) => {
+// Private file reads still get a download budget before authentication so an
+// anonymous flood of upload URLs cannot bypass the API limiter.
+app.get('/uploads/*', createPolicyLimiter('download'), authenticate, (req, res, next) => {
   const params = req.params as Record<string, string | undefined>;
   const wildcard = params['0'] ?? params['splat'];
   if (wildcard) (req.params as any)[0] = wildcard;
@@ -129,11 +146,42 @@ app.get('/api/health', (req, res) => {
   });
 });
 
+// Optional MongoDB connectivity health check (Phase 3). This verifies the
+// configured target with a real ping, never opens a connection on demand, and
+// reports a redacted URI. Local JSON/file storage remains authoritative.
+app.get('/api/health/mongodb', async (_req, res) => {
+  try {
+    const health = await getMongoHealth();
+    return res.status(health.healthy ? 200 : 503).json({
+      status: health.status,
+      healthy: health.healthy,
+      configured: health.configured,
+      connected: health.connected,
+      database: health.database,
+      source: health.source,
+      uri: health.uri,
+      message: health.message,
+      ...(health.error && process.env.NODE_ENV !== 'production' ? { error: health.error } : {}),
+    });
+  } catch (error) {
+    return res.status(503).json({
+      status: 'error',
+      healthy: false,
+      configured: true,
+      connected: false,
+      message: 'MongoDB health check could not be completed.',
+      ...(process.env.NODE_ENV !== 'production'
+        ? { error: error instanceof Error ? error.message : String(error) }
+        : {}),
+    });
+  }
+});
+
 // Guard: API routes require the local store to be open AND currently healthy.
 // A disk that fills or a collection that becomes corrupt after boot must not
 // keep serving writes while health reports success.
 app.use('/api', (req, res, next) => {
-  if (req.path === '/health') return next();
+  if (req.path === '/health' || req.path === '/health/mongodb') return next();
   const health = getStoreHealth();
   if (!health.healthy) {
     return res.status(503).json({
@@ -149,9 +197,19 @@ app.use('/api', (req, res, next) => {
 // authentication routes until it sets a new password. Mounted before every
 // business router so it cannot be bypassed by any one module's own guard.
 app.use('/api', enforcePasswordChange);
+// Guest demo accounts are read-only and must never mutate real/demo stores via API.
+app.use('/api', enforceGuestReadOnly);
+
+// Per-surface budgets (login/auth, password, search, files, counselling,
+// exports, general traffic). The login brute-force middleware and the coarse
+// production API budget above are unchanged; this layer is additive.
+app.use('/api', endpointRateLimit);
 
 // Mount Institutional API Modules
 app.use('/api/auth', authRoutes);
+// Admin-controlled password reset workflow. Public request/status routes are
+// identity-verified and rate-limited; all management routes are Admin-exact.
+app.use('/api/password-reset', passwordResetRoutes);
 // College-wide mentoring dashboard. Registered BEFORE the general `/api/admin`
 // router so its ADMIN-only guard is the first handler that ever sees the
 // request, and so the dashboard surface is auditable in one place.
@@ -168,6 +226,8 @@ app.use('/api/students', studentRoutes);
 app.use('/api/mentorship', mentorshipRoutes);
 app.use('/api/mentor', mentorshipRoutes); // Alias for mentor-scoped paths
 app.use('/api/snh', snhRoutes);
+// Dedicated Guest demo API (GUEST role only, read-only, isolated demo data).
+app.use('/api/guest', guestRoutes);
 // Academic-year promotion: read for Admin + HOD, confirmation Admin-only.
 app.use('/api/academic-year', academicYearRoutes);
 app.use('/api/meetings', meetingRoutes);
@@ -175,6 +235,9 @@ app.use('/api/counselling', counsellingRoutes);
 app.use('/api/hod', hodRoutes);
 app.use('/api/progress', progressRoutes);
 app.use('/api/notifications', notificationRoutes);
+// Announcements — role-aware institutional notices. Management is Admin/Director
+// only; reads are filtered by the caller's role, department and publication window.
+app.use('/api/announcements', announcementRoutes);
 app.use('/api/pdf', pdfRoutes);
 app.use('/api/audit-logs', auditRoutes);
 app.use('/api/reports', reportRoutes);
@@ -309,8 +372,19 @@ async function startServer() {
       allowInsecure: process.env.ALLOW_INSECURE_PRODUCTION_START === '1',
     });
 
-    // 1. Open the local file store and prove the data directory is writable
+    // 1. Open the local file store and prove the data directory is writable.
+    //    It remains the only store serving requests in this phase.
     await connectDB();
+
+    // 1b. Open optional MongoDB connectivity in the background when configured.
+    //     Never await a remote atlas selection timeout on the startup path: a
+    //     missing/unreachable MongoDB must not delay or break the existing app.
+    void connectMongoIfConfigured().then((result) => {
+      if (result.status === 'not_configured') {
+        console.info('MongoDB not configured; local file storage remains authoritative.');
+      }
+      // `connected` and `failed` are already logged by the connection module.
+    });
 
     // 2. Apply non-destructive system defaults (Admin account, Feeder schools, master lookups)
     await ensureSystemBootstrap();
@@ -346,6 +420,7 @@ async function startServer() {
       console.log(`K.S.R. College of Engineering (Tiruchengode)`);
       console.log(`Running on: http://localhost:${PORT}`);
       console.log(`Health endpoint: http://localhost:${PORT}/api/health`);
+      console.log(`MongoDB health: http://localhost:${PORT}/api/health/mongodb`);
       console.log(`Secure document storage (authenticated): ${UPLOADS_DIR}`);
       console.log(`============================================================`);
       console.warn(
@@ -383,6 +458,7 @@ async function startServer() {
           httpServer!.closeAllConnections?.();
         });
         stopBackupScheduler();
+        await disconnectMongo();
         await disconnectDB();
         clearTimeout(hardExit);
         console.log('Shutdown complete.');

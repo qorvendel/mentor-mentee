@@ -19,6 +19,9 @@ import {
   AcademicEditRequest,
   Subject,
   MonthlyAttendance,
+  PlacementReadinessTask,
+  PlacementReadinessCompletion,
+  PasswordResetRequest,
 } from '../models/index.js';
 import { connectDB } from '../config/database.js';
 import { dataDir, describeDataDir } from '../services/localStorage.service.js';
@@ -63,6 +66,9 @@ const ALL_MODELS = [
   AcademicEditRequest,
   Subject,
   MonthlyAttendance,
+  PlacementReadinessTask,
+  PlacementReadinessCompletion,
+  PasswordResetRequest,
 ];
 
 /** Collections that must never lose data, and so must never expire. */
@@ -77,6 +83,7 @@ const PERMANENT_MODELS = [
   MonthlyProgress,
   User,
   Subject,
+  PasswordResetRequest,
 ];
 
 const ID_PATTERN = /^[0-9a-f]{24}$/i;

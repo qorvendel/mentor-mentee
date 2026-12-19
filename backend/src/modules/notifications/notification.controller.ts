@@ -36,6 +36,9 @@ const NOTIFICATION_TYPE_LABELS: Record<string, string> = {
   FACULTY_NOTIFICATION: 'Department notice',
   FOLLOW_UP_DUE_SOON: 'Follow-up due soon',
   FOLLOW_UP_OVERDUE: 'Follow-up overdue',
+  PASSWORD_RESET_REQUEST: 'Password reset request',
+  PASSWORD_RESET_COMPLETED: 'Password reset completed',
+  PASSWORD_RESET_REJECTED: 'Password reset rejected',
   GENERAL: 'General',
 };
 

@@ -23,7 +23,7 @@ import {
 function requireHod(req: any, res: any, next: any) {
   const role = req.user?.role;
   if (role === ROLES.HOD && req.user?.departmentId) return next();
-  if (role === ROLES.ADMIN) {
+  if (role === ROLES.ADMIN || role === ROLES.PRINCIPAL || role === ROLES.DIRECTOR) {
     return res.status(403).json({
       success: false,
       statusCode: 403,

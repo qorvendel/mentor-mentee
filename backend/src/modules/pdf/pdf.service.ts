@@ -573,12 +573,13 @@ export async function generateStudentPdf(
       margin: { left: margin, right: margin },
       theme: 'grid',
       head: [
-        [{ content: `${sectionLabel} — ${items.length} RECORD(S) ON FILE`, colSpan: 7, styles: { fillColor: primaryColor, textColor: [255, 255, 255], fontStyle: 'bold' } }],
-        ['#', 'Evidence Date', 'File Name / Size', 'Capture Time', 'Location / GPS Accuracy', 'Captured By / Mentor', 'Source'],
+        [{ content: `${sectionLabel} — ${items.length} RECORD(S) ON FILE`, colSpan: 8, styles: { fillColor: primaryColor, textColor: [255, 255, 255], fontStyle: 'bold' } }],
+        ['#', 'Evidence Date', 'Discussion With', 'File Name / Size', 'Capture Time', 'Location / GPS Accuracy', 'Captured By / Mentor', 'Source'],
       ],
       body: items.map(({ view }, index) => [
         String(index + 1),
         evidenceDate(view),
+        String(view.discussionWith || '-'),
         `${view.fileName || '-'}\n${sizeText(view)}`,
         formatEvidenceTimestamp(view.captureTime || view.locationCapturedAt),
         `${evidenceLocation(view)}\nGPS ${evidenceAccuracy(view)}`,
@@ -590,11 +591,12 @@ export async function generateStudentPdf(
       columnStyles: {
         0: { cellWidth: 7, halign: 'center', fontStyle: 'bold' },
         1: { cellWidth: 20 },
-        2: { cellWidth: 40 },
-        3: { cellWidth: 30 },
-        4: { cellWidth: 36 },
-        5: { cellWidth: 26 },
+        2: { cellWidth: 23 },
+        3: { cellWidth: 33 },
+        4: { cellWidth: 25 },
+        5: { cellWidth: 31 },
         6: { cellWidth: 23 },
+        7: { cellWidth: 20 },
       },
     });
     currentY = (doc as any).lastAutoTable.finalY + 6;
@@ -1098,7 +1100,7 @@ export async function generateStudentPdf(
       nextSectionNo++;
     }
 
-    // SECTION: MONTHLY PROGRESS EVALUATION LEDGER
+        // SECTION: MONTHLY PROGRESS EVALUATION LEDGER
     if (hasMonthlyProgress) {
       if (currentY > pageHeight - 65) {
         doc.addPage();

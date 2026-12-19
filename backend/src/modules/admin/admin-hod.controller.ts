@@ -44,10 +44,11 @@ import { sendSuccess, sendError } from '../../utils/response.js';
 import { toIdString } from '../../utils/access.util.js';
 import { AuthRequest } from '../../middleware/auth.middleware.js';
 import { logAudit } from '../../middleware/audit.middleware.js';
-import { ROLES } from '../../config/constants.js';
+import { ROLES, isLeadershipRole } from '../../config/constants.js';
 import { parseEmail, joinErrors } from '../../utils/validation.util.js';
 import { isValidId } from '../../services/localId.js';
 import { resolveTemporaryPassword } from '../../utils/temporary-password.util.js';
+import { invalidateAllSessions } from '../../services/session-security.service.js';
 
 const MIN_PASSWORD_LENGTH = 6;
 
@@ -95,11 +96,12 @@ export interface HodRow {
 }
 
 /**
- * Second line of defence behind `authorize(ROLES.ADMIN)`. Returns true (and
- * sends the 403) when the caller is not an Administrator.
+ * Second line of defence behind the router's leadership guard. Returns true
+ * (and sends the 403) when the caller is not Admin, Principal or Director.
+ * HOD management is an institutional operation shared by all leadership roles.
  */
 function refuseUnlessAdmin(req: AuthRequest, res: Response): boolean {
-  if (!req.user || req.user.role !== ROLES.ADMIN) {
+  if (!req.user || !isLeadershipRole(req.user.role)) {
     sendError(res, 'You are not authorized to perform this operation.', 403);
     return true;
   }
@@ -373,6 +375,7 @@ export async function updateHod(req: AuthRequest, res: Response) {
     }
 
     const previousDepartmentId = toIdString(user.department);
+    let departmentChanged = false;
     if (fullName !== undefined) user.fullName = String(fullName).trim();
     if (mail !== undefined) user.email = mail;
     if (deptDoc && toIdString(deptDoc._id) !== previousDepartmentId) {
@@ -380,7 +383,7 @@ export async function updateHod(req: AuthRequest, res: Response) {
       // The department is baked into the signed token and drives every HOD
       // query. Revoke existing tokens so a moved HOD cannot keep acting on the
       // former department until the token expires.
-      user.tokenVersion = typeof user.tokenVersion === 'number' ? user.tokenVersion + 1 : 1;
+      departmentChanged = true;
     }
     if (isActive !== undefined) user.isActive = isActive;
     // Role and department are the two things that define a HOD; neither the
@@ -388,6 +391,7 @@ export async function updateHod(req: AuthRequest, res: Response) {
     user.role = 'HOD';
 
     await user.save();
+    if (departmentChanged) await invalidateAllSessions(String(user._id));
 
     await logAudit({
       userId: req.user!.id,

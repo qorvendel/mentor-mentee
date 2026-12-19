@@ -1,4 +1,6 @@
-import { defineModel, getModel, Schema, LocalId, type LocalDocument } from '../services/localModel.js';
+import { defineModel, Schema, LocalId, type LocalDocument } from '../services/localModel.js';
+import { defineHybridModel } from '../services/mongoHybrid.js';
+import { MongoCounsellingRecord } from '../mongodb/models/CounsellingRecord.model.js';
 import { ACADEMIC_YEAR_PATTERN } from '../utils/academicYear.util.js';
 
 export const COUNSELLING_5_CATEGORIES = [
@@ -288,4 +290,9 @@ CounsellingRecordSchema.pre('save', function () {
   }
 });
 
-export const CounsellingRecord = defineModel<ICounsellingRecord>('CounsellingRecord', CounsellingRecordSchema);
+/** Local store stays first writer; MongoCounsellingRecord receives opt-in write-through. */
+export const CounsellingRecord = defineHybridModel<ICounsellingRecord>(
+  'CounsellingRecord',
+  defineModel<ICounsellingRecord>('CounsellingRecord', CounsellingRecordSchema),
+  MongoCounsellingRecord
+);

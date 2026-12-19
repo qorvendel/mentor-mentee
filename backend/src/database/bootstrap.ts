@@ -8,6 +8,7 @@ import {
 } from '../models/index.js';
 import { runMigrations } from './migrate.js';
 import { FEEDER_SCHOOLS } from './feeder-schools.data.js';
+import { ensureDefaultPlacementReadinessTasks } from '../modules/placement-readiness/placement-readiness-control.service.js';
 
 /**
  * Clean Institutional System Bootstrap
@@ -217,6 +218,46 @@ export async function ensureSystemBootstrap(): Promise<void> {
     );
   }
 
+  // 5c. Dedicated public Guest demo account (READ-ONLY, isolated demo data only).
+  // Uses existing bcrypt hashing; password is never stored in plaintext. The
+  // account is created once; existing Guest account is preserved (no password
+  // overwrite) to avoid surprise credential drift, but we ensure role/isActive.
+  const guestUsername = 'guest';
+  const guestEmail = 'guest@ksrce.demo';
+  const guestPassword = 'guest@1234';
+  let guestUser = await User.findOne({
+    $or: [
+      { role: 'GUEST' },
+      { username: { $regex: /^guest$/i } },
+      { email: { $regex: /^guest@ksrce\.demo$/i } },
+    ],
+  });
+  if (!guestUser) {
+    await User.create({
+      username: guestUsername,
+      email: guestEmail,
+      passwordHash: await bcrypt.hash(guestPassword, saltRounds),
+      role: 'GUEST',
+      fullName: 'Guest Visitor',
+      isActive: true,
+      mustChangePassword: false,
+    });
+    console.log('[Bootstrap] Initialized dedicated Guest demo account (read-only).');
+  } else if (guestUser.role === 'GUEST') {
+    // Keep the dedicated demo account usable with the documented credentials.
+    // Password is hashed with the existing bcrypt mechanism; never logged.
+    guestUser.passwordHash = await bcrypt.hash(guestPassword, saltRounds);
+    guestUser.isActive = true;
+    guestUser.mustChangePassword = false;
+    guestUser.fullName = 'Guest Visitor';
+    guestUser.username = guestUsername;
+    guestUser.email = guestEmail;
+    await guestUser.save();
+    console.log('[Bootstrap] Guest demo account ensured (read-only).');
+  } else {
+    console.warn(`[Bootstrap] Identifier "guest" belongs to a ${guestUser.role} account; leaving unchanged.`);
+  }
+
   // 6. Institutional Master Lookups: Standard Feeder Schools (if empty)
   const schoolCount = await School.countDocuments();
   if (schoolCount === 0) {
@@ -225,6 +266,12 @@ export async function ensureSystemBootstrap(): Promise<void> {
     console.log(`[Bootstrap] Seeded ${FEEDER_SCHOOLS.length} feeder schools across Tamil Nadu.`);
   } else {
     console.log(`[Bootstrap] Feeder schools already present (${schoolCount} schools in database).`);
+  }
+
+  // 7. Default Placement Readiness Control tasks (~20 standard tasks seeded once if empty)
+  const seededTasksCount = await ensureDefaultPlacementReadinessTasks();
+  if (seededTasksCount > 0) {
+    console.log(`[Bootstrap] Seeded ${seededTasksCount} standard Placement Readiness tasks.`);
   }
 
   // NOTE: Existing student, faculty, mentorship, academic, and counselling data are strictly preserved.

@@ -18,7 +18,7 @@ import {
 import { sendSuccess, sendError } from '../../utils/response.js';
 import { AuthRequest } from '../../middleware/auth.middleware.js';
 import { logAudit } from '../../middleware/audit.middleware.js';
-import { ROLES } from '../../config/constants.js';
+import { ROLES, isLeadershipRole } from '../../config/constants.js';
 import { calculateArrearStatistics, parseSubjectCodes } from '../../utils/arrears.util.js';
 import { buildScopedStudentFilter, checkStudentAccess, isActiveMentorOf, toIdString } from '../../utils/access.util.js';
 import {
@@ -50,6 +50,7 @@ import { buildEvidenceViews, normaliseEvidenceRefs } from '../counselling/eviden
 import { calculateProfileCompletion } from '../../utils/profile-completion.util.js';
 import { parseBloodGroup } from '../../utils/bloodGroup.util.js';
 import { resolveTemporaryPassword } from '../../utils/temporary-password.util.js';
+import { invalidateAllSessions } from '../../services/session-security.service.js';
 
 /** User input is matched literally: a stray `(` must not become a 500 or a regex bomb. */
 function escapeSearchTerm(value: string): string {
@@ -278,8 +279,8 @@ export async function getStudents(req: AuthRequest, res: Response) {
       AcademicRecord.find({ student: { $in: studentIds } }).lean(),
       Meeting.find({ student: { $in: studentIds } }).lean(),
       StudentDocument.aggregate([
-        { $match: { student: { $in: studentIds } } },
-        { $group: { _id: '$student', count: { $sum: 1 } } },
+        { $match: { studentId: { $in: studentIds } } },
+        { $group: { _id: '$studentId', count: { $sum: 1 } } },
       ]),
     ]);
 
@@ -419,7 +420,7 @@ export async function getStudents(req: AuthRequest, res: Response) {
 export async function getStudentAcademicRecords(req: AuthRequest, res: Response) {
   try {
     const role = req.user?.role;
-    if (!([ROLES.ADMIN, ROLES.HOD, ROLES.FACULTY] as string[]).includes(role as string)) {
+    if (!isLeadershipRole(role) && !([ROLES.HOD, ROLES.FACULTY] as string[]).includes(role as string)) {
       return sendError(res, 'Access denied: unsupported role.', 403);
     }
 
@@ -670,7 +671,7 @@ export async function getStudentById(req: AuthRequest, res: Response) {
         mother_contact: student.parent?.motherContact || '',
         mother_occupation: student.parent?.motherOccupation || '',
       },
-      siblings: student.siblings?.map((sib) => ({
+      siblings: student.siblings?.map((sib: any) => ({
         sibling_name: sib.siblingName,
         sibling_contact: sib.siblingContact || '',
         sibling_occupation: sib.siblingOccupation || '',
@@ -1251,6 +1252,18 @@ export async function submitStudentProfile(req: AuthRequest, res: Response) {
       'Your profile has been successfully completed.'
     );
   } catch (err: any) {
+    // Surface schema/validation problems as client errors (400) instead of 500.
+    // LocalModel and Mongoose both use name='ValidationError' with an errors map.
+    if (err?.name === 'ValidationError' || err?.name === 'CastError') {
+      const messages = err?.errors && typeof err.errors === 'object'
+        ? Object.values(err.errors).map((e: any) => e?.message || String(e)).filter(Boolean)
+        : [];
+      const msg = messages.length ? joinErrors(messages) : (err?.message || 'Invalid student profile data.');
+      return sendError(res, msg, 400, messages.length ? messages : undefined);
+    }
+    if (err?.statusCode && err.statusCode >= 400 && err.statusCode < 500) {
+      return sendError(res, err.message || 'Invalid student profile data.', err.statusCode);
+    }
     console.error('submitStudentProfile error:', err);
     return sendError(res, 'Failed to submit student profile.', 500);
   }
@@ -1261,16 +1274,27 @@ export async function resetStudentPassword(req: AuthRequest, res: Response) {
   const id = req.params.id as string;
   const { newPassword } = req.body;
 
+  // Defence in depth: the route is `authorizeExact(ROLES.ADMIN)`, but the
+  // handler refuses too so no future mount can silently widen this capability.
+  if (!req.user || req.user.role !== ROLES.ADMIN) {
+    return sendError(res, 'You are not authorized to perform this operation.', 403);
+  }
+
   try {
     const student = await findStudentByIdOrReg(id);
     if (!student) {
       return sendError(res, 'Student not found.', 404);
     }
 
+    const userId = toIdString(student.user);
+    if (!userId) return sendError(res, 'Student user account not found.', 404);
+
     const { password: effectivePassword, generated: mustChangePassword } =
       resolveTemporaryPassword(newPassword);
     const passwordHash = await bcrypt.hash(effectivePassword, 10);
-    await User.findByIdAndUpdate(student.user, { passwordHash, mustChangePassword });
+    await User.findByIdAndUpdate(userId, { passwordHash, mustChangePassword });
+    // A reset must not leave the student's previous sessions usable.
+    await invalidateAllSessions(userId);
 
     await logAudit({
       userId: req.user!.id,
@@ -1346,6 +1370,18 @@ export async function updateStudent(req: AuthRequest, res: Response) {
   } = req.body;
 
   try {
+    // Password changes embedded in a profile edit are an Admin-only operation.
+    // Without this, leadership roles that inherit `authorize(ROLES.ADMIN)` could
+    // reset a student password through the edit form even though the dedicated
+    // reset endpoint is Admin-exact.
+    if (
+      typeof req.body.newPassword === 'string' &&
+      req.body.newPassword.trim() &&
+      req.user?.role !== ROLES.ADMIN
+    ) {
+      return sendError(res, 'You are not authorized to change a student password.', 403);
+    }
+
     const student = await findStudentByIdOrReg(id);
     if (!student) {
       return sendError(res, 'Student not found.', 404);
@@ -1502,7 +1538,7 @@ export async function updateStudent(req: AuthRequest, res: Response) {
       };
     }
 
-    if (req.user?.role === ROLES.ADMIN) {
+    if (isLeadershipRole(req.user?.role)) {
       if (fullName) {
         student.fullName = fullName;
         await User.findByIdAndUpdate(student.user, { fullName });
@@ -1531,8 +1567,12 @@ export async function updateStudent(req: AuthRequest, res: Response) {
         await User.findByIdAndUpdate(student.user, { isActive: activeBool });
       }
       if (req.body.newPassword && req.body.newPassword.trim()) {
+        const userId = toIdString(student.user);
+        if (!userId) return sendError(res, 'Student user account not found.', 404);
         const passwordHash = await bcrypt.hash(req.body.newPassword.trim(), 10);
-        await User.findByIdAndUpdate(student.user, { passwordHash });
+        await User.findByIdAndUpdate(userId, { passwordHash });
+        // Admin-supplied credential change: every old session is stale.
+        await invalidateAllSessions(userId);
       }
     } else if (fullName && req.user?.role !== ROLES.STUDENT) {
       student.fullName = fullName;
@@ -1682,7 +1722,8 @@ export async function updateStudentAcademics(req: AuthRequest, res: Response) {
     }
 
     const isStudent = req.user?.role === ROLES.STUDENT;
-    const isPrivileged = ([ROLES.FACULTY, ROLES.HOD, ROLES.ADMIN] as string[]).includes(req.user!.role);
+    const isPrivileged = isLeadershipRole(req.user?.role) ||
+      ([ROLES.FACULTY, ROLES.HOD] as string[]).includes(req.user!.role);
 
     // -----------------------------------------------------------------------
     // STUDENTS MAY NOT WRITE CGPA / SGPA / ARREARS DIRECTLY.
@@ -1909,7 +1950,7 @@ export async function updateStudentAcademics(req: AuthRequest, res: Response) {
 
         // Keep arrear history aligned with the authoritative subject list.
         plan.details.forEach((d) => {
-          const known = student.arrearHistory!.find((h) => h.subjectCode.toUpperCase() === d.subjectCode);
+          const known = student.arrearHistory!.find((h: any) => h.subjectCode.toUpperCase() === d.subjectCode);
           if (!known) {
             student.arrearHistory!.push({
               subjectCode: d.subjectCode,
@@ -2032,7 +2073,7 @@ export async function clearArrear(req: AuthRequest, res: Response) {
       student.clearedSubjects = [];
     }
     const existingIndex = student.clearedSubjects.findIndex(
-      (c) => c.subjectCode.toUpperCase() === cleanSubjectCode
+      (c: any) => c.subjectCode.toUpperCase() === cleanSubjectCode
     );
     if (existingIndex >= 0) {
       student.clearedSubjects[existingIndex] = clearanceEntry;
@@ -2045,7 +2086,7 @@ export async function clearArrear(req: AuthRequest, res: Response) {
       student.arrearHistory = [];
     }
     const histIndex = student.arrearHistory.findIndex(
-      (h) => h.subjectCode.toUpperCase() === cleanSubjectCode
+      (h: any) => h.subjectCode.toUpperCase() === cleanSubjectCode
     );
     if (histIndex >= 0) {
       student.arrearHistory[histIndex].status = 'CLEARED';
@@ -2098,7 +2139,7 @@ export async function clearArrear(req: AuthRequest, res: Response) {
         clearedSemRecord.clearedSubjects = [];
       }
       const existingInSem = clearedSemRecord.clearedSubjects.findIndex(
-        (c) => c.subjectCode.toUpperCase() === cleanSubjectCode
+        (c: any) => c.subjectCode.toUpperCase() === cleanSubjectCode
       );
       if (existingInSem >= 0) {
         clearedSemRecord.clearedSubjects[existingInSem] = clearanceEntry;

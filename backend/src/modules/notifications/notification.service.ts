@@ -27,6 +27,7 @@ import {
 } from '../../models/index.js';
 import { notificationDedupeKey } from '../../models/Notification.model.js';
 import { describeMeetingDate, formatMeetingDate } from '../../utils/meetingDate.util.js';
+import { toIdString } from '../../utils/access.util.js';
 
 const AUTO_MEETING_TYPES = [
   'MEETING_TODAY_SATURDAY',
@@ -86,7 +87,9 @@ export async function syncMeetingNotifications(): Promise<IMeetingSyncResult> {
   for (const asg of activeAssignments as any[]) {
     const student = asg.student;
     const mentorUser = asg.mentor?.user;
-    if (!student || !mentorUser) continue;
+    const studentUserId = toIdString(student?.user);
+    const mentorUserId = toIdString(mentorUser?._id ?? asg.mentor?.user);
+    if (!student || !studentUserId || !mentorUserId) continue;
 
     // The most recent meeting record for this student is the source of truth.
     const meeting = await Meeting.findOne({ student: student._id })
@@ -127,20 +130,33 @@ export async function syncMeetingNotifications(): Promise<IMeetingSyncResult> {
         relatedEntityId: { $in: olderMeetingIds },
         type: { $in: AUTO_MEETING_TYPES },
       };
-      const recipients = new Set<string>([
-        String(student.user),
-        ...(mentorUsersByStudent.get(String(student._id)) || []),
-      ]);
-      for (const recipient of recipients) {
-        const removed = await Notification.deleteMany({ ...oldNoticeFilter, user: recipient });
-        clearedCount += removed.deletedCount || 0;
-      }
+      // Older meeting rows are superseded for everyone (student and any
+      // current/former mentor recipients). Remove them globally by meeting id
+      // so stale "upcoming" notices cannot survive reassignment/history edges.
+      const removedOld = await Notification.deleteMany(oldNoticeFilter as any);
+      clearedCount += removedOld.deletedCount || 0;
     }
+
+    // Also remove stale meeting notices already addressed to the current
+    // recipients when their meeting id is not the latest one (e.g. a notice
+    // inserted before sync ran, or a previous mentor copy that is no longer in
+    // the historical recipient set because assignments were compacted).
+    const currentRecipientStale = {
+      relatedEntity: 'MEETING',
+      type: { $in: AUTO_MEETING_TYPES },
+      $or: [
+        { relatedEntityId: { $ne: meetingId } },
+        { relatedEntityId: { $exists: false } },
+      ],
+    } as Record<string, unknown>;
+    const staleStudent = await Notification.deleteMany({ ...currentRecipientStale, user: studentUserId });
+    const staleMentor = await Notification.deleteMany({ ...currentRecipientStale, user: mentorUserId });
+    clearedCount += (staleStudent.deletedCount || 0) + (staleMentor.deletedCount || 0);
 
     if (!label.isUpcoming) {
       // Past meeting: must not be presented as current/upcoming.
-      const res1 = await Notification.deleteMany({ ...staleFilter, user: student.user });
-      const res2 = await Notification.deleteMany({ ...staleFilter, user: mentorUser._id });
+      const res1 = await Notification.deleteMany({ ...staleFilter, user: studentUserId });
+      const res2 = await Notification.deleteMany({ ...staleFilter, user: mentorUserId });
       if ((res1.deletedCount || 0) + (res2.deletedCount || 0) > 0) clearedCount++;
       continue;
     }
@@ -157,11 +173,15 @@ export async function syncMeetingNotifications(): Promise<IMeetingSyncResult> {
 
     // Event identity per recipient (Step 16): one meeting + one person + one
     // notice type maps to exactly one row, so repeated sweeps can never stack.
-    const studentKey = notificationDedupeKey(student.user, noticeType, 'MEETING', meetingId);
-    const mentorKey = notificationDedupeKey(mentorUser._id, noticeType, 'MEETING', meetingId);
+    const studentKey = notificationDedupeKey(studentUserId, noticeType, 'MEETING', meetingId);
+    const mentorKey = notificationDedupeKey(mentorUserId, noticeType, 'MEETING', meetingId);
 
-    const existingStudent = await Notification.findOne({ ...staleFilter, user: student.user });
-    const existingMentor = await Notification.findOne({ ...staleFilter, user: mentorUser._id });
+    const existingStudent =
+      (await Notification.findOne({ ...staleFilter, user: studentUserId })) ||
+      (studentKey ? await Notification.findOne({ dedupeKey: studentKey }) : null);
+    const existingMentor =
+      (await Notification.findOne({ ...staleFilter, user: mentorUserId })) ||
+      (mentorKey ? await Notification.findOne({ dedupeKey: mentorKey }) : null);
 
     if (existingStudent) {
       // Only re-alert when the notice content actually changed. Resetting
@@ -180,7 +200,7 @@ export async function syncMeetingNotifications(): Promise<IMeetingSyncResult> {
       updatedCount++;
     } else {
       await Notification.create({
-        user: student.user,
+        user: studentUserId,
         title: label.title,
         message: studentBody,
         type: noticeType,
@@ -205,7 +225,7 @@ export async function syncMeetingNotifications(): Promise<IMeetingSyncResult> {
       updatedCount++;
     } else {
       await Notification.create({
-        user: mentorUser._id,
+        user: mentorUserId,
         title: label.title,
         message: mentorBody,
         type: noticeType,

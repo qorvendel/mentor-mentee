@@ -95,8 +95,14 @@ async function waitForHealth() {
 
 /** YYYY-MM-DD for `offset` days before today, so "this month" stays real. */
 function dayOffset(offset: number): string {
-  const d = new Date(Date.now() + offset * 86400000);
-  return d.toISOString().slice(0, 10);
+  // Keep small offsets in the current UTC month so "mentored this month"
+  // assertions remain deterministic regardless of the day the suite runs.
+  const now = new Date();
+  if (Math.abs(offset) <= 28) {
+    const day = Math.min(28, Math.max(1, now.getUTCDate() + offset));
+    return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), day)).toISOString().slice(0, 10);
+  }
+  return new Date(Date.now() + offset * 86400000).toISOString().slice(0, 10);
 }
 
 async function main() {

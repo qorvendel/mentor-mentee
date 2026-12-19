@@ -132,6 +132,17 @@ async function main() {
   await waitForHealth();
   console.log(`### Real server listening on ${BASE}\n`);
 
+  // The Growth Plan module is admin-toggleable and defaults to DISABLED.
+  // Enable it for this suite so the CRUD/scope contract can be exercised.
+  {
+    const { SystemSetting } = await import('../models/index.js');
+    await SystemSetting.findOneAndUpdate(
+      { key: 'my_growth_plan_enabled' },
+      { $set: { key: 'my_growth_plan_enabled', value: 'ENABLED' } },
+      { upsert: true }
+    );
+  }
+
   const { User, Faculty, Department, Batch, Student, MentorAssignment, AuditLog, StudentGoal, Notification } =
     await import('../models/index.js');
   const { stopFollowUpReminderSync } = await import('../modules/follow-ups/follow-up.service.js');

@@ -21,6 +21,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
+import crypto from 'node:crypto';
 import multer from 'multer';
 import {
   MentoringEvidence,
@@ -45,6 +46,8 @@ import {
 } from '../../services/evidence-image.service.js';
 import { newLocalId, toLocalId } from '../../services/localId.js';
 import { isValidId } from '../../services/localId.js';
+import { syncUploadedFileMetadata } from '../../services/mongoDomain.service.js';
+import { isMongoPersistenceStrict } from '../../mongodb/connection.js';
 import { checkStudentAccess } from '../../utils/access.util.js';
 import { ROLES } from '../../config/constants.js';
 import type { AuthUser } from '../../middleware/auth.middleware.js';
@@ -529,6 +532,33 @@ export async function storeEvidenceUploads(options: StoreEvidenceOptions): Promi
         uploadedAt: new Date(),
       });
       createdDocs.push(doc);
+
+      // Mirror only the reference: the compressed bytes stay in the local
+      // uploads directory and are served by the existing evidence endpoint.
+      try {
+        await syncUploadedFileMetadata({
+          id: written[i].evidenceId,
+          originalName: written[i].fileUrl.split('/').pop() || 'evidence',
+          storedName: written[i].fileUrl.split('/').pop() || 'evidence',
+          fileUrl: written[i].fileUrl,
+          mimeType: compressed[i].format || 'image/jpeg',
+          size: compressed[i].bytes,
+          checksum: crypto.createHash('sha256').update(compressed[i].buffer).digest('hex'),
+          ...(mentorId && isValidId(mentorId) ? { uploadedBy: mentorId } : {}),
+          ownerModel: 'MongoCounsellingRecord',
+          metadata: {
+            sourceModel: 'MentoringEvidence',
+            evidenceId: written[i].evidenceId,
+            context,
+            ...(meetingId ? { meetingId: String(meetingId) } : {}),
+            ...(evidenceGroupId ? { evidenceGroupId: String(evidenceGroupId) } : {}),
+          },
+        });
+      } catch (err: any) {
+        console.error('counselling evidence Mongo metadata projection failed:', err);
+        if (isMongoPersistenceStrict()) throw err;
+      }
+
       stored.push({
         evidenceId: written[i].evidenceId,
         fileUrl: written[i].fileUrl,
@@ -770,7 +800,9 @@ export async function assertEvidenceAccess(
 ): Promise<{ allowed: boolean; status: number; message: string }> {
   if (!user) return { allowed: false, status: 401, message: 'Authentication required.' };
   if (!evidence) return { allowed: false, status: 404, message: 'Evidence photo not found.' };
-  if (user.role === ROLES.ADMIN) return { allowed: true, status: 200, message: '' };
+  if (user.role === ROLES.ADMIN || user.role === ROLES.DIRECTOR) {
+    return { allowed: true, status: 200, message: '' };
+  }
 
   const studentIds: string[] = Array.isArray(evidence.students) ? evidence.students.map((s: any) => String(s)) : [];
   if (studentIds.length === 0) {
@@ -805,14 +837,18 @@ export async function resolveUploaderFaculty(user: AuthUser | undefined): Promis
   if (!user || user.role === ROLES.STUDENT) return null;
   const raw = user.facultyId;
   if (!raw) {
-    if (user.role === ROLES.ADMIN) return { id: String(user.id), name: user.fullName || 'Administrator' };
+    if (user.role === ROLES.ADMIN || user.role === ROLES.DIRECTOR) {
+      return { id: String(user.id), name: user.fullName || 'Administrator' };
+    }
     return null;
   }
   const faculty = isValidId(raw)
     ? await Faculty.findById(raw).lean()
     : await Faculty.findOne({ employeeId: raw }).lean();
   if (faculty) return { id: String((faculty as any)._id), name: ((faculty as any).user?.fullName as string) || user.fullName || '' };
-  if (user.role === ROLES.ADMIN) return { id: String(user.id), name: user.fullName || 'Administrator' };
+  if (user.role === ROLES.ADMIN || user.role === ROLES.DIRECTOR) {
+    return { id: String(user.id), name: user.fullName || 'Administrator' };
+  }
   return null;
 }
 

@@ -53,7 +53,9 @@ import { joinErrors, parseStrictNumber } from '../../utils/validation.util.js';
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
 function isWriteRole(req: AuthRequest): boolean {
-  return req.user?.role === ROLES.FACULTY || req.user?.role === ROLES.HOD || req.user?.role === ROLES.ADMIN;
+  const role = req.user?.role;
+  return role === ROLES.FACULTY || role === ROLES.HOD || role === ROLES.ADMIN ||
+    role === ROLES.PRINCIPAL || role === ROLES.DIRECTOR;
 }
 
 function clampText(value: unknown, max: number): string {

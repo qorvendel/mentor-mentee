@@ -157,8 +157,8 @@ export function serializeAchievement(row: IAchievement): Record<string, any> {
   };
 }
 
-const CREATOR_ROLES: readonly string[] = [ROLES.STUDENT, ROLES.FACULTY, ROLES.HOD, ROLES.ADMIN];
-const VERIFIER_ROLES: readonly string[] = [ROLES.FACULTY, ROLES.HOD, ROLES.ADMIN];
+const CREATOR_ROLES: readonly string[] = [ROLES.STUDENT, ROLES.FACULTY, ROLES.HOD, ROLES.ADMIN, ROLES.DIRECTOR];
+const VERIFIER_ROLES: readonly string[] = [ROLES.FACULTY, ROLES.HOD, ROLES.ADMIN, ROLES.DIRECTOR];
 
 function isCreatorRole(req: AuthRequest): boolean {
   return Boolean(req.user?.role) && CREATOR_ROLES.includes(req.user!.role!);

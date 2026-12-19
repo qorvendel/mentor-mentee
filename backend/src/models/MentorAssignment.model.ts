@@ -1,4 +1,6 @@
-import { defineModel, getModel, Schema, LocalId, type LocalDocument } from '../services/localModel.js';
+import { defineModel, Schema, LocalId, type LocalDocument } from '../services/localModel.js';
+import { defineHybridModel } from '../services/mongoHybrid.js';
+import { MongoMentorAssignment } from '../mongodb/models/MentorAssignment.model.js';
 import { ACADEMIC_YEAR_PATTERN } from '../utils/academicYear.util.js';
 
 export type AssignmentStatus = 'ACTIVE' | 'COMPLETED' | 'TRANSFERRED';
@@ -91,4 +93,9 @@ MentorAssignmentSchema.index({ student: 1, status: 1 });
 MentorAssignmentSchema.index({ mentor: 1, status: 1 });
 MentorAssignmentSchema.index({ assignedFrom: -1 });
 
-export const MentorAssignment = defineModel<IMentorAssignment>('MentorAssignment', MentorAssignmentSchema);
+/** Local store stays first writer; MongoMentorAssignment receives opt-in write-through. */
+export const MentorAssignment = defineHybridModel<IMentorAssignment>(
+  'MentorAssignment',
+  defineModel<IMentorAssignment>('MentorAssignment', MentorAssignmentSchema),
+  MongoMentorAssignment
+);

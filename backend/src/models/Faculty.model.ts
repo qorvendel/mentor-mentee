@@ -1,4 +1,6 @@
-import { defineModel, getModel, Schema, LocalId, type LocalDocument } from '../services/localModel.js';
+import { defineModel, Schema, LocalId, type LocalDocument } from '../services/localModel.js';
+import { defineHybridModel } from '../services/mongoHybrid.js';
+import { MongoFaculty } from '../mongodb/models/Faculty.model.js';
 import { ACADEMIC_YEAR_PATTERN } from '../utils/academicYear.util.js';
 
 export interface IFaculty extends LocalDocument {
@@ -88,6 +90,9 @@ const FacultySchema = new Schema<IFaculty>(
   }
 );
 
-
-
-export const Faculty = defineModel<IFaculty>('Faculty', FacultySchema);
+/** Local store stays first writer; MongoFaculty receives opt-in write-through. */
+export const Faculty = defineHybridModel<IFaculty>(
+  'Faculty',
+  defineModel<IFaculty>('Faculty', FacultySchema),
+  MongoFaculty
+);

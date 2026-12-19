@@ -10,7 +10,7 @@ import {
 } from '../../models/index.js';
 import { sendSuccess, sendError } from '../../utils/response.js';
 import { AuthRequest } from '../../middleware/auth.middleware.js';
-import { ROLES } from '../../config/constants.js';
+import { ROLES, isLeadershipRole } from '../../config/constants.js';
 import {
   clampWeeks,
   formatMentorStudentRatio,
@@ -79,7 +79,7 @@ const parseMonth = (m: any): Date => {
  * routes, so allowing the role here grants no mutation capability.
  */
 function requireAdminOrPrincipal(req: AuthRequest, res: Response): boolean {
-  if (!req.user || (req.user.role !== ROLES.ADMIN && req.user.role !== ROLES.PRINCIPAL)) {
+  if (!req.user || !isLeadershipRole(req.user.role)) {
     sendError(res, 'You are not authorized to perform this operation.', 403);
     return false;
   }

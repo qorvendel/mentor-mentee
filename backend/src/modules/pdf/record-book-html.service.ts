@@ -950,6 +950,7 @@ async function mentoringEvidenceHtml(data: RecordBookData, sectionNo: number): P
     return [
       { t: String(index + 1), center: true },
       { t: evidenceDate(view), bold: true },
+      { t: String(view.discussionWith || '-') },
       {
         t: `${esc(view.fileName || '-')}<div class="meta-line">${esc(size)}</div>`,
         html: true,
@@ -968,8 +969,8 @@ async function mentoringEvidenceHtml(data: RecordBookData, sectionNo: number): P
 
   const metaTable = gridTable({
     title: `${label} — ${photos.length} RECORD(S) ON FILE`,
-    cols: ['#', 'Evidence Date', 'File Name / Size', 'Capture Time', 'Location / GPS Accuracy', 'Captured By / Mentor', 'Source'],
-    colWidths: ['4', '12', '25', '17', '22', '12', '8'],
+    cols: ['#', 'Evidence Date', 'Discussion With', 'File Name / Size', 'Capture Time', 'Location / GPS Accuracy', 'Captured By / Mentor', 'Source'],
+    colWidths: ['4', '11', '14', '21', '15', '16', '12', '7'],
     rows: metaRows,
     titleClass: 'shrow',
     tableClass: 'evidence-meta',

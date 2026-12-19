@@ -2,7 +2,7 @@ import { Response } from 'express';
 import { AuthRequest } from '../../middleware/auth.middleware.js';
 import { sendError, sendSuccess } from '../../utils/response.js';
 import { logAudit } from '../../middleware/audit.middleware.js';
-import { ROLES } from '../../config/constants.js';
+import { ROLES, isLeadershipRole } from '../../config/constants.js';
 import {
   InternalMark,
   MarkEntryPermission,
@@ -70,7 +70,7 @@ function parseSubjectName(input: unknown): { ok: boolean; value?: string; error?
 }
 
 function isAdmin(req: AuthRequest): boolean {
-  return req.user?.role === ROLES.ADMIN;
+  return isLeadershipRole(req.user?.role);
 }
 
 function formatMark(value: unknown): number | null {

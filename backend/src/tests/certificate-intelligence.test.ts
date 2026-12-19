@@ -1,4 +1,4 @@
-﻿/**
+/**
  * ACHIEVEMENT & CERTIFICATE INTELLIGENCE (STEP 13) VERIFICATION
  * ---------------------------------------------------------------------------
  * Boots the REAL production entrypoint (src/index.ts) against the local file

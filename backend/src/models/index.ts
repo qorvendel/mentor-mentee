@@ -28,9 +28,18 @@ export * from './AiConversation.model.js';
 export * from './MentorActionItem.model.js';
 export * from './StudentGoal.model.js';
 export * from './PlacementPreparation.model.js';
+export * from './PlacementReadinessTask.model.js';
+export * from './PlacementReadinessCompletion.model.js';
 export * from './SnhMentorAssignment.model.js';
 export * from './MonthlyAttendance.model.js';
 export * from './SaturdayMeeting.model.js';
 export * from './ClassRecord.model.js';
 export * from './AcademicYearPromotion.model.js';
+export * from './TokenRevocation.model.js';
+export * from './PasswordResetRequest.model.js';
+export * from './PasswordResetHistory.model.js';
+export * from './Announcement.model.js';
+export * from './Certificate.model.js';
+export * from './UploadedFileMetadata.model.js';
+
 

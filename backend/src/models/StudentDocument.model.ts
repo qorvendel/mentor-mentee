@@ -1,4 +1,6 @@
-import { defineModel, getModel, Schema, LocalId, type LocalDocument } from '../services/localModel.js';
+import { defineModel, Schema, LocalId, type LocalDocument } from '../services/localModel.js';
+import { defineHybridModel } from '../services/mongoHybrid.js';
+import { MongoStudentDocument } from '../mongodb/models/StudentDocument.model.js';
 import { ACADEMIC_YEAR_PATTERN } from '../utils/academicYear.util.js';
 
 export type DocumentCategory =
@@ -238,7 +240,9 @@ const StudentDocumentSchema = new Schema<IStudentDocument>(
 StudentDocumentSchema.index({ studentId: 1, isPrimary: -1, uploadedAt: -1 });
 StudentDocumentSchema.index({ studentId: 1, verificationStatus: 1 });
 
-export const StudentDocument = defineModel<IStudentDocument>(
+/** Local store stays first writer; MongoStudentDocument receives opt-in primary write-through (Decision B). */
+export const StudentDocument = defineHybridModel<IStudentDocument>(
   'StudentDocument',
-  StudentDocumentSchema
+  defineModel<IStudentDocument>('StudentDocument', StudentDocumentSchema),
+  MongoStudentDocument
 );

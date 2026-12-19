@@ -20,7 +20,7 @@ import { sendSuccess, sendError } from '../../utils/response.js';
 import { AuthRequest } from '../../middleware/auth.middleware.js';
 import { logAudit } from '../../middleware/audit.middleware.js';
 import { calculateArrearStatistics } from '../../utils/arrears.util.js';
-import { ROLES } from '../../config/constants.js';
+import { ROLES, isLeadershipRole } from '../../config/constants.js';
 // Reuse the single existing uploads abstraction: this must never introduce a
 // second storage system or re-derive the uploads root.
 import { resolveStoredUploadPath } from '../../config/storage.js';
@@ -623,7 +623,7 @@ export async function deleteFaculty(req: AuthRequest, res: Response) {
  *     re-login issues a token with the new `departmentId` claim.
  */
 export async function reassignFacultyDepartment(req: AuthRequest, res: Response) {
-  if (req.user?.role !== ROLES.ADMIN) {
+  if (!req.user || !isLeadershipRole(req.user.role)) {
     return sendError(res, 'You are not authorized to perform this operation.', 403);
   }
   const facultyId = req.params.facultyId as string;
@@ -891,7 +891,12 @@ export async function getMenteesByMentor(req: AuthRequest, res: Response) {
       const rx = new RegExp(search.trim(), 'i');
       baseFilter.$or = [{ fullName: rx }, { registerNumber: rx }];
     }
-    const searchFilter = buildRecordScopeFilter(scope, baseFilter);
+    // Mentor drill-down is assignment-derived: HOD/Admin allowed to view this mentor
+    // may see active mentees even if student record is in another department
+    // (e.g. faculty reassigned departments). Keep scope filter for other roles.
+    const searchFilter = (req.user?.role === ROLES.HOD || isLeadershipRole(req.user?.role))
+      ? baseFilter
+      : buildRecordScopeFilter(scope, baseFilter);
 
     const pageNum = Math.max(1, parseInt(page, 10));
     const limitNum = Math.min(100, Math.max(1, parseInt(limit, 10)));
@@ -1319,7 +1324,7 @@ export async function deleteAllDocuments(req: AuthRequest, res: Response) {
   // Defence in depth. The route already applies `authorize(ROLES.ADMIN)`; this
   // re-check guarantees the handler cannot be reached by any other role even if
   // it is ever re-mounted elsewhere. Authorisation is NEVER a frontend concern.
-  if (!req.user || req.user.role !== ROLES.ADMIN) {
+  if (!req.user || !isLeadershipRole(req.user.role)) {
     return sendError(res, 'You are not authorized to perform this operation.', 403);
   }
 

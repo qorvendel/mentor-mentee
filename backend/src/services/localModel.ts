@@ -876,10 +876,23 @@ class LocalDoc implements LocalDocument {
 
     const prepared = this.model.prepare(payload, this.isNew);
 
+    // Capture populated ref objects so saving depopulates cleanly on disk
+    // without breaking callers (e.g. updateProfile) that inspect populated subdocs
+    // immediately after `.save()`.
+    const preservedRefs: Record<string, any> = {};
+    for (const key of Object.keys(this)) {
+      if (NON_DATA_KEYS.has(key)) continue;
+      const val = (this as any)[key];
+      if (isPlainObject(val) && val._id !== undefined) {
+        preservedRefs[key] = val;
+      }
+    }
+
     if (this.isNew) {
       await this.model.validate(prepared, null);
       const created = await this.store.insert(prepared);
       this.adopt(created, false);
+      this.restorePopulatedRefs(preservedRefs, created);
       return this;
     }
 
@@ -894,7 +907,21 @@ class LocalDoc implements LocalDocument {
     await this.model.validate(next, this._id);
     await this.store.replaceById(this._id, next);
     this.adopt(next, false);
+    this.restorePopulatedRefs(preservedRefs, next);
     return this;
+  }
+
+  private restorePopulatedRefs(preservedRefs: Record<string, any>, saved: LocalRecord): void {
+    for (const [key, populated] of Object.entries(preservedRefs)) {
+      const savedRef = saved[key];
+      if (
+        typeof savedRef === 'string' &&
+        savedRef === String(populated._id) &&
+        this.model.findRef(key)
+      ) {
+        (this as any)[key] = populated;
+      }
+    }
   }
 
   async deleteOne(): Promise<{ deletedCount: number }> {
@@ -1462,6 +1489,12 @@ export class LocalModel<T extends LocalDocument = any> {
     } else if (types.includes('boolean') && typeof out !== 'boolean') {
       if (out === 'true' || out === 1 || out === '1') out = true;
       else if (out === 'false' || out === 0 || out === '0') out = false;
+    } else if (types.includes('objectId')) {
+      if (Array.isArray(out)) {
+        out = out.map((item) => asReference(item));
+      } else {
+        out = asReference(out);
+      }
     } else if (types.includes('string') && typeof out !== 'string' && typeof out !== 'object') {
       out = String(out);
     }

@@ -140,8 +140,8 @@ export async function getPreparationList(req: AuthRequest, res: Response) {
     const studentFilter =
       user.role === ROLES.PRINCIPAL ? {} : await buildScopedStudentFilter(user);
     const scope =
-      user.role === ROLES.ADMIN
-        ? { role: 'ADMIN', label: 'Institution-wide', description: 'Every student across all departments.' }
+      user.role === ROLES.ADMIN || user.role === ROLES.DIRECTOR
+        ? { role: user.role, label: 'Institution-wide', description: 'Every student across all departments.' }
         : user.role === ROLES.PRINCIPAL
           ? { role: 'PRINCIPAL', label: 'Institution-wide (read-only)', description: 'Every student across all departments. Editing is not available.' }
           : user.role === ROLES.HOD

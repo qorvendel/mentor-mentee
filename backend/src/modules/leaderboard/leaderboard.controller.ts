@@ -151,6 +151,7 @@ async function loadScopeStudents(req: AuthRequest): Promise<{
   if (
     user.role === ROLES.ADMIN ||
     user.role === ROLES.PRINCIPAL ||
+    user.role === ROLES.DIRECTOR ||
     user.role === ROLES.STUDENT
   ) {
     const students = await Student.find({ isActive: true }).populate('department batch').lean();

@@ -1,6 +1,8 @@
 import { defineModel, getModel, Schema, LocalId, type LocalDocument } from '../services/localModel.js';
+import { defineHybridModel } from '../services/mongoHybrid.js';
+import { MongoUser } from '../mongodb/models/User.model.js';
 
-export type UserRole = 'ADMIN' | 'HOD' | 'FACULTY' | 'STUDENT' | 'PRINCIPAL';
+export type UserRole = 'ADMIN' | 'HOD' | 'FACULTY' | 'STUDENT' | 'PRINCIPAL' | 'DIRECTOR' | 'GUEST';
 
 export interface IUserPreferences {
   theme?: 'light' | 'dark' | 'system' | 'midnight' | 'emerald' | 'purple' | 'neutral';
@@ -24,6 +26,12 @@ export interface IUser extends LocalDocument {
   fullName: string;
   department?: LocalId;
   departmentIds?: LocalId[];
+  /**
+   * Institutional title shown on leadership account surfaces. Only meaningful
+   * for DIRECTOR accounts today (Admin > Director Management); other roles keep
+   * their role-specific profile records.
+   */
+  designation?: string;
   phoneNumber?: string;
   address?: string;
   isActive: boolean;
@@ -62,7 +70,7 @@ const UserSchema = new Schema<IUser>(
     },
     role: {
       type: String,
-      enum: ['ADMIN', 'HOD', 'FACULTY', 'STUDENT', 'PRINCIPAL'],
+      enum: ['ADMIN', 'HOD', 'FACULTY', 'STUDENT', 'PRINCIPAL', 'DIRECTOR', 'GUEST'],
       required: [true, 'Role is required'],
       index: true,
     },
@@ -87,6 +95,11 @@ const UserSchema = new Schema<IUser>(
     departmentIds: {
       type: [String],
       default: () => [],
+    },
+    designation: {
+      type: String,
+      trim: true,
+      default: 'Director',
     },
     phoneNumber: {
       type: String,
@@ -140,4 +153,5 @@ const UserSchema = new Schema<IUser>(
 
 
 
-export const User = defineModel<IUser>('User', UserSchema);
+/** Local store stays first writer; MongoUser receives opt-in write-through. */
+export const User = defineHybridModel<IUser>('User', defineModel<IUser>('User', UserSchema), MongoUser);

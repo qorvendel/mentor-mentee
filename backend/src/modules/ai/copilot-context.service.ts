@@ -129,10 +129,12 @@ export async function loadCopilotStudentContext(student: any): Promise<CopilotSt
   let mentorName = '';
   const mentorId = idOf((assignment as any)?.mentor);
   if (mentorId) {
-    const faculty = await Faculty.findById(mentorId)
-      .populate('user', 'fullName')
-      .lean()
-      .catch(() => null);
+    let faculty: any = null;
+    try {
+      faculty = await Faculty.findById(mentorId).populate('user', 'fullName').lean();
+    } catch {
+      faculty = null;
+    }
     mentorName = String((faculty as any)?.user?.fullName || (faculty as any)?.employeeId || '');
   }
 

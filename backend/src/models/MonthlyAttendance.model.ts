@@ -1,4 +1,6 @@
 import { defineModel, Schema, LocalId, type LocalDocument } from '../services/localModel.js';
+import { defineHybridModel } from '../services/mongoHybrid.js';
+import { MongoMonthlyAttendanceRecord } from '../mongodb/models/MonthlyAttendanceRecord.model.js';
 
 export interface IMonthlyAttendance extends LocalDocument {
   student: LocalId;
@@ -115,7 +117,13 @@ MonthlyAttendanceSchema.index({ department: 1, year: 1, section: 1, month: 1 });
 MonthlyAttendanceSchema.index({ student: 1, month: 1 });
 MonthlyAttendanceSchema.index({ registerNumber: 1, month: 1 });
 
-export const MonthlyAttendance = defineModel<IMonthlyAttendance>(
+/**
+ * Local JSON remains the fallback writer; the 1:1 monthly aggregate receives
+ * opt-in write-through to MongoDB. Event-level `MongoAttendanceRecord` remains
+ * available for a future per-day attendance source without changing this API.
+ */
+export const MonthlyAttendance = defineHybridModel<IMonthlyAttendance>(
   'MonthlyAttendance',
-  MonthlyAttendanceSchema
+  defineModel<IMonthlyAttendance>('MonthlyAttendance', MonthlyAttendanceSchema),
+  MongoMonthlyAttendanceRecord
 );

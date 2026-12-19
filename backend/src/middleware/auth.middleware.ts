@@ -4,6 +4,7 @@ import crypto from 'crypto';
 import { sendError } from '../utils/response.js';
 import { Role } from '../config/constants.js';
 import { isProduction } from '../config/security.js';
+import { isSessionRevoked } from '../services/session-security.service.js';
 
 /**
  * Resolve the shared JWT signing secret.
@@ -53,6 +54,10 @@ export interface AuthUser {
    * Token version for revocation. If present, must match the user's current tokenVersion.
    */
   tokenVersion?: number;
+  /** Random per-session id used by the hashed logout denylist. */
+  jti?: string;
+  /** Expiry claim added by jsonwebtoken; used to bound denylist records. */
+  exp?: number;
 }
 
 export interface AuthRequest extends Request {
@@ -77,6 +82,11 @@ export function authenticate(req: AuthRequest, res: Response, next: NextFunction
     // Enforce server-side revocation/versioning against current user state
     void (async () => {
       try {
+        // A logout writes only a hash of `jti`; compare the signed value here.
+        // Legacy tokens have no jti and are covered by the version check below.
+        if (await isSessionRevoked(decoded)) {
+          return sendError(res, 'Session expired or invalid authentication token.', 401);
+        }
         const user: any = await User.findById(decoded.id);
         if (!user) {
           return sendError(res, 'Session expired or invalid authentication token.', 401);
@@ -112,6 +122,9 @@ export function optionalAuthenticate(req: AuthRequest, _res: Response, next: Nex
     const decoded = req.authClaims || (jwt.verify(token, JWT_SECRET) as AuthUser);
     void (async () => {
       try {
+        if (await isSessionRevoked(decoded)) {
+          return next();
+        }
         const user: any = await User.findById(decoded.id);
         if (!user || !user.isActive) {
           return next();
@@ -155,6 +168,7 @@ export function optionalAuthenticate(req: AuthRequest, _res: Response, next: Nex
  */
 const PASSWORD_CHANGE_ALLOWLIST = new Set<string>([
   '/health',
+  '/health/mongodb',
   '/auth/login',
   '/auth/me',
   '/auth/change-password',
@@ -181,4 +195,47 @@ export function enforcePasswordChange(req: AuthRequest, res: Response, next: Nex
     // Invalid or expired token: let the route's own authenticate answer 401.
   }
   next();
+}
+
+/**
+ * Public Guest demo accounts are strictly read-only and isolated.
+ * - Only /auth/me, /auth/logout, and /guest/* are accessible.
+ * - All mutations are blocked except POST /auth/logout.
+ * - Prevents any access to real student/staff/admin data or management APIs.
+ */
+const GUEST_ALLOWED_PATHS = [
+  '/auth/me',
+  '/auth/logout',
+  '/guest/',
+  '/guest/dashboard',
+  '/guest/features',
+];
+
+function isGuestAllowedPath(path: string): boolean {
+  if (GUEST_ALLOWED_PATHS.includes(path)) return true;
+  return path.startsWith('/guest/');
+}
+
+export function enforceGuestReadOnly(req: AuthRequest, res: Response, next: NextFunction) {
+  const authHeader = req.headers.authorization;
+  if (!authHeader || !authHeader.startsWith('Bearer ')) return next();
+
+  const token = authHeader.split(' ')[1];
+  try {
+    const decoded = req.authClaims || (jwt.verify(token, JWT_SECRET) as AuthUser);
+    req.authClaims = decoded;
+    if (decoded.role !== 'GUEST') return next();
+  } catch {
+    return next();
+  }
+
+  if (!isGuestAllowedPath(req.path)) {
+    return sendError(res, 'Guest demo access is limited to isolated demonstration data.', 403);
+  }
+
+  const method = req.method.toUpperCase();
+  if (method === 'GET' || method === 'HEAD' || method === 'OPTIONS') return next();
+  if (method === 'POST' && req.path === '/auth/logout') return next();
+
+  return sendError(res, 'Guest demo access is read-only. This action is not permitted.', 403);
 }

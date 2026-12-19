@@ -3,7 +3,7 @@ import { AuthRequest } from '../../middleware/auth.middleware.js';
 import { sendError, sendSuccess } from '../../utils/response.js';
 import { logAudit } from '../../middleware/audit.middleware.js';
 import { Batch, Department, InternalMark, Student, Subject, User } from '../../models/index.js';
-import { ROLES } from '../../config/constants.js';
+import { ROLES, isLeadershipRole } from '../../config/constants.js';
 import {
   SUBJECT_SEMESTER_MAX,
   SUBJECT_SEMESTER_MIN,
@@ -41,7 +41,7 @@ import { sendUniversalExport, type UniversalExportTable } from '../../utils/univ
  */
 export async function resolveAuthorizedDepartmentIds(user: any): Promise<string[]> {
   if (!user) return [];
-  if (user.role === ROLES.ADMIN) return [];
+  if (isLeadershipRole(user.role)) return [];
   const ids = new Set<string>();
 
   if (Array.isArray(user.departmentIds)) {

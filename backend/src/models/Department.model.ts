@@ -1,4 +1,6 @@
-import { defineModel, getModel, Schema, LocalId, type LocalDocument } from '../services/localModel.js';
+import { defineModel, Schema, type LocalDocument } from '../services/localModel.js';
+import { defineHybridModel } from '../services/mongoHybrid.js';
+import { MongoDepartment } from '../mongodb/models/Department.model.js';
 
 export interface IDepartment extends LocalDocument {
   code: string;
@@ -33,6 +35,9 @@ const DepartmentSchema = new Schema<IDepartment>(
   }
 );
 
-
-
-export const Department = defineModel<IDepartment>('Department', DepartmentSchema);
+/** Local store stays first writer; MongoDepartment receives opt-in write-through. */
+export const Department = defineHybridModel<IDepartment>(
+  'Department',
+  defineModel<IDepartment>('Department', DepartmentSchema),
+  MongoDepartment
+);

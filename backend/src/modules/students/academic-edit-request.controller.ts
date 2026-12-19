@@ -13,7 +13,7 @@ import {
 import { sendSuccess, sendError } from '../../utils/response.js';
 import { AuthRequest } from '../../middleware/auth.middleware.js';
 import { logAudit } from '../../middleware/audit.middleware.js';
-import { ROLES } from '../../config/constants.js';
+import { ROLES, isLeadershipRole } from '../../config/constants.js';
 import {
   checkStudentAccess,
   isActiveMentorOf,
@@ -286,7 +286,7 @@ export async function listAcademicEditRequests(req: AuthRequest, res: Response) 
         .select('_id')
         .lean();
       filter.student = { $in: students.map((s: any) => s._id) };
-    } else if (req.user?.role !== ROLES.ADMIN) {
+    } else if (!isLeadershipRole(req.user?.role)) {
       return sendError(res, 'You are not authorized to view academic correction requests.', 403);
     }
 
@@ -302,7 +302,8 @@ export async function listAcademicEditRequests(req: AuthRequest, res: Response) 
 // Guard used by both review actions
 // ---------------------------------------------------------------------------
 async function loadReviewableRequest(req: AuthRequest, res: Response) {
-  if (!([ROLES.FACULTY, ROLES.HOD, ROLES.ADMIN] as string[]).includes(req.user!.role)) {
+  if (!isLeadershipRole(req.user?.role) &&
+      !([ROLES.FACULTY, ROLES.HOD] as string[]).includes(req.user!.role)) {
     sendError(res, 'Only a mentor, HOD or administrator can review academic correction requests.', 403);
     return null;
   }

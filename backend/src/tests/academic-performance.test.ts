@@ -284,7 +284,7 @@ async function main() {
       const payload: any = { semesterNumber: sem, subjectCode: code, subjectName: name };
       for (const [k, v] of Object.entries(marks)) if (v !== null) payload[k] = v;
       const res = await http('PUT', `/api/marks/student/${studentA._id.toString()}`, {
-        token: mentorAToken,
+        token: hodCseToken,
         body: payload,
       });
       assert(res.status === 200, `mark write ${code} failed: ${res.status} ${JSON.stringify(res.body)}`);
@@ -307,7 +307,7 @@ async function main() {
 
     // Student C: identical 90% across every component -> the "unchanged" case.
     const cRes = await http('PUT', `/api/marks/student/${studentC._id.toString()}`, {
-      token: mentorCToken,
+      token: hodEceToken,
       body: { semesterNumber: 3, subjectCode: 'EC8401', subjectName: 'Signals & Systems', ia1: 45, ia2: 45, endSem: 90 },
     });
     assert(cRes.status === 200, `mark write EC8401 failed: ${JSON.stringify(cRes.body)}`);

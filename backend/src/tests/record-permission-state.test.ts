@@ -116,7 +116,7 @@ check(
 console.log('\nMentor permissions per state');
 // ---------------------------------------------------------------------------
 {
-  for (const role of [ROLES.FACULTY, ROLES.HOD, ROLES.ADMIN]) {
+  for (const role of [ROLES.FACULTY, ROLES.HOD, ROLES.ADMIN, ROLES.DIRECTOR]) {
     check(`${role} can review a PENDING record`, deriveRecordPermissions('Pending', role).canReview === true);
     check(`${role} can confirm a SUBMITTED record`, deriveRecordPermissions('Submitted', role).canConfirm === true);
     check(
@@ -138,7 +138,7 @@ check(
 console.log('\nA mentor is never given the owner\'s capabilities');
 // ---------------------------------------------------------------------------
 {
-  for (const role of [ROLES.FACULTY, ROLES.HOD, ROLES.ADMIN]) {
+  for (const role of [ROLES.FACULTY, ROLES.HOD, ROLES.ADMIN, ROLES.DIRECTOR]) {
     for (const state of RECORD_STATES) {
       const p = deriveRecordPermissions(state, role);
       check(
@@ -220,6 +220,8 @@ console.log('\nA non-mentor can never transition');
   }
   check('HOD counts as a mentor', isMentorRole(ROLES.HOD));
   check('ADMIN counts as a mentor', isMentorRole(ROLES.ADMIN));
+  check('DIRECTOR counts as a mentor', isMentorRole(ROLES.DIRECTOR));
+  check('PRINCIPAL remains read-only, not a mentor', isMentorRole(ROLES.PRINCIPAL) === false);
   check('a null role is not a mentor', isMentorRole(null) === false);
 }
 
@@ -265,6 +267,10 @@ console.log('\nCONFIRMED is terminal');
   check(
     'an admin cannot reopen a confirmed record',
     canTransition('Verified', 'Rejected', ROLES.ADMIN) === false
+  );
+  check(
+    'a director cannot reopen a confirmed record',
+    canTransition('Verified', 'Rejected', ROLES.DIRECTOR) === false
   );
 }
 

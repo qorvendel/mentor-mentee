@@ -120,7 +120,7 @@ const TRANSITIONS: ReadonlyArray<{
 ];
 
 /** Mentor-side roles, which act as the mentor of record. */
-const MENTOR_ROLES: readonly Role[] = [ROLES.FACULTY, ROLES.HOD, ROLES.ADMIN];
+const MENTOR_ROLES: readonly Role[] = [ROLES.FACULTY, ROLES.HOD, ROLES.ADMIN, ROLES.DIRECTOR];
 
 export function isMentorRole(role: Role | string | undefined | null): boolean {
   return !!role && MENTOR_ROLES.includes(role as Role);

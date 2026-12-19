@@ -1,4 +1,6 @@
-import { defineModel, getModel, Schema, LocalId, type LocalDocument } from '../services/localModel.js';
+import { defineModel, Schema, LocalId, type LocalDocument } from '../services/localModel.js';
+import { defineHybridModel } from '../services/mongoHybrid.js';
+import { MongoAuditLog } from '../mongodb/models/AuditLog.model.js';
 
 export interface IAuditLog extends LocalDocument {
   user?: LocalId;
@@ -62,4 +64,9 @@ const AuditLogSchema = new Schema<IAuditLog>(
 // Index
 AuditLogSchema.index({ createdAt: -1 });
 
-export const AuditLog = defineModel<IAuditLog>('AuditLog', AuditLogSchema);
+/** Local store stays first writer; MongoAuditLog receives opt-in write-through. */
+export const AuditLog = defineHybridModel<IAuditLog>(
+  'AuditLog',
+  defineModel<IAuditLog>('AuditLog', AuditLogSchema),
+  MongoAuditLog
+);
