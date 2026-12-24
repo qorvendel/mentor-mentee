@@ -179,7 +179,7 @@ export const LeaderboardView: React.FC<{
   const [currentPage, setCurrentPage] = useState(1);
   const pendingScrollSelfRef = useRef(false);
 
-  const load = useCallback(async (params?: { q?: string; department?: string }) => {
+  const load = useCallback(async (params?: { q?: string; department?: string; page?: number; limit?: number }) => {
     setError(null);
     setRetrying(true);
     try {
@@ -193,18 +193,50 @@ export const LeaderboardView: React.FC<{
   }, []);
 
   useEffect(() => {
-    const t = setTimeout(() => setQuery(searchInput.trim()), 300);
+    const trimmed = searchInput.trim();
+    if (trimmed === query) return;
+    const t = setTimeout(() => setQuery(trimmed), 300);
     return () => clearTimeout(t);
-  }, [searchInput]);
+  }, [searchInput, query]);
 
+  const prevFilterRef = useRef({ query, department });
   useEffect(() => {
-    setCurrentPage(1);
-    void load({ q: query || undefined, department: department || undefined });
-  }, [load, query, department]);
+    const changedFilter =
+      prevFilterRef.current.query !== query || prevFilterRef.current.department !== department;
+    if (changedFilter) {
+      prevFilterRef.current = { query, department };
+      if (currentPage !== 1) {
+        setCurrentPage(1);
+        return;
+      }
+    }
+    void load({
+      q: query || undefined,
+      department: department || undefined,
+      page: currentPage,
+      limit: PAGE_SIZE,
+    });
+  }, [load, query, department, currentPage]);
 
   const entries: LeaderboardEntry[] = data?.entries ?? [];
+  const serverSummary = data?.summary;
+  const serverPagination = data?.pagination;
 
   const derived = useMemo(() => {
+    if (serverSummary) {
+      return {
+        totalPointsAwarded: serverSummary.totalPointsAwarded,
+        scorersCount: serverSummary.scorersCount,
+        podium: serverSummary.podium,
+        leaderPoints: serverSummary.leaderPoints,
+        hasStudents: (serverPagination?.total ?? entries.length) > 0,
+        hasVerifiedPoints: (data?.verifiedAchievements ?? 0) > 0,
+        categoryTotals: serverSummary.categoryTotals,
+        meIndex: serverSummary.meIndex,
+        meEntry: serverSummary.meEntry,
+      };
+    }
+
     const totalPointsAwarded = entries.reduce((sum, e) => sum + (Number(e.totalPoints) || 0), 0);
     const scorers = entries.filter((e) => e.totalPoints > 0);
     const podium = entries.filter((e) => e.achievementCount > 0).slice(0, 3);
@@ -237,7 +269,7 @@ export const LeaderboardView: React.FC<{
 
     return {
       totalPointsAwarded,
-      scorers,
+      scorersCount: scorers.length,
       podium,
       leaderPoints,
       hasStudents,
@@ -246,12 +278,13 @@ export const LeaderboardView: React.FC<{
       meIndex,
       meEntry,
     };
-  }, [data, entries]);
+  }, [data, entries, serverSummary, serverPagination]);
 
-  const totalPages = Math.max(1, Math.ceil(entries.length / PAGE_SIZE));
-  const safePage = Math.min(currentPage, totalPages);
+  const totalMatched = serverPagination?.total ?? entries.length;
+  const totalPages = serverPagination?.pages ?? Math.max(1, Math.ceil(totalMatched / PAGE_SIZE));
+  const safePage = serverPagination ? Math.min(serverPagination.page, totalPages) : Math.min(currentPage, totalPages);
   const pageStart = (safePage - 1) * PAGE_SIZE;
-  const pageEntries = entries.slice(pageStart, pageStart + PAGE_SIZE);
+  const pageEntries = serverPagination ? entries : entries.slice(pageStart, pageStart + PAGE_SIZE);
 
   // When a student triggers "Jump to Your Row", switch page first and scroll once the row is mounted.
   useEffect(() => {
@@ -274,7 +307,7 @@ export const LeaderboardView: React.FC<{
             <button
               type="button"
               className="btn btn-secondary btn-sm"
-              onClick={() => void load({ q: query || undefined, department: department || undefined })}
+              onClick={() => void load({ q: query || undefined, department: department || undefined, page: safePage, limit: PAGE_SIZE })}
               disabled={retrying}
             >
               {retrying ? 'Retrying...' : 'Retry'}
@@ -289,7 +322,7 @@ export const LeaderboardView: React.FC<{
 
   const {
     totalPointsAwarded,
-    scorers,
+    scorersCount,
     podium,
     leaderPoints,
     hasStudents,
@@ -361,7 +394,7 @@ export const LeaderboardView: React.FC<{
     ? Math.min(100, Math.max(data.me.totalPoints > 0 ? 4 : 0, (data.me.totalPoints / leaderPoints) * 100))
     : 0;
   const staffScorerPct = data.totalStudents > 0
-    ? Math.min(100, Math.max(scorers.length > 0 ? 4 : 0, (scorers.length / data.totalStudents) * 100))
+    ? Math.min(100, Math.max(scorersCount > 0 ? 4 : 0, (scorersCount / data.totalStudents) * 100))
     : 0;
 
   return (
@@ -447,13 +480,13 @@ export const LeaderboardView: React.FC<{
                 </span>
               </span>
               <span className="lb-leader-bar-ratio">
-                <strong>{scorers.length}</strong> / {data.totalStudents} active
+                <strong>{scorersCount}</strong> / {data.totalStudents} active
               </span>
             </div>
             <div
               className="lb-leader-track"
               role="img"
-              aria-label={`${scorers.length} of ${data.totalStudents} students with verified points`}
+              aria-label={`${scorersCount} of ${data.totalStudents} students with verified points`}
             >
               <div
                 className="lb-leader-fill"
@@ -701,9 +734,9 @@ export const LeaderboardView: React.FC<{
             </h2>
             <p className="lb-section-sub" role="status">
               {filtering
-                ? `Showing ${entries.length} of ${data.totalStudents} students in scope — ranks stay scope-wide.`
+                ? `Showing ${totalMatched} of ${data.totalStudents} students in scope — ranks stay scope-wide.`
                 : hasVerifiedPoints
-                  ? `Showing ${entries.length} ${entries.length === 1 ? 'student' : 'students'} ranked by server-verified points.`
+                  ? `Showing ${totalMatched} ${totalMatched === 1 ? 'student' : 'students'} ranked by server-verified points.`
                   : 'No verified points yet — every student in scope is listed at 0 points.'}
             </p>
           </div>
@@ -856,8 +889,8 @@ export const LeaderboardView: React.FC<{
             {totalPages > 1 && (
               <nav className="lb-pagination" aria-label="Leaderboard pages">
                 <span className="lb-pagination-summary">
-                  Showing {pageStart + 1}–{Math.min(pageStart + PAGE_SIZE, entries.length)} of{' '}
-                  {entries.length} students
+                  Showing {pageStart + 1}–{Math.min(pageStart + pageEntries.length, totalMatched)} of{' '}
+                  {totalMatched} students
                 </span>
                 <div className="lb-pagination-buttons">
                   <button

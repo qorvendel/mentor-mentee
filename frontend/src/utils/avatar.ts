@@ -47,6 +47,12 @@ export function getAvatarColor(role?: string, name?: string): { background: stri
         color: '#FFFFFF',
         border: 'rgba(147, 197, 253, 0.4)',
       };
+    case 'DIRECTOR':
+      return {
+        background: 'linear-gradient(135deg, #0F766E 0%, #0D9488 100%)',
+        color: '#FFFFFF',
+        border: 'rgba(153, 246, 228, 0.4)',
+      };
     case 'HOD':
       return {
         background: 'linear-gradient(135deg, #064E3B 0%, #059669 100%)',

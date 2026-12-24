@@ -118,6 +118,16 @@ async function resolveActionScope(
           canManage: true,
         },
       };
+    case ROLES.DIRECTOR:
+      return {
+        studentFilter: {},
+        scope: {
+          role: 'DIRECTOR',
+          label: 'Institution-wide',
+          description: 'Every counselling action across all departments.',
+          canManage: true,
+        },
+      };
     case ROLES.PRINCIPAL:
       return {
         studentFilter: {},

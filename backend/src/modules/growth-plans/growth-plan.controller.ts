@@ -93,6 +93,16 @@ async function resolveGoalScope(
           canManage: true,
         },
       };
+    case ROLES.DIRECTOR:
+      return {
+        studentFilter: {},
+        scope: {
+          role: 'DIRECTOR',
+          label: 'Institution-wide',
+          description: 'Every growth-plan goal across all departments.',
+          canManage: true,
+        },
+      };
     case ROLES.PRINCIPAL:
       return {
         studentFilter: {},

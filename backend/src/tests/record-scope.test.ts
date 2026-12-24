@@ -69,7 +69,7 @@ describe('department / academic-year scope utility', () => {
     );
   });
 
-  it('pins HOD scopes to the token department and keeps Admin scopes open', async () => {
+  it('pins HOD scopes to the token department and keeps leadership scopes open', async () => {
     await connectDB();
     const dept: any = await models.Department.create({ name: 'Computer Science', code: 'CSE' });
     const foreign: any = await models.Department.create({ name: 'Electronics', code: 'ECE' });
@@ -81,6 +81,14 @@ describe('department / academic-year scope utility', () => {
     const adminUser: any = {
       id: 'u2', username: 'admin', role: 'ADMIN', email: 'admin@test', fullName: 'Admin',
       departmentId: null,
+    };
+    const principalUser: any = {
+      id: 'u3', username: 'principal', role: 'PRINCIPAL', email: 'principal@test',
+      fullName: 'Principal', departmentId: null,
+    };
+    const directorUser: any = {
+      id: 'u4', username: 'director', role: 'DIRECTOR', email: 'director@test',
+      fullName: 'Director', departmentId: null,
     };
 
     const hodScope = await scope.resolveRecordScope(hodUser, {});
@@ -106,6 +114,18 @@ describe('department / academic-year scope utility', () => {
 
     const adminScope = await scope.resolveRecordScope(adminUser, { departmentCode: 'ECE', academicYear: '2027-2028' });
     assert.deepEqual(adminScope, { departmentCode: 'ECE', academicYear: '2027-2028' });
+
+    const principalScope = await scope.resolveRecordScope(principalUser, {
+      departmentCode: 'ECE',
+      academicYear: '2027-2028',
+    });
+    assert.deepEqual(principalScope, { departmentCode: 'ECE', academicYear: '2027-2028' });
+
+    const directorScope = await scope.resolveRecordScope(directorUser, {
+      departmentCode: 'ECE',
+      academicYear: '2027-2028',
+    });
+    assert.deepEqual(directorScope, { departmentCode: 'ECE', academicYear: '2027-2028' });
   });
 
   it('writes only valid, explicit scope fields', () => {

@@ -25,8 +25,12 @@ router.put('/permission', authorize(ROLES.ADMIN), updateMarkEntryPermission);
 
 // ---- Academic Performance Intelligence (read-only, scope enforced per student)
 // Registered BEFORE the generic /student/:studentId read so the more specific
-// path is unambiguous. Same loadAccessibleStudent authorisation as the read below.
-router.get('/student/:studentId/performance', getStudentPerformance);
+// path is unambiguous. Same role & loadAccessibleStudent authorisation as the read below.
+router.get(
+  '/student/:studentId/performance',
+  authorize(ROLES.ADMIN, ROLES.HOD, ROLES.FACULTY, ROLES.STUDENT),
+  getStudentPerformance
+);
 
 // ---- Institutional Marks Overview (Admin, Principal, HOD view-only) ----
 router.get(
@@ -36,7 +40,11 @@ router.get(
 );
 
 // ---- Subject-wise internal marks (scope enforced per student in the handler) ----
-router.get('/student/:studentId', getInternalMarks);
+router.get(
+  '/student/:studentId',
+  authorize(ROLES.ADMIN, ROLES.HOD, ROLES.FACULTY, ROLES.STUDENT),
+  getInternalMarks
+);
 router.put(
   '/student/:studentId',
   authorize(ROLES.HOD, ROLES.ADMIN),

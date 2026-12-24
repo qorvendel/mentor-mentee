@@ -469,13 +469,17 @@ export async function exportMentorMenteesExcel(req: AuthRequest, res: Response) 
         const fac = await Faculty.findOne({ user: req.user.id });
         if (fac) targetMentorId = fac._id.toString();
       }
-    } else if (req.user?.role === ROLES.ADMIN || req.user?.role === ROLES.HOD) {
+    } else if (
+      req.user?.role === ROLES.ADMIN ||
+      req.user?.role === ROLES.DIRECTOR ||
+      req.user?.role === ROLES.HOD
+    ) {
       const queryMentorId = req.query.mentorId as string;
       if (queryMentorId) {
         targetMentorId = queryMentorId;
       } else if (req.user.facultyId) {
         targetMentorId = req.user.facultyId;
-      } else if (req.user.role === ROLES.ADMIN) {
+      } else if (req.user.role === ROLES.ADMIN || req.user.role === ROLES.DIRECTOR) {
         targetMentorId = 'ALL';
       } else {
         const fac = await Faculty.findOne({ user: req.user.id });
@@ -594,7 +598,7 @@ export async function exportMentorMenteesExcel(req: AuthRequest, res: Response) 
 
       return await sendUniversalExport(res, table, format, 'Mentor_Mentees_Roster');
     }
-    const result = await generateMentorMenteesExcel(targetMentorId, scope.academicYear, {
+    const result = await generateMentorMenteesExcel(String(targetMentorId), scope.academicYear || undefined, {
       assignmentFilter,
       studentFilter,
     });

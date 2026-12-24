@@ -355,6 +355,35 @@ export function calculateArrearStatistics(
 }
 
 /**
+ * Fast exact guard for list/dashboard loops: returns true when a student or any
+ * of their semester rows carries arrear/clearance data that `calculateArrearStatistics`
+ * could turn into active, historical, or cleared counts. When false, the exact
+ * result is guaranteed to be all zeros with statusLabel `'Clear'`.
+ */
+export function hasPotentialArrearRecords(
+  semesters: any[] | undefined,
+  studentClearedSubjects: IClearedSubjectItem[] | undefined = [],
+  savedArrearHistory: any[] | undefined = []
+): boolean {
+  if (Array.isArray(studentClearedSubjects) && studentClearedSubjects.length > 0) return true;
+  if (Array.isArray(savedArrearHistory) && savedArrearHistory.length > 0) return true;
+  if (!Array.isArray(semesters) || semesters.length === 0) return false;
+  for (let i = 0; i < semesters.length; i++) {
+    const sem = semesters[i];
+    if (!sem) continue;
+    const count = Number(sem.arrearsCount ?? sem.arrears_count ?? 0);
+    if (Number.isFinite(count) && count > 0) return true;
+    const subjects = sem.arrearsSubjects ?? sem.arrears_subjects;
+    if (typeof subjects === 'string' && subjects.trim() !== '') return true;
+    const details = sem.arrearSubjectDetails ?? sem.arrear_subject_details;
+    if (Array.isArray(details) && details.length > 0) return true;
+    const cleared = sem.clearedSubjects ?? sem.cleared_subjects;
+    if (Array.isArray(cleared) && cleared.length > 0) return true;
+  }
+  return false;
+}
+
+/**
  * The only sanctioned label for a student's overall arrear state.
  * Rejects "ALL CLEAR" / "N ARREAR(S)" / "Clear / Regular" style strings.
  */

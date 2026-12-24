@@ -1,9 +1,10 @@
 import React, { Suspense, useEffect, useState } from 'react';
-import { Routes, Route, useNavigate } from 'react-router-dom';
+import { Routes, Route, Navigate, useNavigate } from 'react-router-dom';
 import { useAuth } from './context/AuthContext';
 import { useFeatureFlags } from './context/FeatureFlagsContext';
 import { LoginPage } from './pages/auth/LoginPage';
 import { ChangePasswordPage } from './pages/auth/ChangePasswordPage';
+import { LandingPage } from './pages/public/LandingPage';
 import { Navbar } from './components/common/Navbar';
 import { Sidebar, getNavLabel, hasNavItem, isFiveDomainNavKey } from './components/common/Sidebar';
 import { PwaInstallBanner } from './components/common/PwaInstallBanner';
@@ -13,6 +14,9 @@ import { AccessDeniedState } from './pages/error/AccessDeniedState';
 import { SessionExpiredState } from './pages/error/SessionExpiredState';
 import { ServerErrorState } from './pages/error/ServerErrorState';
 import { NetworkErrorState } from './pages/error/NetworkErrorState';
+import { MaintenancePage } from './pages/maintenance/MaintenancePage';
+import { MAINTENANCE_MODE_EVENT } from './api/client';
+import { api } from './api/client';
 import { getProfileCompletion } from './utils/profileCompletion';
 
 /**
@@ -58,6 +62,30 @@ const AboutUsPage = React.lazy(() =>
 const ProfileSettingsPage = React.lazy(() =>
   import('./pages/settings/ProfileSettingsPage').then((m) => ({ default: m.ProfileSettingsPage }))
 );
+const GuestLayout = React.lazy(() =>
+  import('./components/guest/GuestLayout').then((m) => ({ default: m.GuestLayout }))
+);
+const GuestDashboard = React.lazy(() =>
+  import('./pages/guest/GuestDashboard').then((m) => ({ default: m.GuestDashboard }))
+);
+const DeveloperDashboard = React.lazy(() =>
+  import('./pages/platform-developer/DeveloperDashboard').then((m) => ({ default: m.DeveloperDashboard }))
+);
+const AboutSystemPage = React.lazy(() =>
+  import('./pages/guest/AboutSystemPage').then((m) => ({ default: m.AboutSystemPage }))
+);
+const MentoringProcessPage = React.lazy(() =>
+  import('./pages/guest/MentoringProcessPage').then((m) => ({ default: m.MentoringProcessPage }))
+);
+const KeyFeaturesPage = React.lazy(() =>
+  import('./pages/guest/KeyFeaturesPage').then((m) => ({ default: m.KeyFeaturesPage }))
+);
+const DocumentsGuidesPage = React.lazy(() =>
+  import('./pages/guest/DocumentsGuidesPage').then((m) => ({ default: m.DocumentsGuidesPage }))
+);
+const ContactUsPage = React.lazy(() =>
+  import('./pages/guest/ContactUsPage').then((m) => ({ default: m.ContactUsPage }))
+);
 
 /** Shared fallback while a code-split portal chunk is being fetched. */
 const PortalFallback: React.FC = () => (
@@ -89,6 +117,14 @@ export const App: React.FC = () => {
   const [currentTab, setCurrentTab] = useState<string>('overview');
   const [justCompletedProfile, setJustCompletedProfile] = useState<boolean>(false);
   const [isSidebarOpen, setIsSidebarOpen] = useState<boolean>(false);
+  const [maintenanceConfig, setMaintenanceConfig] = useState<{
+    enabled: boolean;
+    title: string;
+    message: string;
+    eta: string | null;
+    contact: string | null;
+    updatedAt: string | null;
+  } | null>(null);
 
   // Keep the Principal on a valid read-only tab: the app-wide default `overview`
   // is not part of the Principal's surface, so normalise it to the college
@@ -100,6 +136,7 @@ export const App: React.FC = () => {
       user?.role === 'PRINCIPAL' &&
       !currentTab.startsWith('mentoring-') &&
       currentTab !== 'internal-marks' &&
+      currentTab !== 'placement-readiness-control' &&
       currentTab !== 'snh-overview' &&
       currentTab !== 'notifications'
     ) {
@@ -109,19 +146,30 @@ export const App: React.FC = () => {
 
   // The ADMIN portal no longer exposes a mentoring menu (nor Early Warning /
   // AI Mentor Copilot), so an admin must never be left sitting on one of those
-  // surfaces — e.g. a tab carried over from a previous session in the same
+  // surfaces â€” e.g. a tab carried over from a previous session in the same
   // browser. Any hidden tab the admin's own navigation does not offer falls
   // back to the Admin Dashboard. This is UI-route consistency only: the
   // backend authorisation for those endpoints is unchanged. (Institution
   // Analytics keeps its `mentoring-analytics` key and is left untouched.)
   useEffect(() => {
-    if (user?.role !== 'ADMIN') return;
+    if (user?.role !== 'ADMIN' && user?.role !== 'DIRECTOR') return;
+    const role = user.role;
     const hiddenMentoringTab =
-      currentTab.startsWith('mentoring-') && !hasNavItem('ADMIN', currentTab);
+      currentTab.startsWith('mentoring-') && !hasNavItem(role, currentTab);
     const hiddenAdminTab =
-      (currentTab === 'early-warning' || currentTab === 'ai-copilot') &&
-      !hasNavItem('ADMIN', currentTab);
+      (currentTab === 'early-warning' || currentTab === 'ai-copilot' ||
+        currentTab === 'director-management') &&
+      !hasNavItem(role, currentTab);
     if (hiddenMentoringTab || hiddenAdminTab) {
+      setCurrentTab('overview');
+    }
+  }, [user?.role, currentTab]);
+
+  // Keep PLATFORM_DEVELOPER on one of its 8 valid Developer Console tabs so a
+  // stale tab carried over from another role in the same browser cannot strand it.
+  useEffect(() => {
+    if (user?.role !== 'PLATFORM_DEVELOPER') return;
+    if (!hasNavItem('PLATFORM_DEVELOPER', currentTab)) {
       setCurrentTab('overview');
     }
   }, [user?.role, currentTab]);
@@ -136,15 +184,66 @@ export const App: React.FC = () => {
     }
   }, [fiveDomainMentoringEnabled, currentTab]);
 
+  // Maintenance mode listener: any business API returning 503 while
+  // maintenance is ON routes the user to the Maintenance Page. The Maintenance
+  // Page itself never triggers this event, so there is no redirect loop.
+  useEffect(() => {
+    let mounted = true;
+    const onMaintenanceMode = () => {
+      if (mounted && window.location.pathname !== '/maintenance') {
+        navigate('/maintenance', { replace: true });
+      }
+    };
+    window.addEventListener(MAINTENANCE_MODE_EVENT, onMaintenanceMode);
+    return () => {
+      mounted = false;
+      window.removeEventListener(MAINTENANCE_MODE_EVENT, onMaintenanceMode);
+    };
+  }, [navigate]);
+
+  // Proactive maintenance check: once the session is known, every
+  // non-administrator user is kept off the dashboard while maintenance is ON.
+  // Admin always bypasses and keeps full access. This runs once per auth
+  // change and never repeats unnecessarily.
+  useEffect(() => {
+    let mounted = true;
+    const checkMaintenance = async () => {
+      if (!mounted || !isAuthenticated || !user) return;
+      if (user.role === 'ADMIN') return; // Admin always bypasses maintenance.
+      try {
+        const res = await api.maintenance.getStatus();
+        if (
+          mounted &&
+          res.success &&
+          res.data?.enabled &&
+          window.location.pathname !== '/maintenance'
+        ) {
+          setMaintenanceConfig(res.data);
+          navigate('/maintenance', { replace: true });
+        }
+      } catch {
+        // If the status endpoint is unreachable, leave the current view alone;
+        // the API client's 503 handler surfaces maintenance on the next call.
+      }
+    };
+    void checkMaintenance();
+    return () => {
+      mounted = false;
+    };
+  }, [isAuthenticated, user, navigate]);
+
+  const isGuest = user?.role === 'GUEST';
+
   // Resolve the active role portal here, above every conditional return, so the
   // hook order is identical on every render. Previously this `useMemo` sat after
   // the loading / unauthenticated / password-change / profile-completion gates,
   // which meant it was skipped on the first render (isLoading === true) and then
-  // became an extra hook once loading finished — React's "Rendered more hooks
+  // became an extra hook once loading finished â€” React's "Rendered more hooks
   // than during the previous render" error.
   const renderDashboardByRole = React.useMemo(() => {
     switch (user?.role) {
       case 'ADMIN':
+      case 'DIRECTOR':
         return <AdminDashboard currentTab={currentTab} onSelectTab={setCurrentTab} />;
       case 'PRINCIPAL':
         return <PrincipalDashboard currentTab={currentTab} onSelectTab={setCurrentTab} />;
@@ -160,6 +259,10 @@ export const App: React.FC = () => {
             justCompleted={justCompletedProfile}
           />
         );
+      case 'GUEST':
+        return <GuestDashboard />;
+      case 'PLATFORM_DEVELOPER':
+        return <DeveloperDashboard currentTab={currentTab} onSelectTab={setCurrentTab} />;
       default:
         return <AccessDeniedState onGoDashboard={() => navigate('/')} />;
     }
@@ -185,14 +288,16 @@ export const App: React.FC = () => {
     return (
       <>
         <Routes>
-          <Route path="/" element={<LoginPage />} />
+          <Route path="/" element={<LandingPage />} />
           <Route path="/login" element={<LoginPage />} />
+          <Route path="/guest/*" element={<Navigate to="/login" replace />} />
           <Route path="/session-expired" element={<SessionExpiredState onLoginAgain={() => navigate('/login')} />} />
           <Route path="/401" element={<SessionExpiredState onLoginAgain={() => navigate('/login')} />} />
           <Route path="/403" element={<AccessDeniedState onGoDashboard={() => navigate('/login')} />} />
           <Route path="/500" element={<ServerErrorState onRetry={() => window.location.reload()} />} />
           <Route path="/network-error" element={<NetworkErrorState onRetry={() => window.location.reload()} />} />
-          <Route path="*" element={<NotFoundPage onGoDashboard={() => navigate('/login')} onGoBack={() => navigate('/login')} />} />
+          <Route path="/maintenance" element={<MaintenancePage onGoDashboard={() => navigate('/login')} />} />
+          <Route path="*" element={<Navigate to="/login" replace />} />
         </Routes>
         <PwaInstallBanner />
       </>
@@ -268,6 +373,47 @@ export const App: React.FC = () => {
     );
   }
 
+  if (isGuest) {
+    return (
+      <>
+        <Suspense fallback={<DashboardSkeleton />}>
+          <Routes>
+            <Route path="/" element={<Navigate to="/guest/dashboard" replace />} />
+            <Route path="/login" element={<Navigate to="/guest/dashboard" replace />} />
+            <Route path="/guest" element={<GuestLayout />}>
+              <Route index element={<Navigate to="/guest/dashboard" replace />} />
+              <Route path="dashboard" element={<GuestDashboard />} />
+              <Route path="about" element={<AboutSystemPage />} />
+              <Route path="mentoring-process" element={<MentoringProcessPage />} />
+              <Route path="features" element={<KeyFeaturesPage />} />
+              <Route path="documents" element={<DocumentsGuidesPage />} />
+              <Route path="contact" element={<ContactUsPage />} />
+              <Route path="*" element={<Navigate to="/guest/dashboard" replace />} />
+            </Route>
+            <Route path="/dashboard" element={<AccessDeniedState onGoDashboard={() => navigate('/guest/dashboard')} />} />
+            <Route path="/admin/*" element={<AccessDeniedState onGoDashboard={() => navigate('/guest/dashboard')} />} />
+            <Route path="/principal/*" element={<AccessDeniedState onGoDashboard={() => navigate('/guest/dashboard')} />} />
+            <Route path="/director/*" element={<AccessDeniedState onGoDashboard={() => navigate('/guest/dashboard')} />} />
+            <Route path="/hod/*" element={<AccessDeniedState onGoDashboard={() => navigate('/guest/dashboard')} />} />
+            <Route path="/faculty/*" element={<AccessDeniedState onGoDashboard={() => navigate('/guest/dashboard')} />} />
+            <Route path="/student/*" element={<AccessDeniedState onGoDashboard={() => navigate('/guest/dashboard')} />} />
+            <Route path="/students/:id" element={<AccessDeniedState onGoDashboard={() => navigate('/guest/dashboard')} />} />
+            <Route path="/mentor/:id" element={<AccessDeniedState onGoDashboard={() => navigate('/guest/dashboard')} />} />
+            <Route path="/profile-settings" element={<AccessDeniedState onGoDashboard={() => navigate('/guest/dashboard')} />} />
+            <Route path="/settings" element={<AccessDeniedState onGoDashboard={() => navigate('/guest/dashboard')} />} />
+            <Route path="/session-expired" element={<SessionExpiredState onLoginAgain={() => navigate('/login')} />} />
+            <Route path="/401" element={<SessionExpiredState onLoginAgain={() => navigate('/login')} />} />
+            <Route path="/403" element={<AccessDeniedState onGoDashboard={() => navigate('/guest/dashboard')} />} />
+            <Route path="/500" element={<ServerErrorState onRetry={() => window.location.reload()} />} />
+            <Route path="/network-error" element={<NetworkErrorState onRetry={() => window.location.reload()} />} />
+            <Route path="*" element={<Navigate to="/guest/dashboard" replace />} />
+          </Routes>
+        </Suspense>
+        <PwaInstallBanner />
+      </>
+    );
+  }
+
   const MainDashboardLayout = (
     <div
       className="app-container platform-app"
@@ -281,7 +427,7 @@ export const App: React.FC = () => {
         onToggleSidebar={() => setIsSidebarOpen(!isSidebarOpen)}
         isSidebarOpen={isSidebarOpen}
         pageLabel={getNavLabel(user?.role, currentTab)}
-        onOpenNotifications={() => setCurrentTab('notifications')}
+        onOpenNotifications={user?.role === 'PLATFORM_DEVELOPER' ? undefined : () => setCurrentTab('notifications')}
       />
       <div style={{ display: 'flex', flex: 1, position: 'relative' }}>
         <Sidebar
@@ -306,27 +452,32 @@ export const App: React.FC = () => {
     <>
       <Routes>
         <Route path="/" element={MainDashboardLayout} />
-      <Route path="/dashboard" element={MainDashboardLayout} />
+        <Route path="/dashboard" element={MainDashboardLayout} />
+        <Route path="/login" element={<Navigate to="/" replace />} />
 
       {/* Direct routes for student & mentor detail views */}
       <Route
         path="/students/:id"
         element={
-          <DirectRouteShell pageLabel="Student Details">
-            <Suspense fallback={<DashboardSkeleton />}>
-              <StudentRouteView />
-            </Suspense>
-          </DirectRouteShell>
+          isGuest ? <AccessDeniedState onGoDashboard={() => navigate('/')} /> : (
+            <DirectRouteShell pageLabel="Student Details">
+              <Suspense fallback={<DashboardSkeleton />}>
+                <StudentRouteView />
+              </Suspense>
+            </DirectRouteShell>
+          )
         }
       />
       <Route
         path="/mentor/:id"
         element={
-          <DirectRouteShell pageLabel="Faculty Mentor Details">
-            <Suspense fallback={<DashboardSkeleton />}>
-              <MentorViewWrapper />
-            </Suspense>
-          </DirectRouteShell>
+          isGuest ? <AccessDeniedState onGoDashboard={() => navigate('/')} /> : (
+            <DirectRouteShell pageLabel="Faculty Mentor Details">
+              <Suspense fallback={<DashboardSkeleton />}>
+                <MentorViewWrapper />
+              </Suspense>
+            </DirectRouteShell>
+          )
         }
       />
 
@@ -344,25 +495,29 @@ export const App: React.FC = () => {
         }
       />
 
-      {/* Profile Settings — accessible to every authenticated role */}
+      {/* Profile Settings - accessible to authenticated non-guest roles */}
       <Route
         path="/profile-settings"
         element={
-          <DirectRouteShell pageLabel="Profile Settings">
-            <Suspense fallback={<DashboardSkeleton />}>
-              <ProfileSettingsPage />
-            </Suspense>
-          </DirectRouteShell>
+          isGuest ? <AccessDeniedState onGoDashboard={() => navigate('/')} /> : (
+            <DirectRouteShell pageLabel="Profile Settings">
+              <Suspense fallback={<DashboardSkeleton />}>
+                <ProfileSettingsPage />
+              </Suspense>
+            </DirectRouteShell>
+          )
         }
       />
       <Route
         path="/settings"
         element={
-          <DirectRouteShell pageLabel="Profile Settings">
-            <Suspense fallback={<DashboardSkeleton />}>
-              <ProfileSettingsPage />
-            </Suspense>
-          </DirectRouteShell>
+          isGuest ? <AccessDeniedState onGoDashboard={() => navigate('/')} /> : (
+            <DirectRouteShell pageLabel="Profile Settings">
+              <Suspense fallback={<DashboardSkeleton />}>
+                <ProfileSettingsPage />
+              </Suspense>
+            </DirectRouteShell>
+          )
         }
       />
 
@@ -376,6 +531,10 @@ export const App: React.FC = () => {
         element={user?.role === 'PRINCIPAL' ? MainDashboardLayout : <AccessDeniedState onGoDashboard={() => navigate('/')} />}
       />
       <Route
+        path="/director/*"
+        element={user?.role === 'DIRECTOR' ? MainDashboardLayout : <AccessDeniedState onGoDashboard={() => navigate('/')} />}
+      />
+      <Route
         path="/hod/*"
         element={user?.role === 'HOD' ? MainDashboardLayout : <AccessDeniedState onGoDashboard={() => navigate('/')} />}
       />
@@ -387,6 +546,10 @@ export const App: React.FC = () => {
         path="/student/*"
         element={user?.role === 'STUDENT' ? MainDashboardLayout : <AccessDeniedState onGoDashboard={() => navigate('/')} />}
       />
+      <Route
+        path="/guest/*"
+        element={isGuest ? <GuestDashboard /> : <AccessDeniedState onGoDashboard={() => navigate('/')} />}
+      />
 
       {/* Explicit Error Pages (Section 4) */}
       <Route path="/session-expired" element={<SessionExpiredState onLoginAgain={() => navigate('/login')} />} />
@@ -397,14 +560,23 @@ export const App: React.FC = () => {
       <Route path="/500" element={<ServerErrorState onRetry={() => window.location.reload()} />} />
       <Route path="/network-error" element={<NetworkErrorState onRetry={() => window.location.reload()} />} />
 
+      {/* Maintenance Page - reachable by every authenticated role. */}
+      <Route
+        path="/maintenance"
+        element={<MaintenancePage onGoDashboard={() => navigate('/')} />}
+      />
+
       {/* Catch-all 404 Route (Requirement 14) */}
         <Route path="*" element={<NotFoundPage onGoDashboard={() => navigate('/')} onGoBack={() => navigate(-1)} />} />
       </Routes>
-      <Suspense fallback={null}>
-        <AiAssistant />
-      </Suspense>
+      {user?.role !== 'GUEST' && (
+        <Suspense fallback={null}>
+          <AiAssistant />
+        </Suspense>
+      )}
     </>
   );
 };
 
 export default App;
+

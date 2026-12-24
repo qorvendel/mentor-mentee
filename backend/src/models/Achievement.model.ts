@@ -1,4 +1,6 @@
-import { defineModel, getModel, Schema, LocalId, type LocalDocument } from '../services/localModel.js';
+import { defineModel, Schema, LocalId, type LocalDocument } from '../services/localModel.js';
+import { defineHybridModel } from '../services/mongoHybrid.js';
+import { MongoAchievement } from '../mongodb/models/Achievement.model.js';
 
 export const ACHIEVEMENT_CATEGORIES = [
   'Hackathon',
@@ -190,5 +192,10 @@ AchievementSchema.index({ student: 1, verified: 1 });
 AchievementSchema.index({ department: 1, verified: 1 });
 AchievementSchema.index({ verified: 1, pointsAwarded: -1 });
 
-export const Achievement = defineModel<IAchievement>('Achievement', AchievementSchema);
+/** Local store stays first writer; MongoAchievement receives opt-in write-through. */
+export const Achievement = defineHybridModel<IAchievement>(
+  'Achievement',
+  defineModel<IAchievement>('Achievement', AchievementSchema),
+  MongoAchievement
+);
 

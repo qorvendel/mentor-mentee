@@ -7,6 +7,7 @@ import {
 } from '../../api/client';
 import { useAuth } from '../../context/AuthContext';
 import { PageHeader } from '../common/PageHeader';
+import { StudentPicker } from '../common/StudentPicker';
 import {
   BarChart3,
   Bot,
@@ -109,10 +110,6 @@ export const MentorCopilot: React.FC = () => {
   /** Set when the user pressed "Apply correction" — enables honest revert. */
   const [preApply, setPreApply] = useState<string | null>(null);
 
-  /** Staff roster for the picker (already role-scoped by the server). */
-  const [roster, setRoster] = useState<Array<{ id: string; label: string }> | null>(null);
-  const [rosterError, setRosterError] = useState<string | null>(null);
-
   /** Honest provider availability, straight from /api/ai/status. */
   const [provider, setProvider] = useState<{
     available: boolean;
@@ -145,35 +142,6 @@ export const MentorCopilot: React.FC = () => {
       cancelled = true;
     };
   }, []);
-
-  useEffect(() => {
-    if (isStudent) return;
-    let cancelled = false;
-    void (async () => {
-      try {
-        const res = await api.students.list({});
-        if (cancelled) return;
-        const rows: any[] = res.data?.students || [];
-        setRoster(
-          rows.map((s) => ({
-            id: String(s.id || s._id),
-            label: `${s.register_number || ''} — ${s.full_name || s.fullName || ''}`.replace(
-              /^ — /,
-              ''
-            ),
-          }))
-        );
-      } catch (err: any) {
-        if (cancelled) return;
-        setRosterError(
-          err instanceof ApiError ? err.message : err?.message || 'Could not load the student list.'
-        );
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [isStudent]);
 
   const run = useCallback(async () => {
     if (running) return;
@@ -264,36 +232,20 @@ export const MentorCopilot: React.FC = () => {
         </span>
       </div>
 
-      {/* Roster picker — staff only, and only for student-scoped capabilities. */}
+      {/* Roster picker — staff only, server-side search & pagination. */}
       {needsStudent && (
         <div className="ew-filters" role="search">
-          <label className="ew-search">
-            <Search size={15} aria-hidden="true" />
-            <select
-              className="ew-select"
-              value={studentId}
-              onChange={(e) => {
-                setStudentId(e.target.value);
-                setResult(null);
-                setError(null);
-              }}
-              aria-label="Choose the student to ask the copilot about"
-              disabled={Boolean(rosterError)}
-            >
-              <option value="">
-                {rosterError
-                  ? `Roster unavailable: ${rosterError}`
-                  : roster === null
-                    ? 'Loading your students…'
-                    : 'Choose a student…'}
-              </option>
-              {roster?.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.label}
-                </option>
-              ))}
-            </select>
-          </label>
+          <StudentPicker
+            value={studentId}
+            onChange={(nextId) => {
+              setStudentId(nextId);
+              setResult(null);
+              setError(null);
+            }}
+            emptyOptionLabel="Choose a student…"
+            ariaLabel="Choose the student to ask the copilot about"
+            variant="filter"
+          />
         </div>
       )}
 
@@ -355,11 +307,7 @@ export const MentorCopilot: React.FC = () => {
           type="button"
           className="btn btn-primary"
           onClick={() => void run()}
-          disabled={
-            running ||
-            (needsStudent && !studentId) ||
-            Boolean(needsStudent && rosterError)
-          }
+          disabled={running || (needsStudent && !studentId)}
           aria-busy={running}
         >
           <Sparkles size={15} aria-hidden="true" />

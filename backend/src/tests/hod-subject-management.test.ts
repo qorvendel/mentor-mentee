@@ -589,9 +589,8 @@ async function main() {
   const failed = rows.filter((r) => r.status === 'FAIL').length;
   console.log(`\nTOTAL ${rows.length}  PASS ${passed}  FAIL ${failed}`);
 
-  if (failed > 0) {
-    process.exit(1);
-  }
+  await store.teardown();
+  process.exit(failed > 0 ? 1 : 0);
 }
 
 main().catch((err) => {

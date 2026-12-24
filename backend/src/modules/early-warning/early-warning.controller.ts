@@ -167,6 +167,17 @@ async function resolveStudentScope(user: NonNullable<AuthRequest['user']>): Prom
           departmentId: '',
         },
       };
+    case ROLES.DIRECTOR:
+      return {
+        filter: {},
+        scope: {
+          role: 'DIRECTOR',
+          label: 'Institution-wide',
+          description: 'Every active student across all departments.',
+          canManageFollowUp: true,
+          departmentId: '',
+        },
+      };
     case ROLES.PRINCIPAL:
       return {
         filter: {},

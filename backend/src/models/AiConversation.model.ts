@@ -21,7 +21,7 @@ export interface IAiChatMessage {
  */
 export interface IAiConversation extends LocalDocument {
   user: LocalId;
-  role: 'ADMIN' | 'PRINCIPAL' | 'HOD' | 'FACULTY' | 'STUDENT';
+  role: 'ADMIN' | 'PRINCIPAL' | 'DIRECTOR' | 'HOD' | 'FACULTY' | 'STUDENT';
   title: string;
   messages: IAiChatMessage[];
   createdAt: Date;
@@ -39,7 +39,7 @@ const AiConversationSchema = new Schema<IAiConversation>(
     role: {
       type: String,
       required: [true, 'Role at creation is required'],
-      enum: ['ADMIN', 'PRINCIPAL', 'HOD', 'FACULTY', 'STUDENT'],
+      enum: ['ADMIN', 'PRINCIPAL', 'DIRECTOR', 'HOD', 'FACULTY', 'STUDENT'],
       index: true,
     },
     title: {

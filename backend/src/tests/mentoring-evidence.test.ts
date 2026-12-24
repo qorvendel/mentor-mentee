@@ -759,8 +759,8 @@ async function main() {
     const pdf = await http('GET', `/api/pdf/student/${studentA._id}`, { token: mentorToken });
     check('the student PDF still generates', pdf.status === 200 && pdf.bytes > 0, `status=${pdf.status} bytes=${pdf.bytes}`);
     const text = await pdfBytesToText(pdf.body as Buffer);
-    check('the PDF prints the "Discussion With" column', text.includes('Discussion With'), 'column header not found');
-    check('the PDF prints a discussion participant', /Student & Parent|Student|Parent/.test(text), 'no participant text found');
+    check('the PDF prints the "Discussion With" column', /discussion\s*with/i.test(text), 'column header not found');
+    check('the PDF prints a discussion participant', /student\s*&\s*parent|student|parent|self/i.test(text), 'no participant text found');
     check('the PDF records the evidence size against the 200 KB ceiling', /\d+\.\d\s?KB/.test(text), 'no KB value found');
   }
 

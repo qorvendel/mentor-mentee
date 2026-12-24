@@ -62,7 +62,8 @@ export const StudentDocumentsManager: React.FC<StudentDocumentsManagerProps> = (
   const { user } = useAuth();
   const toast = useToast();
   const isStudent = user?.role === 'STUDENT';
-  const isAdmin = user?.role === 'ADMIN';
+  // Directors hold the same operational document capabilities as Admin.
+  const isAdmin = user?.role === 'ADMIN' || user?.role === 'DIRECTOR';
 
   const [documents, setDocuments] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);

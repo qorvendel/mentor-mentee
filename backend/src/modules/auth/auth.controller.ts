@@ -1,5 +1,6 @@
 import { Request, Response } from 'express';
 import bcrypt from 'bcryptjs';
+import { randomUUID } from 'crypto';
 import jwt from 'jsonwebtoken';
 import { User, Student, Faculty, Department, Batch } from '../../models/index.js';
 import { sendSuccess, sendError } from '../../utils/response.js';
@@ -8,13 +9,16 @@ import { JWT_SECRET, AuthRequest } from '../../middleware/auth.middleware.js';
 import { logAudit } from '../../middleware/audit.middleware.js';
 import { resolveJwtExpiresIn } from '../../config/security.js';
 import { calculateProfileCompletion } from '../../utils/profile-completion.util.js';
+import { invalidateAllSessions } from '../../services/session-security.service.js';
+import { ROLES, isLeadershipRole } from '../../config/constants.js';
 
 /**
  * Build the JWT claim set shared by login and a successful password change.
  * `mustChangePassword` is included so the server can enforce the first-login
  * change on every subsequent request without a database read, and so the
  * client can route the user to the change-password screen.
- * `tokenVersion` enables server-side revocation.
+ * `tokenVersion` enables global server-side revocation; `jti` allows logout to
+ * revoke exactly one session without logging out the user's other devices.
  */
 async function buildTokenPayload(user: any) {
   let facultyId: string | null = null;
@@ -43,6 +47,7 @@ async function buildTokenPayload(user: any) {
     role: user.role,
     email: user.email,
     fullName: user.fullName,
+    designation: user.designation || null,
     departmentId: toIdString(user.department),
     departmentIds: Array.isArray(user.departmentIds) && user.departmentIds.length > 0
       ? user.departmentIds.map((d: any) => toIdString(d)).filter(Boolean)
@@ -59,7 +64,41 @@ async function buildTokenPayload(user: any) {
       : {}),
     mustChangePassword: user.mustChangePassword === true,
     tokenVersion: typeof user.tokenVersion === 'number' ? user.tokenVersion : 0,
+    jti: randomUUID(),
   };
+}
+
+/** Persist login timestamp, mint JWT session payload, and record LOGIN audit. */
+async function issueSessionForUser(user: any, req: Request, res: Response) {
+  user.lastLoginAt = new Date();
+  if (typeof user.tokenVersion !== 'number') {
+    user.tokenVersion = 0;
+  }
+  await user.save();
+
+  const tokenPayload = await buildTokenPayload(user);
+
+  const token = jwt.sign(tokenPayload, JWT_SECRET, {
+    expiresIn: resolveJwtExpiresIn(process.env.JWT_EXPIRES_IN),
+  });
+
+  await logAudit({
+    userId: user._id.toString(),
+    action: 'LOGIN',
+    entity: 'USER',
+    entityId: user._id.toString(),
+    details: { role: user.role, username: user.username },
+    req,
+  });
+
+  return sendSuccess(
+    res,
+    {
+      token,
+      user: tokenPayload,
+    },
+    'Authentication successful.'
+  );
 }
 
 export async function login(req: Request, res: Response) {
@@ -101,7 +140,6 @@ export async function login(req: Request, res: Response) {
     if (!user) {
       return sendError(res, 'Invalid username or password.', 401);
     }
-
     if (!user.isActive) {
       return sendError(res, 'Your institutional account has been deactivated. Please contact administrator.', 403);
     }
@@ -112,39 +150,32 @@ export async function login(req: Request, res: Response) {
       return sendError(res, 'Invalid username or password.', 401);
     }
 
-    // Update last login
-    user.lastLoginAt = new Date();
-    if (typeof user.tokenVersion !== 'number') {
-      user.tokenVersion = 0;
-    }
-    await user.save();
-
-    const tokenPayload = await buildTokenPayload(user);
-
-    const token = jwt.sign(tokenPayload, JWT_SECRET, {
-      expiresIn: resolveJwtExpiresIn(process.env.JWT_EXPIRES_IN),
-    });
-
-    await logAudit({
-      userId: user._id.toString(),
-      action: 'LOGIN',
-      entity: 'USER',
-      entityId: user._id.toString(),
-      details: { role: user.role, username: user.username },
-      req,
-    });
-
-    return sendSuccess(
-      res,
-      {
-        token,
-        user: tokenPayload,
-      },
-      'Authentication successful.'
-    );
+    return await issueSessionForUser(user, req, res);
   } catch (err: any) {
     console.error('Login error:', err);
     return sendError(res, 'Internal server error during authentication.', 500);
+  }
+}
+
+export async function loginGuest(req: Request, res: Response) {
+  try {
+    // Strictly resolve the isolated, read-only public GUEST account only.
+    const guestUser = await User.findOne({
+      role: ROLES.GUEST,
+      username: 'guest',
+    }).populate('department');
+
+    if (!guestUser || guestUser.role !== ROLES.GUEST) {
+      return sendError(res, 'Guest demo access is currently unavailable.', 404);
+    }
+    if (!guestUser.isActive) {
+      return sendError(res, 'Guest demo account is currently disabled.', 403);
+    }
+
+    return await issueSessionForUser(guestUser, req, res);
+  } catch (err: any) {
+    console.error('Guest login error:', err);
+    return sendError(res, 'Internal server error during guest authentication.', 500);
   }
 }
 
@@ -186,6 +217,7 @@ export async function getMe(req: AuthRequest, res: Response) {
       role: user.role,
       email: user.email,
       fullName: user.fullName,
+      designation: user.designation || null,
       phoneNumber,
       address,
       departmentId: deptAny?._id?.toString() || null,
@@ -263,9 +295,16 @@ export async function changePassword(req: AuthRequest, res: Response) {
     user.passwordHash = await bcrypt.hash(newPassword, 10);
     // The mandatory-change flag is cleared ONLY after the new hash is applied.
     user.mustChangePassword = false;
-    // Invalidate all previously issued tokens
-    user.tokenVersion = typeof user.tokenVersion === 'number' ? user.tokenVersion + 1 : 1;
     await user.save();
+
+    // One atomic increment invalidates every session that was issued with the
+    // old credential, even if several requests race here. The fresh token below
+    // must carry the version that was just persisted.
+    const nextVersion = await invalidateAllSessions(String(user._id));
+    if (nextVersion === null) {
+      return sendError(res, 'User record not found.', 404);
+    }
+    user.tokenVersion = nextVersion;
 
     await logAudit({
       userId: user._id.toString(),
@@ -416,6 +455,7 @@ export async function updateProfile(req: AuthRequest, res: Response) {
         role: user.role,
         email: user.email,
         fullName: user.fullName,
+        designation: user.designation || null,
         phoneNumber: user.phoneNumber || '',
         address: user.address || '',
         departmentId: deptAny?._id?.toString() || null,
@@ -501,5 +541,52 @@ export async function updatePreferences(req: AuthRequest, res: Response) {
   } catch (err: any) {
     console.error('updatePreferences error:', err);
     return sendError(res, 'Failed to update preferences.', 500);
+  }
+}
+
+/**
+ * LEADERSHIP-ONLY: invalidate every session belonging to one user.
+ *
+ * Mounted on the admin router with `authorize(ROLES.ADMIN)` as well; Admin,
+ * Principal and Director share the same administrative permissions, so the
+ * extra defence-in-depth check accepts any leadership role and still refuses
+ * HOD / Faculty / Student even if the handler is re-mounted elsewhere.
+ * No JWT is accepted, logged or stored by this handler — it advances the user's
+ * token version, which invalidates all tokens issued before the call.
+ */
+export async function invalidateUserSessions(req: AuthRequest, res: Response) {
+  if (!req.user || !isLeadershipRole(req.user.role)) {
+    return sendError(res, 'Administrator access required.', 403);
+  }
+
+  const userId = req.params.userId as string;
+  if (!userId || typeof userId !== 'string' || !userId.trim()) {
+    return sendError(res, 'A valid user id is required.', 400);
+  }
+
+  try {
+    const user = await User.findById(userId);
+    if (!user) return sendError(res, 'User not found.', 404);
+
+    const tokenVersion = await invalidateAllSessions(String(user._id));
+    if (tokenVersion === null) return sendError(res, 'User not found.', 404);
+
+    await logAudit({
+      userId: req.user.id,
+      action: 'INVALIDATE_SESSIONS',
+      entity: 'USER',
+      entityId: String(user._id),
+      details: { username: user.username, role: user.role, tokenVersion },
+      req,
+    });
+
+    return sendSuccess(
+      res,
+      { userId: String(user._id), tokenVersion, sessionsInvalidated: true },
+      'All sessions for this user have been invalidated.'
+    );
+  } catch (err: any) {
+    console.error('invalidateUserSessions error:', err);
+    return sendError(res, 'Failed to invalidate user sessions.', 500);
   }
 }

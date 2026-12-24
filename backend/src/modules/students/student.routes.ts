@@ -31,8 +31,9 @@ import {
   approveAcademicEditRequest,
   rejectAcademicEditRequest,
 } from './academic-edit-request.controller.js';
+import { updateSemesterRemarks } from './student-one-time-edit.controller.js';
 import { authenticate } from '../../middleware/auth.middleware.js';
-import { authorize } from '../../middleware/rbac.middleware.js';
+import { authorize, authorizeExact } from '../../middleware/rbac.middleware.js';
 import { ROLES } from '../../config/constants.js';
 
 const router = Router();
@@ -66,6 +67,16 @@ router.patch(
 );
 
 // ---------------------------------------------------------------------------
+// Student One-Time Semester Edit (remarks only)
+// ---------------------------------------------------------------------------
+router.patch(
+  '/:id/semester/:semesterNumber/one-time-edit',
+  authenticate,
+  authorizeExact(ROLES.STUDENT),
+  updateSemesterRemarks
+);
+
+// ---------------------------------------------------------------------------
 // Institutional Identity Correction Requests
 // ---------------------------------------------------------------------------
 router.post('/identity-edit-request', authorize(ROLES.STUDENT), createIdentityEditRequest);
@@ -93,8 +104,9 @@ router.get('/selection/ids', authorize(ROLES.ADMIN, ROLES.HOD), getStudentSelect
 router.post('/bulk-delete', authorize(ROLES.ADMIN, ROLES.HOD), bulkDeleteStudents);
 router.post('/bulk-documents', authorize(ROLES.ADMIN, ROLES.HOD), bulkDownloadStudentDocuments);
 
-// Admin reset student password
-router.post('/:id/reset-password', authorize(ROLES.ADMIN), resetStudentPassword);
+// Admin reset student password. Exact-Admin only: Directors share much of the
+// Admin operational surface, but must never have account-reset authority.
+router.post('/:id/reset-password', authorizeExact(ROLES.ADMIN), resetStudentPassword);
 
 // Admin toggle student active status
 router.patch('/:id/toggle-status', authorize(ROLES.ADMIN), toggleStudentStatus);

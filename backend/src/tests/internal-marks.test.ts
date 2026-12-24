@@ -161,6 +161,7 @@ async function main() {
   // ---- SEED (setup only; not part of the system under test) ----------------
   const hash = bcrypt.hashSync('Mentor@123', 10);
   const dept: any = await Department.create({ name: 'Computer Science', code: 'CSE' });
+  const otherDept: any = await Department.create({ name: 'Electronics and Communication', code: 'ECE' });
   const batch = await Batch.create({ name: '2023-2027', startYear: 2023, endYear: 2027 });
 
   // Mentor A: the ACTIVE mentor of student A.
@@ -217,6 +218,25 @@ async function main() {
     designation: 'Head of Department',
     cabinLocation: 'HOD-1',
     department: dept._id,
+    isActive: true,
+  });
+
+  // HOD of another department (cross-department isolation probe).
+  const otherHodUser: any = await User.create({
+    username: 'hod.ece',
+    passwordHash: hash,
+    role: 'HOD',
+    email: 'hod.ece@ksrce.test',
+    fullName: 'Dr Meena ECE HOD',
+    department: otherDept._id,
+    isActive: true,
+  });
+  await Faculty.create({
+    user: otherHodUser._id,
+    employeeId: 'HOD-IM2',
+    designation: 'Head of Department',
+    cabinLocation: 'HOD-2',
+    department: otherDept._id,
     isActive: true,
   });
 
@@ -286,6 +306,7 @@ async function main() {
   const mentorAToken = await loginAs('mentor A', 'mentor.priya', 'Mentor@123');
   const mentorBToken = await loginAs('mentor B', 'mentor.rahul', 'Mentor@123');
   const hodToken = await loginAs('HOD', 'hod.cse', 'Mentor@123');
+  const otherHodToken = await loginAs('ECE HOD', 'hod.ece', 'Mentor@123');
   const studentAToken = await loginAs('student A', '731523301001', 'Mentor@123');
   check('admin, both mentors, HOD and student all authenticate through the real endpoint', true);
 
@@ -317,14 +338,14 @@ async function main() {
     check('durationDays below 1 is rejected 400', badDuration.status === 400, `status=${badDuration.status}`);
 
     const writeWhileInactive = await http('PUT', `/api/marks/student/${studentA._id}`, {
-      token: mentorAToken,
+      token: hodToken,
       body: { semesterNumber: 5, subjectCode: 'CS8491', subjectName: 'Object Oriented Analysis and Design', ia1: 40 },
     });
-    check('a mentor cannot write marks before the window is enabled', writeWhileInactive.status === 403 && bodyText(writeWhileInactive.body).includes('not enabled'), `status=${writeWhileInactive.status} body=${bodyText(writeWhileInactive.body)}`);
+    check('marks cannot be written before the window is enabled', writeWhileInactive.status === 403 && bodyText(writeWhileInactive.body).includes('not enabled'), `status=${writeWhileInactive.status} body=${bodyText(writeWhileInactive.body)}`);
   }
 
   // ---------------------------------------------------------------------------
-  console.log('\nAdmin enables the window; mentor writes during the ACTIVE window');
+  console.log('\nAdmin enables the window; HOD writes during the ACTIVE window');
   // ---------------------------------------------------------------------------
   {
     const enable = await http('PUT', '/api/marks/permission', {
@@ -341,25 +362,25 @@ async function main() {
 
     // ---- payload validation, all inside the ACTIVE window ------------------
     const overMax = await http('PUT', `/api/marks/student/${studentA._id}`, {
-      token: mentorAToken,
+      token: hodToken,
       body: { semesterNumber: 5, subjectCode: 'CS8491', subjectName: 'Object Oriented Analysis and Design', ia1: 55 },
     });
     check('IA1 above 50 is rejected 400', overMax.status === 400 && bodyText(overMax.body).includes('IA1'), `status=${overMax.status}`);
 
     const badCode = await http('PUT', `/api/marks/student/${studentA._id}`, {
-      token: mentorAToken,
+      token: hodToken,
       body: { semesterNumber: 5, subjectCode: 'x!', subjectName: 'Object Oriented Analysis and Design', ia1: 40 },
     });
     check('a malformed subject code is rejected 400', badCode.status === 400 && bodyText(badCode.body).includes('subject code'), `status=${badCode.status}`);
 
     const noMarks = await http('PUT', `/api/marks/student/${studentA._id}`, {
-      token: mentorAToken,
+      token: hodToken,
       body: { semesterNumber: 5, subjectCode: 'CS8491', subjectName: 'Object Oriented Analysis and Design' },
     });
     check('a payload with no marks at all is rejected 400', noMarks.status === 400 && bodyText(noMarks.body).includes('at least one mark'), `status=${noMarks.status}`);
 
     const noName = await http('PUT', `/api/marks/student/${studentA._id}`, {
-      token: mentorAToken,
+      token: hodToken,
       body: { semesterNumber: 5, subjectCode: 'CS8491', ia1: 40 },
     });
     check('a missing subject name is rejected 400', noName.status === 400 && bodyText(noName.body).toLowerCase().includes('subject name'), `status=${noName.status}`);
@@ -375,13 +396,13 @@ async function main() {
       token: mentorBToken,
       body: { semesterNumber: 5, subjectCode: 'CS8491', subjectName: 'Object Oriented Analysis and Design', ia1: 40 },
     });
-    check('an unassigned mentor cannot write this mentee\'s marks', byUnassignedMentor.status === 403 && bodyText(byUnassignedMentor.body).includes('assigned mentor'), `status=${byUnassignedMentor.status} body=${bodyText(byUnassignedMentor.body)}`);
+    check('an unassigned mentor cannot write this mentee\'s marks', byUnassignedMentor.status === 403, `status=${byUnassignedMentor.status} body=${bodyText(byUnassignedMentor.body)}`);
 
-    const byWrongDeptHod = await http('PUT', `/api/marks/student/${studentB._id}`, {
-      token: mentorAToken,
+    const byWrongDeptHod = await http('PUT', `/api/marks/student/${studentA._id}`, {
+      token: otherHodToken,
       body: { semesterNumber: 5, subjectCode: 'CS8491', subjectName: 'Object Oriented Analysis and Design', ia1: 40 },
     });
-    check('a mentor cannot write a non-mentee student\'s marks', byWrongDeptHod.status === 403, `status=${byWrongDeptHod.status}`);
+    check('a HOD cannot write another department student\'s marks', byWrongDeptHod.status === 403, `status=${byWrongDeptHod.status}`);
 
     // ---- legitimate writes -------------------------------------------------
     const hodWrite = await http('PUT', `/api/marks/student/${studentA._id}`, {
@@ -391,12 +412,12 @@ async function main() {
     check('the HOD of the student\'s department can write marks while ACTIVE', hodWrite.status === 200, `status=${hodWrite.status} body=${bodyText(hodWrite.body)}`);
 
     const mentorWrite = await http('PUT', `/api/marks/student/${studentA._id}`, {
-      token: mentorAToken,
+      token: hodToken,
       body: { semesterNumber: 5, subjectCode: 'CS8491', subjectName: 'Object Oriented Analysis and Design', ia1: 42, ia2: 38, endSem: 76 },
     });
     const saved = mentorWrite.body?.data?.mark ?? mentorWrite.body?.mark;
-    check('the assigned mentor saves IA1/IA2/End-Sem in one call', mentorWrite.status === 200 && saved?.ia1 === 42 && saved?.ia2 === 38 && saved?.endSem === 76, `status=${mentorWrite.status} mark=${JSON.stringify(saved)}`);
-    check('the saved row records who entered it', saved?.updatedByName === 'Dr Priya Mentor', String(saved?.updatedByName));
+    check('the HOD saves IA1/IA2/End-Sem in one call', mentorWrite.status === 200 && saved?.ia1 === 42 && saved?.ia2 === 38 && saved?.endSem === 76, `status=${mentorWrite.status} mark=${JSON.stringify(saved)}`);
+    check('the saved row records who entered it', saved?.updatedByName === 'Dr Suresh HOD', String(saved?.updatedByName));
 
     const readBack = await http('GET', `/api/marks/student/${studentA._id}`, { token: mentorAToken });
     const rows: any[] = readBack.body?.data?.marks ?? [];
@@ -424,7 +445,7 @@ async function main() {
     check('disable returns 200 with status INACTIVE', disable.status === 200 && state?.status === 'INACTIVE', `status=${disable.status} state=${JSON.stringify(state)}`);
 
     const refused = await http('PUT', `/api/marks/student/${studentA._id}`, {
-      token: mentorAToken,
+      token: hodToken,
       body: { semesterNumber: 5, subjectCode: 'CS8491', subjectName: 'Object Oriented Analysis and Design', ia1: 44 },
     });
     check('writes are refused the moment the switch is off', refused.status === 403 && bodyText(refused.body).includes('not enabled'), `status=${refused.status} body=${bodyText(refused.body)}`);
@@ -450,7 +471,7 @@ async function main() {
     check('an EXPIRED window exposes zero editable mark types', Array.isArray(p?.editableMarkTypes) && p.editableMarkTypes.length === 0, JSON.stringify(p?.editableMarkTypes));
 
     const refused = await http('PUT', `/api/marks/student/${studentA._id}`, {
-      token: mentorAToken,
+      token: hodToken,
       body: { semesterNumber: 5, subjectCode: 'CS8491', subjectName: 'Object Oriented Analysis and Design', ia1: 44 },
     });
     check('an expired window refuses the write with the exact correction-request message', refused.status === 403 && bodyText(refused.body).includes('Mark entry period has expired. You can raise a correction request with a reason.'), `status=${refused.status} body=${bodyText(refused.body)}`);

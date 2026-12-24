@@ -99,7 +99,7 @@ interface AnalyticsAccess {
 async function resolveAccess(req: AuthRequest): Promise<AnalyticsAccess> {
   const user = req.user!;
 
-  if (user.role === ROLES.ADMIN || user.role === ROLES.PRINCIPAL) {
+  if (user.role === ROLES.ADMIN || user.role === ROLES.PRINCIPAL || user.role === ROLES.DIRECTOR) {
     const principal = user.role === ROLES.PRINCIPAL;
     return {
       studentFilter: {},

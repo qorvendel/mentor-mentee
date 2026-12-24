@@ -5,7 +5,7 @@ import { Department, Student, Batch } from '../../models/index.js';
 import { sendSuccess, sendError } from '../../utils/response.js';
 import { AuthRequest } from '../../middleware/auth.middleware.js';
 import { logAudit } from '../../middleware/audit.middleware.js';
-import { ROLES } from '../../config/constants.js';
+import { ROLES, isLeadershipRole } from '../../config/constants.js';
 import { ValidationError } from '../../services/localModel.js';
 import {
   currentAcademicYear,
@@ -41,7 +41,7 @@ import {
  */
 
 async function requireAdmin(req: AuthRequest, res: Response): Promise<boolean> {
-  if (!req.user || req.user.role !== ROLES.ADMIN) {
+  if (!req.user || !isLeadershipRole(req.user.role)) {
     sendError(res, 'Access denied. Administrator access required.', 403);
     return false;
   }
@@ -180,7 +180,7 @@ async function findPendingSetup(
 export async function getPromotions(req: AuthRequest, res: Response): Promise<any> {
   try {
     const user = req.user;
-    if (!user || (user.role !== ROLES.ADMIN && user.role !== ROLES.HOD)) {
+    if (!user || (!isLeadershipRole(user.role) && user.role !== ROLES.HOD)) {
       return sendError(res, 'Access denied.', 403);
     }
 

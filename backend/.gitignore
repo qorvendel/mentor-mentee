@@ -9,5 +9,6 @@ dist/
 
 # TEMPORARY LOCAL FILE STORAGE: uploaded documents live here.
 storage/uploads/
+storage/google-drive/
 uploads/
 *.log

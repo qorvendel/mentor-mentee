@@ -58,6 +58,11 @@ export class LocalQueryError extends Error {
  * both served by this, and both match when ANY of the returned values matches.
  */
 export function collectPathValues(doc: any, path: string): any[] {
+  if (!path.includes('.') && !Array.isArray(doc)) {
+    const value = doc !== null && doc !== undefined && typeof doc === 'object' ? doc[path] : undefined;
+    return value === undefined ? [] : [value];
+  }
+
   let current: any[] = [doc];
 
   for (const part of path.split('.')) {
@@ -122,10 +127,12 @@ function asReference(value: any): any {
   return value;
 }
 
+const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}(T|$)/;
+
 function asDate(value: any): Date | null {
   if (value instanceof Date) return value;
   if (typeof value === 'number') return new Date(value);
-  if (typeof value === 'string' && /^\d{4}-\d{2}-\d{2}(T|$)/.test(value)) {
+  if (typeof value === 'string' && ISO_DATE_RE.test(value)) {
     const parsed = new Date(value);
     return Number.isNaN(parsed.getTime()) ? null : parsed;
   }
@@ -200,17 +207,274 @@ function isOperatorObject(condition: any): boolean {
   );
 }
 
-function matchesRegex(value: any, pattern: any, options?: string): boolean {
-  if (value === null || value === undefined) return false;
-  let regex: RegExp;
+function compileRegex(pattern: any, options?: string): RegExp {
   if (pattern instanceof RegExp) {
     const extra = typeof options === 'string' ? options : '';
     const flags = extra && !extra.split('').some((f) => pattern.flags.includes(f)) ? pattern.flags + extra : pattern.flags;
-    regex = new RegExp(pattern.source, flags);
-  } else {
-    regex = new RegExp(String(pattern), typeof options === 'string' ? options : '');
+    return new RegExp(pattern.source, flags);
   }
+  return new RegExp(String(pattern), typeof options === 'string' ? options : '');
+}
+
+function testCompiledRegex(regex: RegExp, value: any): boolean {
+  if (value === null || value === undefined) return false;
+  if (regex.global || regex.sticky) regex.lastIndex = 0;
   return regex.test(String(value));
+}
+
+function matchesRegex(value: any, pattern: any, options?: string): boolean {
+  if (value === null || value === undefined) return false;
+  return testCompiledRegex(compileRegex(pattern, options), value);
+}
+
+/**
+ * Compile an `$in` / `$nin` operand into O(1) lookup structures while
+ * preserving the exact semantics of `looseEquals()`.
+ */
+function buildInMatcher(operand: any): (values: any[]) => boolean {
+  if (!Array.isArray(operand)) return () => false;
+  if (operand.length === 0) return () => false;
+
+  const exactSet = new Set<any>();
+  const numbers = new Set<number>();
+  const stringNumbers = new Set<number>();
+  const dateTimes = new Set<number>();
+  const boolStrings = new Set<string>();
+  const boolValues = new Set<boolean>();
+  const otherList: any[] = [];
+  let hasNull = false;
+
+  for (let i = 0; i < operand.length; i++) {
+    const ref = asReference(operand[i]);
+    if (ref === null || ref === undefined) {
+      hasNull = true;
+      continue;
+    }
+    if (typeof ref === 'string') {
+      exactSet.add(ref);
+      const lower = ref.toLowerCase();
+      if (lower === 'true' || lower === 'false') boolValues.add(lower === 'true');
+      const d = asDate(ref);
+      if (d) dateTimes.add(d.getTime());
+      const n = numeric(ref);
+      if (n !== null) stringNumbers.add(n);
+    } else if (typeof ref === 'number') {
+      exactSet.add(ref);
+      if (Number.isFinite(ref)) numbers.add(ref);
+      const d = asDate(ref);
+      if (d) dateTimes.add(d.getTime());
+    } else if (typeof ref === 'boolean') {
+      exactSet.add(ref);
+      boolStrings.add(String(ref));
+    } else if (ref instanceof Date) {
+      exactSet.add(ref);
+      dateTimes.add(ref.getTime());
+    } else {
+      otherList.push(ref);
+    }
+  }
+
+  const checkDate = dateTimes.size > 0;
+  const checkNumForStr = numbers.size > 0;
+  const checkBoolForStr = boolStrings.size > 0;
+  const checkStrForNum = stringNumbers.size > 0;
+  const checkStrForBool = boolValues.size > 0;
+  const hasOther = otherList.length > 0;
+
+  return (values: any[]): boolean => {
+    for (let i = 0; i < values.length; i++) {
+      const left = asReference(values[i]);
+      if (exactSet.has(left)) return true;
+      if (left === null || left === undefined) {
+        if (hasNull) return true;
+        continue;
+      }
+      const t = typeof left;
+      if (t === 'string') {
+        if (checkBoolForStr && boolStrings.has(left.toLowerCase())) return true;
+        if (checkDate) {
+          const d = asDate(left);
+          if (d && dateTimes.has(d.getTime())) return true;
+        }
+        if (checkNumForStr) {
+          const n = numeric(left);
+          if (n !== null && numbers.has(n)) return true;
+        }
+      } else if (t === 'number') {
+        if (checkDate) {
+          const d = asDate(left);
+          if (d && dateTimes.has(d.getTime())) return true;
+        }
+        if (checkStrForNum) {
+          const n = numeric(left);
+          if (n !== null && stringNumbers.has(n)) return true;
+        }
+      } else if (t === 'boolean') {
+        if (checkStrForBool && boolValues.has(left)) return true;
+      } else if (left instanceof Date) {
+        if (checkDate && dateTimes.has(left.getTime())) return true;
+      }
+      if (hasOther && otherList.some((o) => looseEquals(left, o))) return true;
+    }
+    return false;
+  };
+}
+
+type ValuesMatcher = (values: any[]) => boolean;
+type DocMatcher = (doc: LocalRecord) => boolean;
+
+function compileCondition(condition: any): ValuesMatcher {
+  if (condition instanceof RegExp) {
+    const regex = compileRegex(condition);
+    return (values) => values.some((v) => testCompiledRegex(regex, v));
+  }
+
+  if (isOperatorObject(condition)) {
+    const checks: ValuesMatcher[] = [];
+    for (const [operator, operand] of Object.entries(condition)) {
+      if (!OPERATORS.has(operator)) {
+        throw new LocalQueryError(`[localModel] Unsupported query operator "${operator}".`);
+      }
+      switch (operator) {
+        case '$eq':
+          checks.push((values) => values.some((v) => looseEquals(v, operand)));
+          break;
+        case '$ne':
+          checks.push((values) => (values.length === 0 ? true : !values.some((v) => looseEquals(v, operand))));
+          break;
+        case '$gt':
+          checks.push((values) => values.some((v) => compareValues(v, operand) > 0));
+          break;
+        case '$gte':
+          checks.push((values) => values.some((v) => compareValues(v, operand) >= 0));
+          break;
+        case '$lt':
+          checks.push((values) => values.some((v) => compareValues(v, operand) < 0));
+          break;
+        case '$lte':
+          checks.push((values) => values.some((v) => compareValues(v, operand) <= 0));
+          break;
+        case '$in':
+          checks.push(buildInMatcher(operand));
+          break;
+        case '$nin': {
+          if (!Array.isArray(operand)) {
+            checks.push(() => false);
+          } else {
+            const matchIn = buildInMatcher(operand);
+            checks.push((values) => !matchIn(values));
+          }
+          break;
+        }
+        case '$exists': {
+          const want = Boolean(operand);
+          checks.push((values) => {
+            const present = values.some((v) => v !== undefined && v !== null);
+            return want ? present : !present;
+          });
+          break;
+        }
+        case '$regex': {
+          const regex = compileRegex(operand, (condition as any).$options);
+          checks.push((values) => values.some((v) => testCompiledRegex(regex, v)));
+          break;
+        }
+        case '$options':
+          break; // consumed by $regex
+        case '$all':
+          checks.push((values) =>
+            Array.isArray(operand) &&
+            operand.every((o) => values.some((v) => (Array.isArray(v) ? v.some((e) => looseEquals(e, o)) : looseEquals(v, o))))
+          );
+          break;
+        case '$size': {
+          const target = Number(operand);
+          checks.push((values) => values.some((v) => Array.isArray(v) && v.length === target));
+          break;
+        }
+        case '$elemMatch': {
+          const subMatcher = compileFilter(operand);
+          checks.push((values) => values.some((v) => Array.isArray(v) && v.some((element) => subMatcher(element))));
+          break;
+        }
+        case '$not': {
+          if (operand instanceof RegExp) {
+            const regex = compileRegex(operand);
+            checks.push((values) => !values.some((v) => testCompiledRegex(regex, v)));
+          } else {
+            const inner = compileCondition(operand);
+            checks.push((values) => !inner(values));
+          }
+          break;
+        }
+        case '$type':
+          break; // type shape is enforced on write instead
+        default:
+          checks.push(() => false);
+      }
+    }
+    if (checks.length === 0) return () => true;
+    if (checks.length === 1) return checks[0];
+    return (values) => {
+      for (let i = 0; i < checks.length; i++) {
+        if (!checks[i](values)) return false;
+      }
+      return true;
+    };
+  }
+
+  return (values) => values.some((v) => looseEquals(v, condition));
+}
+
+/**
+ * Compile a filter object once so scanning large collections avoids repeating
+ * `Object.entries`, `RegExp` construction, and O(N*M) `$in`/`$nin` loops per row.
+ */
+function compileFilter(filter: any): DocMatcher {
+  if (!filter || typeof filter !== 'object') return () => true;
+  const entries = Object.entries(filter);
+  if (entries.length === 0) return () => true;
+
+  const checks: DocMatcher[] = [];
+  for (const [key, condition] of entries) {
+    if (LOGICAL.has(key)) {
+      if (key === '$or') {
+        const subs = (condition as any[]).map((sub) => compileFilter(sub));
+        checks.push((doc) => subs.some((fn) => fn(doc)));
+      } else if (key === '$and') {
+        const subs = (condition as any[]).map((sub) => compileFilter(sub));
+        checks.push((doc) => subs.every((fn) => fn(doc)));
+      } else if (key === '$nor') {
+        const subs = (condition as any[]).map((sub) => compileFilter(sub));
+        checks.push((doc) => !subs.some((fn) => fn(doc)));
+      } else {
+        const sub = compileFilter(condition);
+        checks.push((doc) => !sub(doc));
+      }
+      continue;
+    }
+
+    const matchValues = compileCondition(condition);
+    if (!key.includes('.')) {
+      checks.push((doc) => {
+        if (!Array.isArray(doc)) {
+          const val = doc !== null && doc !== undefined && typeof doc === 'object' ? doc[key] : undefined;
+          return matchValues(val === undefined ? [] : [val]);
+        }
+        return matchValues(collectPathValues(doc, key));
+      });
+    } else {
+      checks.push((doc) => matchValues(collectPathValues(doc, key)));
+    }
+  }
+
+  if (checks.length === 1) return checks[0];
+  return (doc) => {
+    for (let i = 0; i < checks.length; i++) {
+      if (!checks[i](doc)) return false;
+    }
+    return true;
+  };
 }
 
 function matchesCondition(values: any[], condition: any): boolean {
@@ -480,9 +744,43 @@ function projectRecordInto(record: LocalRecord, spec: ProjectionSpec): LocalReco
   return record;
 }
 
+/**
+ * Deep copy preserving exact JSON semantics without serialising primitives or
+ * full nested structures through `JSON.parse(JSON.stringify())`.
+ */
+function cloneValue(value: any): any {
+  if (value === null || value === undefined) return value;
+  const t = typeof value;
+  if (t === 'string' || t === 'boolean') return value;
+  if (t === 'number') return Number.isFinite(value) ? value : null;
+  if (t !== 'object') return undefined;
+
+  if (typeof value.toJSON === 'function') {
+    const jsonVal = value.toJSON();
+    if (jsonVal !== value) return cloneValue(jsonVal);
+  }
+
+  if (Array.isArray(value)) {
+    const out = new Array(value.length);
+    for (let i = 0; i < value.length; i++) {
+      const cloned = cloneValue(value[i]);
+      out[i] = cloned === undefined ? null : cloned;
+    }
+    return out;
+  }
+
+  const out: LocalRecord = {};
+  for (const key in value) {
+    if (!Object.prototype.hasOwnProperty.call(value, key)) continue;
+    const cloned = cloneValue(value[key]);
+    if (cloned !== undefined) out[key] = cloned;
+  }
+  return out;
+}
+
 /** Deep copy of one stored record. Records are plain JSON data by construction. */
 function cloneRecord(record: LocalRecord): LocalRecord {
-  return JSON.parse(JSON.stringify(record)) as LocalRecord;
+  return cloneValue(record) as LocalRecord;
 }
 
 // ---------------------------------------------------------------------------
@@ -614,9 +912,11 @@ function runPipeline(records: LocalRecord[], pipeline: any[]): LocalRecord[] {
     const spec = (stage as any)[operator];
 
     switch (operator) {
-      case '$match':
-        current = current.filter((doc) => matchesFilter(doc, spec));
+      case '$match': {
+        const matcher = compileFilter(spec);
+        current = current.filter(matcher);
         break;
+      }
       case '$group':
         current = groupStage(current, spec);
         break;
@@ -876,10 +1176,23 @@ class LocalDoc implements LocalDocument {
 
     const prepared = this.model.prepare(payload, this.isNew);
 
+    // Capture populated ref objects so saving depopulates cleanly on disk
+    // without breaking callers (e.g. updateProfile) that inspect populated subdocs
+    // immediately after `.save()`.
+    const preservedRefs: Record<string, any> = {};
+    for (const key of Object.keys(this)) {
+      if (NON_DATA_KEYS.has(key)) continue;
+      const val = (this as any)[key];
+      if (isPlainObject(val) && val._id !== undefined) {
+        preservedRefs[key] = val;
+      }
+    }
+
     if (this.isNew) {
       await this.model.validate(prepared, null);
       const created = await this.store.insert(prepared);
       this.adopt(created, false);
+      this.restorePopulatedRefs(preservedRefs, created);
       return this;
     }
 
@@ -894,7 +1207,21 @@ class LocalDoc implements LocalDocument {
     await this.model.validate(next, this._id);
     await this.store.replaceById(this._id, next);
     this.adopt(next, false);
+    this.restorePopulatedRefs(preservedRefs, next);
     return this;
+  }
+
+  private restorePopulatedRefs(preservedRefs: Record<string, any>, saved: LocalRecord): void {
+    for (const [key, populated] of Object.entries(preservedRefs)) {
+      const savedRef = saved[key];
+      if (
+        typeof savedRef === 'string' &&
+        savedRef === String(populated._id) &&
+        this.model.findRef(key)
+      ) {
+        (this as any)[key] = populated;
+      }
+    }
   }
 
   async deleteOne(): Promise<{ deletedCount: number }> {
@@ -921,6 +1248,78 @@ class LocalDoc implements LocalDocument {
     this._id = String(data._id);
     this.isNew = isNew;
   }
+}
+
+// ---------------------------------------------------------------------------
+// Versioned single-field read index (zero-drift: keyed by LocalCollection.version())
+// ---------------------------------------------------------------------------
+
+interface VersionedFieldIndex {
+  recordsRef: LocalRecord[];
+  version: number;
+  /** null means this collection contains non-string values for the field; use linear scan. */
+  buckets: Map<string, LocalRecord[]> | null;
+}
+
+const fieldIndexes = new Map<string, Map<string, VersionedFieldIndex>>();
+const INDEX_MIN_ROWS = 200;
+
+function isSafeStringKey(value: unknown): value is string {
+  if (typeof value !== 'string') return false;
+  if (ISO_DATE_RE.test(value)) return false;
+  const lower = value.toLowerCase();
+  if (lower === 'true' || lower === 'false') return false;
+  return true;
+}
+
+function getIndexedBucket(
+  model: LocalModel<any>,
+  filter: Filter,
+  records: LocalRecord[]
+): LocalRecord[] | null {
+  if (records.length < INDEX_MIN_ROWS) return null;
+  if (!filter || typeof filter !== 'object') return null;
+  const keys = Object.keys(filter);
+  if (keys.length !== 1) return null;
+  const field = keys[0];
+  if (field.startsWith('$') || field.includes('.') || field === '_id') return null;
+  const schemaField = model.schema.fields[field];
+  if (!schemaField || schemaField.kind !== 'field' || !schemaField.index) return null;
+
+  const target = filter[field];
+  if (!isSafeStringKey(target)) return null;
+
+  const store = collection(model.collectionName);
+  const currentVersion = store.version();
+  let byField = fieldIndexes.get(model.collectionName);
+  if (!byField) {
+    byField = new Map();
+    fieldIndexes.set(model.collectionName, byField);
+  }
+  let cached = byField.get(field);
+  if (!cached || cached.recordsRef !== records || cached.version !== currentVersion) {
+    const buckets = new Map<string, LocalRecord[]>();
+    let usable = true;
+    for (let i = 0; i < records.length; i++) {
+      const rec = records[i];
+      const val = rec[field];
+      if (!isSafeStringKey(val)) {
+        usable = false;
+        break;
+      }
+      let bucket = buckets.get(val);
+      if (!bucket) {
+        bucket = [];
+        buckets.set(val, bucket);
+      }
+      bucket.push(rec);
+    }
+    cached = { recordsRef: records, version: currentVersion, buckets: usable ? buckets : null };
+    byField.set(field, cached);
+  }
+
+  if (!cached.buckets) return null;
+  return cached.buckets.get(target) ?? [];
 }
 
 // ---------------------------------------------------------------------------
@@ -1085,7 +1484,10 @@ export class LocalQuery<T extends LocalDocument = any, R = T> implements Promise
     // Filter over the live snapshot instead of deep-cloning the whole
     // collection first; `materialise()` clones only the records that survive.
     const records = collection(this.model.collectionName).snapshot();
-    return records.filter((record) => matchesFilter(record, this.filter));
+    const indexed = getIndexedBucket(this.model, this.filter, records);
+    if (indexed !== null) return indexed;
+    const matcher = compileFilter(this.filter);
+    return records.filter(matcher);
   }
 
   private async runFind(single: boolean): Promise<any[]> {
@@ -1101,17 +1503,35 @@ export class LocalQuery<T extends LocalDocument = any, R = T> implements Promise
     // Clone (and project) every matched record synchronously, BEFORE any
     // populate await. The records come from the live snapshot, so cloning up
     // front guarantees a concurrent write cannot change a row mid-serialisation.
+    const includePaths = this.projection.include
+      ? [...this.projection.include].map((path) => ({ path, simple: !path.includes('.') }))
+      : null;
+    const includeId = includePaths !== null && !this.projection.exclude.has('_id');
+
     const working = records.map((record) => {
       // With an inclusion projection, copy only the requested paths from the
       // live record. Large collections (e.g. academic_records.json) often need
       // a handful of fields, and cloning each full row was pure JSON overhead.
-      if (this.projection.include) {
+      if (includePaths) {
         const copy: LocalRecord = {};
-        if (!this.projection.exclude.has('_id') && record._id !== undefined) {
-          copy._id = cloneRecord(record._id);
+        if (includeId && record._id !== undefined) {
+          copy._id = cloneValue(record._id);
         }
-        for (const path of this.projection.include) {
-          if (hasPath(record, path)) setPath(copy, path, cloneRecord(getPath(record, path)));
+        for (let i = 0; i < includePaths.length; i++) {
+          const entry = includePaths[i];
+          if (entry.simple) {
+            const raw = record[entry.path];
+            if (raw !== undefined) {
+              const cloned = cloneValue(raw);
+              if (cloned !== undefined) copy[entry.path] = cloned;
+            }
+          } else {
+            const values = collectPathValues(record, entry.path);
+            if (values.length > 0) {
+              const cloned = cloneValue(values[0]);
+              if (cloned !== undefined) setPath(copy, entry.path, cloned);
+            }
+          }
         }
         return copy;
       }
@@ -1135,8 +1555,9 @@ export class LocalQuery<T extends LocalDocument = any, R = T> implements Promise
     const setDefaultsOnInsert = this.options?.setDefaultsOnInsert !== false;
     let changed: LocalRecord | null = null;
 
+    const matcher = compileFilter(this.filter);
     await store.updateMatching(
-      (record) => matchesFilter(record, this.filter),
+      matcher,
       (record) => {
         applyUpdate(record, parsed, false, this.model);
         this.model.stampUpdatedAt(record);
@@ -1170,9 +1591,10 @@ export class LocalQuery<T extends LocalDocument = any, R = T> implements Promise
 
   private async runFindOneAndDelete(): Promise<any> {
     const store = collection(this.model.collectionName);
+    const matcher = compileFilter(this.filter);
     let removed: LocalRecord | null = null;
     await store.deleteMatching((record) => {
-      if (!matchesFilter(record, this.filter)) return false;
+      if (!matcher(record)) return false;
       removed = record;
       return true;
     });
@@ -1180,9 +1602,8 @@ export class LocalQuery<T extends LocalDocument = any, R = T> implements Promise
   }
 
   private async runDeleteMany(): Promise<{ deletedCount: number }> {
-    const deletedCount = await collection(this.model.collectionName).deleteMatching((record) =>
-      matchesFilter(record, this.filter)
-    );
+    const matcher = compileFilter(this.filter);
+    const deletedCount = await collection(this.model.collectionName).deleteMatching(matcher);
     return { deletedCount };
   }
 }
@@ -1462,6 +1883,12 @@ export class LocalModel<T extends LocalDocument = any> {
     } else if (types.includes('boolean') && typeof out !== 'boolean') {
       if (out === 'true' || out === 1 || out === '1') out = true;
       else if (out === 'false' || out === 0 || out === '0') out = false;
+    } else if (types.includes('objectId')) {
+      if (Array.isArray(out)) {
+        out = out.map((item) => asReference(item));
+      } else {
+        out = asReference(out);
+      }
     } else if (types.includes('string') && typeof out !== 'string' && typeof out !== 'object') {
       out = String(out);
     }
@@ -1724,10 +2151,11 @@ export class LocalModel<T extends LocalDocument = any> {
     let matchedCount = 0;
     let modifiedCount = 0;
 
+    const matcher = compileFilter(filter);
     await this.store.updateMatching(
       (record) => {
         if (single && matchedCount >= 1) return false;
-        if (!matchesFilter(record, filter)) return false;
+        if (!matcher(record)) return false;
         matchedCount++;
         const before = JSON.stringify(record);
         applyUpdate(record, parsed, false, this);
@@ -1743,7 +2171,12 @@ export class LocalModel<T extends LocalDocument = any> {
 
   async countDocuments(filter: Filter = {}): Promise<number> {
     const records = this.store.snapshot();
-    return records.reduce((total, record) => (matchesFilter(record, filter) ? total + 1 : total), 0);
+    const matcher = compileFilter(filter);
+    let total = 0;
+    for (let i = 0; i < records.length; i++) {
+      if (matcher(records[i])) total++;
+    }
+    return total;
   }
 
   async estimatedDocumentCount(): Promise<number> {
@@ -1752,7 +2185,8 @@ export class LocalModel<T extends LocalDocument = any> {
 
   async exists(filter: Filter): Promise<{ _id: LocalId } | null> {
     const records = this.store.snapshot();
-    const found = records.find((record) => matchesFilter(record, filter));
+    const matcher = compileFilter(filter);
+    const found = records.find(matcher);
     return found ? { _id: String(found._id) } : null;
   }
 

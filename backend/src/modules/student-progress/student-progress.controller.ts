@@ -29,6 +29,11 @@ import {
 } from '../../config/storage.js';
 import { normaliseStoredFileKey } from '../../utils/uploaded-file-key.util.js';
 import { isValidId, toLocalId, type LocalId } from '../../services/localId.js';
+import {
+  removeCertificateProjection,
+  syncDocumentProjection,
+  syncProgressProjection,
+} from '../../services/mongoDomain.service.js';
 
 // Setup a Writable Uploads Directory for Progress Certificates
 const UPLOADS_DIR = resolveWritableUploadsDir('progress');
@@ -377,10 +382,15 @@ export async function createStudentProgress(req: AuthRequest, res: Response) {
   try {
     let student = await resolveAuthStudent(req);
 
-    // If Admin/HOD is submitting on behalf of a student with body studentId,
-    // resolve through the shared helper so an ObjectId or register number is
-    // checked against the caller's own scope before any record is written.
-    if (!student && (req.user?.role === ROLES.ADMIN || req.user?.role === ROLES.HOD)) {
+    // If Admin/Director/HOD is submitting on behalf of a student with body
+    // studentId, resolve through the shared helper so an ObjectId or register
+    // number is checked against the caller's own scope before any write.
+    if (
+      !student &&
+      (req.user?.role === ROLES.ADMIN ||
+        req.user?.role === ROLES.DIRECTOR ||
+        req.user?.role === ROLES.HOD)
+    ) {
       const targetId = req.body.studentId;
       if (targetId) {
         const { student: target, decision } = await loadAccessibleStudent(req.user, String(targetId));
@@ -462,6 +472,10 @@ export async function createStudentProgress(req: AuthRequest, res: Response) {
 
     // Metadata is committed: do not delete the installed upload on later errors.
     installedUploadPath = null;
+
+    // Mirror the certificate and its file reference into MongoDB. File bytes
+    // stay in the local uploads directory.
+    await syncProgressProjection(newProgress, req.user?.id);
 
     await logAudit({
       userId: req.user!.id,
@@ -628,6 +642,8 @@ export async function updateStudentProgress(req: AuthRequest, res: Response) {
       }
     }
 
+    await syncProgressProjection(record, req.user?.id);
+
     await logAudit({
       userId: req.user!.id,
       action: 'UPDATE_STUDENT_PROGRESS',
@@ -700,6 +716,7 @@ export async function deleteStudentProgress(req: AuthRequest, res: Response) {
     }
 
     await record.deleteOne();
+    await removeCertificateProjection(record);
 
     await logAudit({
       userId: req.user!.id,
@@ -754,6 +771,8 @@ export async function submitStudentProgress(req: AuthRequest, res: Response) {
     record.status = RECORD_STATE.SUBMITTED;
     record.rejectionReason = '';
     await record.save();
+
+    await syncProgressProjection(record, req.user?.id);
 
     await logAudit({
       userId: req.user!.id,
@@ -946,6 +965,14 @@ export async function verifyMenteeProgress(req: AuthRequest, res: Response) {
     }
 
     await record.save();
+
+    // Both certificate stores share one canonical projection. The id is the
+    // source record id, so a documents-row verification updates the same row.
+    if (storedIn === 'DOCUMENT') {
+      await syncDocumentProjection(record, req.user?.id);
+    } else {
+      await syncProgressProjection(record, req.user?.id);
+    }
 
     await logAudit({
       userId: req.user!.id,

@@ -13,6 +13,7 @@ import { MenteeProgressDashboard } from '../../components/mentor/MenteeProgressD
 import { MentorPlacementPanel } from '../../components/placement/MentorPlacementPanel';
 import { StudentProfileSkeleton } from '../../components/common/SkeletonLoader';
 import { StudentNotFound } from '../error/StudentNotFound';
+import { AccessDeniedState } from '../error/AccessDeniedState';
 import { NetworkErrorState } from '../error/NetworkErrorState';
 import { ServiceUnavailableState } from '../error/ServiceUnavailableState';
 import { ServerErrorState } from '../error/ServerErrorState';
@@ -683,6 +684,14 @@ export const MentorStudentProfileView: React.FC<MentorStudentProfileViewProps> =
       return (
         <StudentNotFound
           onBackToStudents={onBack || (() => window.history.back())}
+          onGoDashboard={onBack || (() => window.history.back())}
+          fullPage={false}
+        />
+      );
+    }
+    if (error?.type === 'FORBIDDEN' || error?.type === 'UNAUTHORIZED' || error?.statusCode === 403 || error?.statusCode === 401) {
+      return (
+        <AccessDeniedState
           onGoDashboard={onBack || (() => window.history.back())}
           fullPage={false}
         />
@@ -2257,7 +2266,10 @@ export const MentorStudentProfileView: React.FC<MentorStudentProfileViewProps> =
                       <EvidenceGallery
                         evidence={c.evidence}
                         canEditPlaceName={
-                          user?.role === 'FACULTY' || user?.role === 'HOD' || user?.role === 'ADMIN'
+                          user?.role === 'FACULTY' ||
+                          user?.role === 'HOD' ||
+                          user?.role === 'ADMIN' ||
+                          user?.role === 'DIRECTOR'
                         }
                       />
                     </div>

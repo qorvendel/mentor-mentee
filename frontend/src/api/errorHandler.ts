@@ -7,6 +7,7 @@
 
 export type ApiErrorType =
   | 'NETWORK_ERROR'
+  | 'TIMEOUT'
   | 'UNAUTHORIZED'
   | 'FORBIDDEN'
   | 'NOT_FOUND'
@@ -34,6 +35,17 @@ export interface FormattedError {
 export function formatApiError(status: number, rawMessage?: string, endpoint?: string): FormattedError {
   const msgLower = (rawMessage || '').toLowerCase();
   const endLower = (endpoint || '').toLowerCase();
+
+  // 0 / Request Timeout (must run before generic NETWORK_ERROR so a slow server
+  // response is never misreported as an offline / disconnected client).
+  if (status === 408 || (status === 0 && (msgLower.includes('timed out') || msgLower.includes('timeout')))) {
+    return {
+      type: 'TIMEOUT',
+      statusCode: status,
+      title: 'Request Timed Out',
+      message: rawMessage || 'The server took too long to respond. Please try again.',
+    };
+  }
 
   // 0 / Network Failure / Offline
   if (status === 0 || !navigator.onLine || msgLower.includes('failed to fetch') || msgLower.includes('networkerror')) {

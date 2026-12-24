@@ -19,8 +19,8 @@ import {
 import { sendSuccess, sendError } from '../../utils/response.js';
 import { AuthRequest } from '../../middleware/auth.middleware.js';
 import { logAudit } from '../../middleware/audit.middleware.js';
-import { calculateArrearStatistics } from '../../utils/arrears.util.js';
-import { ROLES } from '../../config/constants.js';
+import { calculateArrearStatistics, hasPotentialArrearRecords } from '../../utils/arrears.util.js';
+import { ROLES, isLeadershipRole } from '../../config/constants.js';
 // Reuse the single existing uploads abstraction: this must never introduce a
 // second storage system or re-derive the uploads root.
 import { resolveStoredUploadPath } from '../../config/storage.js';
@@ -69,14 +69,14 @@ export async function getAdminDashboardStats(req: AuthRequest, res: Response) {
       // Active arrears are derived from the shared calculation utility, which
       // treats the subject list as the source of truth. Summing the raw
       // `arrearsCount` column here previously double-counted cleared arrears.
-      Student.find({ isActive: true }).select('_id clearedSubjects arrearHistory'),
+      Student.find({ isActive: true }).select('_id clearedSubjects arrearHistory').lean(),
       AcademicRecord.find({}).select(
         'student semesterNumber cgpa sgpa arrearsCount arrearsSubjects arrearSubjectDetails clearedSubjects'
-      ),
+      ).lean(),
       CounsellingRecord.countDocuments(),
       StudentDocument.countDocuments(),
       // Recent 10 audit activities.
-      AuditLog.find().populate('user').sort({ createdAt: -1 }).limit(10),
+      AuditLog.find().populate('user').sort({ createdAt: -1 }).limit(10).lean(),
     ]);
 
     const unassignedStudents = Math.max(0, totalStudents - assignedMentees);
@@ -88,8 +88,10 @@ export async function getAdminDashboardStats(req: AuthRequest, res: Response) {
       recordsByStudent.get(key)!.push(r);
     }
     const activeArrears = studentsWithRecords.reduce((total: number, s: any) => {
+      const records = recordsByStudent.get(String(s._id));
+      if (!hasPotentialArrearRecords(records, s.clearedSubjects, s.arrearHistory)) return total;
       const stats = calculateArrearStatistics(
-        recordsByStudent.get(String(s._id)) || [],
+        records || [],
         s.clearedSubjects || [],
         s.arrearHistory || []
       );
@@ -623,7 +625,7 @@ export async function deleteFaculty(req: AuthRequest, res: Response) {
  *     re-login issues a token with the new `departmentId` claim.
  */
 export async function reassignFacultyDepartment(req: AuthRequest, res: Response) {
-  if (req.user?.role !== ROLES.ADMIN) {
+  if (!req.user || !isLeadershipRole(req.user.role)) {
     return sendError(res, 'You are not authorized to perform this operation.', 403);
   }
   const facultyId = req.params.facultyId as string;
@@ -758,6 +760,7 @@ export async function getSystemSettings(req: AuthRequest, res: Response) {
     const settingsMap: Record<string, string> = {
       my_growth_plan_enabled: 'DISABLED',
       five_domain_mentoring_enabled: 'DISABLED',
+      maintenance_mode_enabled: 'DISABLED',
     };
     const list = settings.map((s) => {
       settingsMap[s.key] = s.value;
@@ -778,6 +781,13 @@ export async function getSystemSettings(req: AuthRequest, res: Response) {
 
 export async function updateSystemSettings(req: AuthRequest, res: Response) {
   const { meetingDay, meetingTime, meetingLocation, fiveDomainMentoringEnabled } = req.body;
+  const {
+    maintenanceModeEnabled,
+    maintenanceTitle,
+    maintenanceMessage,
+    maintenanceEta,
+    maintenanceContact,
+  } = req.body;
 
   try {
     const userId = req.user?.id ? (isValidId(req.user.id) ? toLocalId(req.user.id) : undefined) : undefined;
@@ -825,11 +835,63 @@ export async function updateSystemSettings(req: AuthRequest, res: Response) {
       );
     }
 
+    // ── Maintenance mode (Admin-only, JSON-backed, survives restarts) ──
+    if (maintenanceModeEnabled !== undefined) {
+      const val =
+        maintenanceModeEnabled === true ||
+        String(maintenanceModeEnabled).toUpperCase() === 'ENABLED'
+          ? 'ENABLED'
+          : 'DISABLED';
+      await SystemSetting.findOneAndUpdate(
+        { key: 'maintenance_mode_enabled' },
+        { value: val, updatedBy: userId },
+        { upsert: true }
+      );
+    }
+    if (maintenanceTitle !== undefined && String(maintenanceTitle).trim() !== '') {
+      await SystemSetting.findOneAndUpdate(
+        { key: 'maintenance_title' },
+        { value: String(maintenanceTitle).trim(), updatedBy: userId },
+        { upsert: true }
+      );
+    }
+    if (maintenanceMessage !== undefined && String(maintenanceMessage).trim() !== '') {
+      await SystemSetting.findOneAndUpdate(
+        { key: 'maintenance_message' },
+        { value: String(maintenanceMessage).trim(), updatedBy: userId },
+        { upsert: true }
+      );
+    }
+    if (maintenanceEta !== undefined) {
+      await SystemSetting.findOneAndUpdate(
+        { key: 'maintenance_eta' },
+        { value: String(maintenanceEta).trim() || null, updatedBy: userId },
+        { upsert: true }
+      );
+    }
+    if (maintenanceContact !== undefined) {
+      await SystemSetting.findOneAndUpdate(
+        { key: 'maintenance_contact' },
+        { value: String(maintenanceContact).trim() || null, updatedBy: userId },
+        { upsert: true }
+      );
+    }
+
     await logAudit({
       userId: req.user!.id,
       action: 'UPDATE_SYSTEM_SETTINGS',
       entity: 'SETTINGS',
-      details: { meetingDay, meetingTime, meetingLocation, fiveDomainMentoringEnabled },
+      details: {
+        meetingDay,
+        meetingTime,
+        meetingLocation,
+        fiveDomainMentoringEnabled,
+        maintenanceModeEnabled,
+        maintenanceTitle,
+        maintenanceMessage,
+        maintenanceEta,
+        maintenanceContact,
+      },
       req,
     });
 
@@ -891,7 +953,12 @@ export async function getMenteesByMentor(req: AuthRequest, res: Response) {
       const rx = new RegExp(search.trim(), 'i');
       baseFilter.$or = [{ fullName: rx }, { registerNumber: rx }];
     }
-    const searchFilter = buildRecordScopeFilter(scope, baseFilter);
+    // Mentor drill-down is assignment-derived: HOD/Admin allowed to view this mentor
+    // may see active mentees even if student record is in another department
+    // (e.g. faculty reassigned departments). Keep scope filter for other roles.
+    const searchFilter = (req.user?.role === ROLES.HOD || isLeadershipRole(req.user?.role))
+      ? baseFilter
+      : buildRecordScopeFilter(scope, baseFilter);
 
     const pageNum = Math.max(1, parseInt(page, 10));
     const limitNum = Math.min(100, Math.max(1, parseInt(limit, 10)));
@@ -1319,7 +1386,7 @@ export async function deleteAllDocuments(req: AuthRequest, res: Response) {
   // Defence in depth. The route already applies `authorize(ROLES.ADMIN)`; this
   // re-check guarantees the handler cannot be reached by any other role even if
   // it is ever re-mounted elsewhere. Authorisation is NEVER a frontend concern.
-  if (!req.user || req.user.role !== ROLES.ADMIN) {
+  if (!req.user || !isLeadershipRole(req.user.role)) {
     return sendError(res, 'You are not authorized to perform this operation.', 403);
   }
 

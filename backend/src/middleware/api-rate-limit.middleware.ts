@@ -38,7 +38,14 @@ export function apiRateLimit(req: Request, res: Response, next: NextFunction): v
   // Development and test runners issue far more requests than a real browser;
   // keeping the limiter production-only preserves existing behaviour there.
   if (!isProduction()) return next();
-  if (req.path === '/health' || req.path === '/api/health') return next();
+  if (
+    req.path === '/health' ||
+    req.path === '/health/mongodb' ||
+    req.path === '/api/health' ||
+    req.path === '/api/health/mongodb'
+  ) {
+    return next();
+  }
 
   const limit = positiveInt('API_RATE_LIMIT_PER_MIN', 600);
   const key = req.ip || req.socket.remoteAddress || 'unknown';

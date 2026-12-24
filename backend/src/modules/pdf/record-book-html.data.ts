@@ -400,7 +400,7 @@ export async function collectRecordBookData(
   };
 
   // 5. Fetch Semesters 1 to 8
-  const semesterDocs = await AcademicRecord.find({ student: studentDoc._id }).sort({ semesterNumber: 1 });
+  const semesterDocs = await AcademicRecord.find({ student: studentDoc._id }).sort({ semesterNumber: 1 }).lean();
   const arrearStats = calculateArrearStatistics(
     semesterDocs,
     studentDoc.clearedSubjects || [],
@@ -541,10 +541,27 @@ export async function collectRecordBookData(
       normaliseEvidenceRefs(c.evidence).map((ref: any) => ref.evidenceId)
     ),
   ];
-  const mentoringEvidence =
+  const rawMentoringEvidence =
     mode === 'internal'
       ? []
       : await collectMentoringEvidenceViews(studentDoc._id, referencedEvidenceIds);
+
+  // Attach the recorded `Discussion With` participant from referencing mentoring
+  // rows so the Mentoring Evidence PDF prints it without re-introducing any
+  // separate counselling section.
+  const evidenceDiscussionWith = new Map<string, string>();
+  for (const c of counsellingRecords as any[]) {
+    for (const ev of c.evidence || []) {
+      const key = String(ev?.evidenceId || '');
+      if (key && !evidenceDiscussionWith.has(key)) {
+        evidenceDiscussionWith.set(key, c.discussion_with || 'Not recorded');
+      }
+    }
+  }
+  const mentoringEvidence = rawMentoringEvidence.map((view: any) => ({
+    ...view,
+    discussionWith: evidenceDiscussionWith.get(String(view?.evidenceId || '')) || '-',
+  }));
 
   // 10. Monthly Progress Records
   const progressDocs = await MonthlyProgress.find({ student: studentDoc._id })

@@ -52,6 +52,11 @@ const ROLE_SUGGESTIONS: Record<string, string[]> = {
     'Compare department performance',
     'Highlight areas needing attention',
   ],
+  DIRECTOR: [
+    'Summarize the college mentoring dashboard',
+    'Compare department performance',
+    'Highlight areas needing attention',
+  ],
   HOD: [
     'Summarize my department mentoring coverage',
     'Analyze subject-wise IA averages',

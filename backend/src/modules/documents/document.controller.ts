@@ -35,6 +35,10 @@ import {
 import { watermarkDocumentBuffer, isWatermarkableMime, WATERMARK_TEXT } from '../../services/document-watermark.service.js';
 import { isValidId, toLocalId, type LocalId } from '../../services/localId.js';
 import {
+  removeCertificateProjection,
+  syncDocumentProjection,
+} from '../../services/mongoDomain.service.js';
+import {
   academicYearForNewRecord,
   accessibleStudentIds,
   buildRecordScopeFilter,
@@ -629,6 +633,10 @@ export async function uploadDocument(req: AuthRequest, res: Response) {
       uploadedAt: new Date(),
     });
 
+    // Mirror to the canonical certificate collection. The physical file stays
+    // in the local uploads directory; only its id/reference is projected.
+    await syncDocumentProjection(newDoc, req.user?.id);
+
     await logAudit({
       userId: req.user!.id,
       action: 'UPLOAD_DOCUMENT',
@@ -1148,6 +1156,7 @@ export async function updateDocument(req: AuthRequest, res: Response) {
     }
 
     await doc.save();
+    await syncDocumentProjection(doc, req.user?.id);
 
     await logAudit({
       userId: req.user!.id,
@@ -1275,6 +1284,7 @@ export async function verifyDocument(req: AuthRequest, res: Response) {
     }
 
     await doc.save();
+    await syncDocumentProjection(doc, req.user?.id);
 
     await logAudit({
       userId: req.user!.id,
@@ -1360,6 +1370,7 @@ export async function submitDocument(req: AuthRequest, res: Response) {
     const from = doc.verificationStatus;
     doc.verificationStatus = RECORD_STATE.SUBMITTED;
     await doc.save();
+    await syncDocumentProjection(doc, req.user?.id);
 
     await logAudit({
       userId: req.user!.id,
@@ -1421,6 +1432,7 @@ export async function deleteAllStudentDocuments(req: AuthRequest, res: Response)
       }
 
       await StudentDocument.findByIdAndDelete(doc._id);
+      await removeCertificateProjection(doc);
       deletedCount++;
 
       const unlinkResult = unlinkDocumentCopies(doc);

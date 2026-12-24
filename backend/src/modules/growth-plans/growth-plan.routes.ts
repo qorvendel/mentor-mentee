@@ -27,9 +27,11 @@ router.get('/status', async (_req, res) => {
   }
 });
 
-// Admin toggle guard: When disabled, blocks non-Admin callers with 403 Forbidden
+// Admin/Director toggle guard: when disabled, blocks all other callers with 403.
+// Directors hold the same operational capabilities as Admin; the Principal stays
+// on the read-only path and is subject to the toggle like every other role.
 router.use(async (req: any, res: any, next: any) => {
-  if (req.user?.role === ROLES.ADMIN) {
+  if (req.user?.role === ROLES.ADMIN || req.user?.role === ROLES.DIRECTOR) {
     return next();
   }
   try {

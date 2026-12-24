@@ -71,12 +71,13 @@ export function isStudentScopedCapability(capability: CopilotCapability): boolea
 const ALL_ROLES = [
   ROLES.ADMIN,
   ROLES.PRINCIPAL,
+  ROLES.DIRECTOR,
   ROLES.HOD,
   ROLES.FACULTY,
   ROLES.STUDENT,
 ] as const;
 
-const STAFF_ROLES = [ROLES.ADMIN, ROLES.PRINCIPAL, ROLES.HOD, ROLES.FACULTY] as const;
+const STAFF_ROLES = [ROLES.ADMIN, ROLES.PRINCIPAL, ROLES.DIRECTOR, ROLES.HOD, ROLES.FACULTY] as const;
 
 export const COPILOT_CAPABILITY_ROLES: Record<CopilotCapability, readonly string[]> = {
   // Summaries and suggestions are useful to everyone (STUDENT strictly self).
@@ -106,6 +107,7 @@ export const COPILOT_DISCLAIMER =
 
 export const COPILOT_SCOPE_LABEL: Record<string, string> = {
   ADMIN: 'college-wide (every department)',
+  DIRECTOR: 'college-wide (every department)',
   PRINCIPAL: 'college-wide (all departments) — READ-ONLY role',
   HOD: 'your own department only',
   FACULTY: 'your own assigned mentees only',
@@ -115,6 +117,8 @@ export const COPILOT_SCOPE_LABEL: Record<string, string> = {
 const COPILOT_ROLE_BRIEF: Record<string, string> = {
   ADMIN:
     'You are assisting an Administrator of the KSRCE Digital Mentor–Mentee Management System.',
+  DIRECTOR:
+    'You are assisting a Director of the KSRCE Digital Mentor–Mentee Management System, with the same institution-wide operational scope as an Administrator.',
   PRINCIPAL:
     'You are assisting the Principal of KSRCE. The Principal is a READ-ONLY role: recommendations may only describe or suggest, never propose performing edits on the Principal\'s behalf.',
   HOD:

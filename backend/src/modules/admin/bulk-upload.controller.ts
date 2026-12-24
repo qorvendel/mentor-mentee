@@ -2,7 +2,7 @@ import { Request, Response, NextFunction } from 'express';
 import multer from 'multer';
 import { AuthRequest } from '../../middleware/auth.middleware.js';
 import { sendError, sendSuccess } from '../../utils/response.js';
-import { ROLES } from '../../config/constants.js';
+import { ROLES, isLeadershipRole } from '../../config/constants.js';
 import {
   generateStudentTemplate,
   generateFacultyTemplate,
@@ -91,7 +91,7 @@ function parseFacultyMappings(req: AuthRequest): FacultyDepartmentMapping[] {
  * ------------------------------------------------------------------------- */
 
 export async function downloadStudentTemplateHandler(req: AuthRequest, res: Response) {
-  if (req.user?.role !== ROLES.ADMIN) {
+  if (!req.user || !isLeadershipRole(req.user.role)) {
     return sendError(res, 'You are not authorized to download this template.', 403);
   }
   try {
@@ -113,7 +113,7 @@ export async function downloadStudentTemplateHandler(req: AuthRequest, res: Resp
 }
 
 export async function downloadFacultyTemplateHandler(req: AuthRequest, res: Response) {
-  if (req.user?.role !== ROLES.ADMIN) {
+  if (!req.user || !isLeadershipRole(req.user.role)) {
     return sendError(res, 'You are not authorized to download this template.', 403);
   }
   try {
@@ -139,7 +139,7 @@ export async function downloadFacultyTemplateHandler(req: AuthRequest, res: Resp
  * ------------------------------------------------------------------------- */
 
 export async function validateStudentsHandler(req: AuthRequest, res: Response) {
-  if (req.user?.role !== ROLES.ADMIN) {
+  if (!req.user || !isLeadershipRole(req.user.role)) {
     return sendError(res, 'You are not authorized to validate student imports.', 403);
   }
   if (!req.file || !req.file.buffer) {
@@ -162,7 +162,7 @@ export async function validateStudentsHandler(req: AuthRequest, res: Response) {
 }
 
 export async function validateFacultyHandler(req: AuthRequest, res: Response) {
-  if (req.user?.role !== ROLES.ADMIN) {
+  if (!req.user || !isLeadershipRole(req.user.role)) {
     return sendError(res, 'You are not authorized to validate faculty imports.', 403);
   }
   if (!req.file || !req.file.buffer) {
@@ -194,7 +194,7 @@ export async function validateFacultyHandler(req: AuthRequest, res: Response) {
  * ------------------------------------------------------------------------- */
 
 export async function importStudentsHandler(req: AuthRequest, res: Response) {
-  if (req.user?.role !== ROLES.ADMIN) {
+  if (!req.user || !isLeadershipRole(req.user.role)) {
     return sendError(res, 'You are not authorized to execute student bulk import.', 403);
   }
 
@@ -230,7 +230,7 @@ export async function importStudentsHandler(req: AuthRequest, res: Response) {
 }
 
 export async function importFacultyHandler(req: AuthRequest, res: Response) {
-  if (req.user?.role !== ROLES.ADMIN) {
+  if (!req.user || !isLeadershipRole(req.user.role)) {
     return sendError(res, 'You are not authorized to execute faculty bulk import.', 403);
   }
 
@@ -269,7 +269,7 @@ export async function importFacultyHandler(req: AuthRequest, res: Response) {
  * ------------------------------------------------------------------------- */
 
 export async function downloadErrorReportHandler(req: AuthRequest, res: Response) {
-  if (req.user?.role !== ROLES.ADMIN) {
+  if (!req.user || !isLeadershipRole(req.user.role)) {
     return sendError(res, 'You are not authorized to download error reports.', 403);
   }
 

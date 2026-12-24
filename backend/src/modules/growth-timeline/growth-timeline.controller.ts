@@ -57,15 +57,19 @@ const csv = (value: unknown): string[] =>
 
 /** Which roles may read the confidential mentoring narrative. */
 function roleCanViewCounsellingNotes(role: string | undefined): boolean {
-  return role === ROLES.ADMIN || role === ROLES.HOD || role === ROLES.FACULTY;
+  return role === ROLES.ADMIN || role === ROLES.DIRECTOR || role === ROLES.HOD || role === ROLES.FACULTY;
 }
 
 function roleCanManageFollowUp(role: string | undefined): boolean {
-  return role === ROLES.ADMIN || role === ROLES.HOD || role === ROLES.FACULTY;
+  return role === ROLES.ADMIN || role === ROLES.DIRECTOR || role === ROLES.HOD || role === ROLES.FACULTY;
 }
 
 const SCOPE_LABEL: Record<string, { label: string; description: string }> = {
   ADMIN: {
+    label: 'Institution-wide',
+    description: 'Every student, across all departments.',
+  },
+  DIRECTOR: {
     label: 'Institution-wide',
     description: 'Every student, across all departments.',
   },

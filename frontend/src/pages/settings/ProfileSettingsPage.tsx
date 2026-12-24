@@ -306,6 +306,7 @@ export const ProfileSettingsPage: React.FC = () => {
     switch (role) {
       case 'ADMIN': return 'System Administrator';
       case 'PRINCIPAL': return 'Principal';
+      case 'DIRECTOR': return 'Director';
       case 'HOD': return 'Head of Department';
       case 'FACULTY': return 'Faculty Mentor';
       case 'STUDENT': return 'Student';

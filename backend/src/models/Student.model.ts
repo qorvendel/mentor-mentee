@@ -1,4 +1,6 @@
 import { defineModel, getModel, Schema, LocalId, type LocalDocument } from '../services/localModel.js';
+import { defineHybridModel } from '../services/mongoHybrid.js';
+import { MongoStudent } from '../mongodb/models/Student.model.js';
 import { ACADEMIC_YEAR_PATTERN } from '../utils/academicYear.util.js';
 
 export interface ISibling {
@@ -251,4 +253,5 @@ const StudentSchema = new Schema<IStudent>(
 
 
 
-export const Student = defineModel<IStudent>('Student', StudentSchema);
+/** Local store stays first writer; MongoStudent receives opt-in write-through. */
+export const Student = defineHybridModel<IStudent>('Student', defineModel<IStudent>('Student', StudentSchema), MongoStudent);

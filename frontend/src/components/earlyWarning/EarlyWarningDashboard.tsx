@@ -160,6 +160,7 @@ export const EarlyWarningDashboard: React.FC = () => {
   const toast = useToast();
   const isStudent = user?.role === 'STUDENT';
   const isPrincipal = user?.role === 'PRINCIPAL';
+  const isDirector = user?.role === 'DIRECTOR';
 
   const [data, setData] = useState<EarlyWarningAlertsResponse | null>(null);
   const [loading, setLoading] = useState(true);
@@ -267,7 +268,11 @@ export const EarlyWarningDashboard: React.FC = () => {
             <span className="ew-eyebrow-dot" />
             <span className="ew-eyebrow-text">Early Warning System</span>
             <span className="ew-eyebrow-badge">
-              {isPrincipal ? 'Institutional Oversight' : isStudent ? 'Personal Records' : 'Department Oversight'}
+              {isPrincipal || isDirector
+                ? 'Institutional Oversight'
+                : isStudent
+                  ? 'Personal Records'
+                  : 'Department Oversight'}
             </span>
           </div>
           <h1 className="ew-title">

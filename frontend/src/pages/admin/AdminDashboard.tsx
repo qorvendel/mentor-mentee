@@ -1,4 +1,4 @@
-import React, { useId, useState, useEffect, useCallback, useRef } from 'react';
+import React, { useId, useState, useEffect, useCallback, useRef, lazy, Suspense } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { api, ApiError, STUDENT_PAGE_SIZES } from '../../api/client';
 import { useToast } from '../../context/ToastContext';
@@ -10,26 +10,85 @@ import { Skeleton } from '../../components/common/Skeleton';
 import { StudentDetailsView } from '../common/StudentDetailsView';
 import { PageHeader } from '../../components/common/PageHeader';
 import { StatDetailsModal, type StatCardKey } from '../../components/admin/StatDetailsModal';
-import { AdminMentoringDashboard } from './AdminMentoringDashboard';
-import { AdminHodManagement } from './AdminHodManagement';
-import { AdminPrincipalManagement } from './AdminPrincipalManagement';
-import { AdminInternalMarks } from './AdminInternalMarks';
-import { AdminSubjectManagement } from './AdminSubjectManagement';
-import { AdminStudentDocuments } from './AdminStudentDocuments';
-import { AdminBulkUpload } from './AdminBulkUpload';
-import { EarlyWarningDashboard } from '../../components/earlyWarning/EarlyWarningDashboard';
-import { FollowUpCenter } from '../../components/followUps/FollowUpCenter';
-import { GrowthPlanCenter } from '../../components/growthPlan/GrowthPlanCenter';
-import { PlacementReadinessView } from '../../components/placement/PlacementReadinessView';
-import { CertificateCenter } from '../../components/certificates/CertificateCenter';
-import { NotificationCentre } from '../../components/notifications/NotificationCentre';
 import './SystemNotifications.css';
-import { ExportCentre } from '../../components/reports/ExportCentre';
 import { ExportDropdown } from '../../components/common/ExportDropdown';
-import { MentorCopilot } from '../../components/ai/MentorCopilot';
-import { BulkAssignMentees } from '../../components/mentorship/BulkAssignMentees';
-import { SnhDashboard } from '../../components/snh/SnhDashboard';
 import { AcademicYearPromotionCard } from './AcademicYearPromotionCard';
+
+// Heavy tab-only and modal-only modules are lazy-loaded so the Admin Overview
+// shell downloads only what it needs on first paint.
+const AdminMentoringDashboard = lazy(() =>
+  import('./AdminMentoringDashboard').then((m) => ({ default: m.AdminMentoringDashboard }))
+);
+const AdminHodManagement = lazy(() =>
+  import('./AdminHodManagement').then((m) => ({ default: m.AdminHodManagement }))
+);
+const AdminDirectorManagement = lazy(() =>
+  import('./AdminDirectorManagement').then((m) => ({ default: m.AdminDirectorManagement }))
+);
+const PasswordResetRequestsCenter = lazy(() =>
+  import('../../components/admin/PasswordResetRequestsCenter').then((m) => ({
+    default: m.PasswordResetRequestsCenter,
+  }))
+);
+const AdminInternalMarks = lazy(() =>
+  import('./AdminInternalMarks').then((m) => ({ default: m.AdminInternalMarks }))
+);
+const AdminSubjectManagement = lazy(() =>
+  import('./AdminSubjectManagement').then((m) => ({ default: m.AdminSubjectManagement }))
+);
+const AdminStudentDocuments = lazy(() =>
+  import('./AdminStudentDocuments').then((m) => ({ default: m.AdminStudentDocuments }))
+);
+const AdminBulkUpload = lazy(() =>
+  import('./AdminBulkUpload').then((m) => ({ default: m.AdminBulkUpload }))
+);
+const EarlyWarningDashboard = lazy(() =>
+  import('../../components/earlyWarning/EarlyWarningDashboard').then((m) => ({
+    default: m.EarlyWarningDashboard,
+  }))
+);
+const FollowUpCenter = lazy(() =>
+  import('../../components/followUps/FollowUpCenter').then((m) => ({ default: m.FollowUpCenter }))
+);
+const GrowthPlanCenter = lazy(() =>
+  import('../../components/growthPlan/GrowthPlanCenter').then((m) => ({
+    default: m.GrowthPlanCenter,
+  }))
+);
+const PlacementReadinessView = lazy(() =>
+  import('../../components/placement/PlacementReadinessView').then((m) => ({
+    default: m.PlacementReadinessView,
+  }))
+);
+const PlacementReadinessControlView = lazy(() =>
+  import('../../components/placement/PlacementReadinessControlView').then((m) => ({
+    default: m.PlacementReadinessControlView,
+  }))
+);
+const CertificateCenter = lazy(() =>
+  import('../../components/certificates/CertificateCenter').then((m) => ({
+    default: m.CertificateCenter,
+  }))
+);
+const NotificationCentre = lazy(() =>
+  import('../../components/notifications/NotificationCentre').then((m) => ({
+    default: m.NotificationCentre,
+  }))
+);
+const ExportCentre = lazy(() =>
+  import('../../components/reports/ExportCentre').then((m) => ({ default: m.ExportCentre }))
+);
+const MentorCopilot = lazy(() =>
+  import('../../components/ai/MentorCopilot').then((m) => ({ default: m.MentorCopilot }))
+);
+const BulkAssignMentees = lazy(() =>
+  import('../../components/mentorship/BulkAssignMentees').then((m) => ({
+    default: m.BulkAssignMentees,
+  }))
+);
+const SnhDashboard = lazy(() =>
+  import('../../components/snh/SnhDashboard').then((m) => ({ default: m.SnhDashboard }))
+);
 import { useRowSelection } from '../../hooks/useRowSelection';
 import { BulkActionBar, type BulkBusyAction } from '../../components/bulk/BulkActionBar';
 import { BulkDeleteModal } from '../../components/bulk/BulkDeleteModal';
@@ -74,6 +133,7 @@ import {
   Trash2,
   School,
   FileCheck,
+  FileSpreadsheet,
   Award,
   Bell,
   History,
@@ -89,6 +149,7 @@ import {
   RotateCcw,
   SlidersHorizontal,
   UserX,
+  Loader2,
 } from 'lucide-react';
 
 interface AdminDashboardProps {
@@ -186,6 +247,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
   // Server-side authorisation is the real gate (the endpoint returns 403 for any
   // non-admin). This flag only keeps the control out of the UI for other roles.
   const isAdmin = user?.role === 'ADMIN';
+  // Directors share the Admin operational surface. Director account management
+  // and password resets remain strictly gated on `isAdmin`.
+  const isLeadership = user?.role === 'ADMIN' || user?.role === 'DIRECTOR';
   // Mirrors `currentTab` for use inside `loadData` without adding it to that
   // callback's dependency list (which would re-fetch the whole admin shell on
   // every tab change). The mentoring dashboard loads its own college-wide data.
@@ -207,7 +271,6 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
   const [schoolDistrictFilter, setSchoolDistrictFilter] = useState('');
 
   const [meetings, setMeetings] = useState<any[]>([]);
-  const [notifications, setNotifications] = useState<any[]>([]);
   const [notifTriggerLoading, setNotifTriggerLoading] = useState(false);
   const [notifTriggerSuccess, setNotifTriggerSuccess] = useState<string | null>(null);
 
@@ -432,12 +495,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
 
   // Debounce the search box so typing does not fire a request per keystroke.
   useEffect(() => {
+    if (directorySearchInput === directorySearch) return;
     const handler = setTimeout(() => {
       setDirectorySearch(directorySearchInput);
       setDirectoryPage(1);
     }, 300);
     return () => clearTimeout(handler);
-  }, [directorySearchInput]);
+  }, [directorySearchInput, directorySearch]);
 
   useEffect(() => {
     if (currentTab !== 'students') return;
@@ -617,6 +681,45 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
     meetingLocation: 'Faculty Cabin / Mentoring Room',
   });
 
+  const [maintenanceForm, setMaintenanceForm] = useState({
+    maintenanceTitle: '',
+    maintenanceMessage: '',
+    maintenanceEta: '',
+    maintenanceContact: '',
+  });
+
+  // ── Admin Master Excel Export state (Students Master & Faculty / Mentors) ──
+  const [excelExportBusy, setExcelExportBusy] = useState<
+    | null
+    | 'students-all'
+    | 'students-filtered'
+    | 'faculty-all'
+    | 'faculty-filtered'
+    | 'mentors-all'
+    | 'mentors-filtered'
+    | 'combined-all'
+  >(null);
+  const isAdminExcelExportAllowed = user?.role === 'ADMIN' || user?.role === 'DIRECTOR';
+
+  const runAdminExcelExport = async (
+    key: NonNullable<typeof excelExportBusy>,
+    label: string,
+    executor: () => Promise<{ filename: string; rowCount: number | null }>
+  ) => {
+    if (excelExportBusy) return;
+    setExcelExportBusy(key);
+    try {
+      const { filename, rowCount } = await executor();
+      const countText =
+        rowCount !== null ? ` (${rowCount.toLocaleString()} record${rowCount === 1 ? '' : 's'})` : '';
+      toast.success(`Downloaded ${filename}${countText}.`, `${label} ready`);
+    } catch (err: any) {
+      toast.error(err?.message || `Failed to export ${label}.`, 'Excel export failed');
+    } finally {
+      setExcelExportBusy(null);
+    }
+  };
+
   const fetchEditRequests = async () => {
     setLoadingEditRequests(true);
     try {
@@ -669,7 +772,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
     }
     setLoading(true);
     try {
-      const [statsRes, studentsRes, facultyRes, deptsRes, batchesRes, auditRes, settingsRes, meetingsRes, notifsRes, schoolsRes, editReqsRes] =
+      const [statsRes, studentsRes, facultyRes, deptsRes, batchesRes, auditRes, settingsRes, meetingsRes, schoolsRes, editReqsRes] =
         await Promise.all([
           api.admin.getStats(),
           api.students.list(),
@@ -679,7 +782,6 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
           api.audit.list({ limit: '30' }),
           api.admin.getSettings(),
           api.meetings.list(scopeParams(meetingScopeRef.current)).catch(() => ({ success: false, data: [] })),
-          api.notifications.list().catch(() => ({ success: false, data: { notifications: [] } })),
           api.schools.list({ limit: 100 }).catch(() => ({ success: false, data: { schools: [] } })),
           api.admin.getEditRequests().catch(() => ({ success: false, data: [] })),
         ]);
@@ -713,7 +815,6 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
       }
       if (auditRes.success) setAuditLogs(auditRes.data);
       if (meetingsRes.success && Array.isArray(meetingsRes.data)) setMeetings(meetingsRes.data);
-      if (notifsRes.success && notifsRes.data?.notifications) setNotifications(notifsRes.data.notifications);
       if (schoolsRes.success && schoolsRes.data?.schools) setSchools(schoolsRes.data.schools);
       if (settingsRes.success && settingsRes.data?.map) {
         setSettings(settingsRes.data.map);
@@ -721,6 +822,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
           meetingDay: settingsRes.data.map.saturday_meeting_day || 'Saturday',
           meetingTime: settingsRes.data.map.saturday_meeting_time || '10:30 AM',
           meetingLocation: settingsRes.data.map.saturday_meeting_location || 'Faculty Cabin',
+        });
+        setMaintenanceForm({
+          maintenanceTitle: settingsRes.data.map.maintenance_title || '',
+          maintenanceMessage: settingsRes.data.map.maintenance_message || '',
+          maintenanceEta: settingsRes.data.map.maintenance_eta || '',
+          maintenanceContact: settingsRes.data.map.maintenance_contact || '',
         });
       }
     } catch (err: any) {
@@ -774,7 +881,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
   const deleteAllDocsInFlight = useRef(false);
 
   const handleDeleteAllDocuments = async () => {
-    if (!isAdmin) return;
+    if (!isLeadership) return;
     if (deleteAllDocsInFlight.current) return;
     deleteAllDocsInFlight.current = true;
     setDeletingAllDocs(true);
@@ -1001,6 +1108,41 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
       loadData();
     } catch (err: any) {
       toast.error('Failed to update 5-Domain Mentoring status: ' + err.message);
+    }
+  };
+
+  // Handle Toggle Maintenance Mode (Admin-only, JSON-backed, survives restarts)
+  const handleToggleMaintenance = async () => {
+    const currentVal = settings.maintenance_mode_enabled || 'DISABLED';
+    const nextVal = currentVal === 'ENABLED' ? 'DISABLED' : 'ENABLED';
+    try {
+      await api.admin.updateSettings({
+        ...settingsForm,
+        maintenanceModeEnabled: nextVal,
+      });
+      setSettings((prev: any) => ({ ...prev, maintenance_mode_enabled: nextVal }));
+      toast.success(`Maintenance mode has been ${nextVal.toLowerCase()}.`);
+      loadData();
+    } catch (err: any) {
+      toast.error('Failed to update maintenance mode: ' + err.message);
+    }
+  };
+
+  // Handle Update Maintenance Message / ETA / Contact
+  const handleUpdateMaintenance = async (e: React.FormEvent) => {
+    e.preventDefault();
+    try {
+      await api.admin.updateSettings({
+        ...settingsForm,
+        maintenanceTitle: maintenanceForm.maintenanceTitle,
+        maintenanceMessage: maintenanceForm.maintenanceMessage,
+        maintenanceEta: maintenanceForm.maintenanceEta,
+        maintenanceContact: maintenanceForm.maintenanceContact,
+      });
+      loadData();
+      toast.success('Maintenance notice updated.');
+    } catch (err: any) {
+      toast.error('Failed to update maintenance notice: ' + err.message);
     }
   };
 
@@ -1296,8 +1438,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
 
   // College-wide mentoring dashboard. Rendered before the loading/error gates
   // because it owns its own loader and its own error states.
+  const lazyTab = (node: React.ReactNode) => (
+    <Suspense fallback={<DashboardSkeleton />}>{node}</Suspense>
+  );
+
   if (currentTab.startsWith('mentoring-')) {
-    return (
+    return lazyTab(
       <AdminMentoringDashboard
         currentTab={currentTab}
         onSelectTab={onSelectTab}
@@ -1308,69 +1454,79 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
 
   // HOD Management tab. Also self-loading, so render before the gates too.
   if (currentTab === 'hod-management') {
-    return <AdminHodManagement />;
+    return lazyTab(<AdminHodManagement />);
   }
 
-  // Principal Management tab. Multiple independent PRINCIPAL accounts share
-  // the same dashboard; this surface only manages their identities/credentials.
-  if (currentTab === 'principal-management') {
-    return <AdminPrincipalManagement />;
+  // Director Management tab. Strictly Admin-only (Directors cannot manage
+  // their own or another Director's account). Legacy AdminPrincipalManagement.tsx
+  // stays preserved on disk; its backend routes were removed (404).
+  if (currentTab === 'director-management' && isAdmin) {
+    return lazyTab(<AdminDirectorManagement />);
+  }
+
+  // Password Reset Requests. Strictly Admin-only on both UI and backend.
+  if (currentTab === 'password-reset-requests' && isAdmin) {
+    return lazyTab(<PasswordResetRequestsCenter />);
   }
 
   // Early Warning System — consolidated at-risk dashboard (own loader/error
   // states, so it renders before the shared gates). Admin may also edit the
   // configurable severity rules inline. Attendance alerts are deferred.
   if (currentTab === 'early-warning') {
-    return <EarlyWarningDashboard />;
+    return lazyTab(<EarlyWarningDashboard />);
   }
 
   // Smart Follow-up & Reminder (Step 9) — institution-wide follow-up centre.
   // Self-loading, so it renders before the shared loading/error gates.
   if (currentTab === 'follow-ups') {
-    return <FollowUpCenter />;
+    return lazyTab(<FollowUpCenter />);
   }
 
   // Student Growth Plan (Step 10) — self-loading, institution-wide scope
   // resolved and enforced by the server.
   if (currentTab === 'growth-plans') {
-    return <GrowthPlanCenter />;
+    return lazyTab(<GrowthPlanCenter />);
   }
 
   if (currentTab === 'placement-readiness') {
-    return <PlacementReadinessView />;
+    return lazyTab(<PlacementReadinessView />);
+  }
+
+  if (currentTab === 'placement-readiness-control') {
+    return lazyTab(<PlacementReadinessControlView />);
   }
 
   if (currentTab === 'certificates') {
-    return <CertificateCenter />;
+    return lazyTab(<CertificateCenter />);
   }
 
   // AI Mentor Copilot (Step 11) — structured advisory surface; every request
   // re-checked server-side against this role's scope.
   if (currentTab === 'ai-copilot') {
-    return <MentorCopilot />;
+    return lazyTab(<MentorCopilot />);
   }
 
   // Internal Marks tab (mark-entry window + correction queue). Self-loading.
   if (currentTab === 'internal-marks') {
-    return <AdminInternalMarks />;
+    return lazyTab(<AdminInternalMarks />);
   }
 
   // Subject Management (Admin subject catalogue). Self-loading, so it is rendered
   // before the shared loading/error gates that the main dashboard tabs use.
   if (currentTab === 'subjects') {
-    return <AdminSubjectManagement />;
+    return lazyTab(<AdminSubjectManagement />);
   }
 
   // Bulk Upload (Admin only - Students & Faculty .xlsx). Self-loading.
   if (currentTab === 'bulk-upload') {
-    return <AdminBulkUpload />;
+    return lazyTab(<AdminBulkUpload />);
   }
 
   // Student Documents tab — dedicated document list + viewer. Selecting a
   // student here renders `AdminStudentDocuments` (document list → viewer),
   // never the full Student Profile. Self-loading, so render before the gates.
   if (currentTab === 'documents' && documentsStudent) {
-    return (
+    return lazyTab(
       <AdminStudentDocuments
         student={documentsStudent}
         scope={directoryScope}
@@ -1641,7 +1797,30 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
                 </span>
               }
               actions={
-                <div className="asm-header-actions">
+                <div className="asm-header-actions" style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
+                  {isAdminExcelExportAllowed && (
+                    <button
+                      type="button"
+                      className="btn btn-gold btn-sm"
+                      disabled={excelExportBusy !== null}
+                      aria-busy={excelExportBusy === 'students-all'}
+                      onClick={() =>
+                        void runAdminExcelExport(
+                          'students-all',
+                          'Students Excel',
+                          () => api.adminExcelExport.students()
+                        )
+                      }
+                      title="Download all student records in Student Bulk Upload Template Excel format"
+                    >
+                      {excelExportBusy === 'students-all' ? (
+                        <Loader2 size={15} className="spin" aria-hidden="true" />
+                      ) : (
+                        <FileSpreadsheet size={15} aria-hidden="true" />
+                      )}
+                      {excelExportBusy === 'students-all' ? 'Generating…' : 'Download Students Excel'}
+                    </button>
+                  )}
                   <ExportDropdown
                     onExport={async (fmt) => {
                       await api.reports.exportStudents({ format: fmt, ...scopeParams(directoryScope) });
@@ -1705,13 +1884,49 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
                 <h2 id={directoryFilterHeadingId}>Directory filters</h2>
               </div>
               {hasDirectoryFilters && (
-                <button
-                  type="button"
-                  className="asm-clear-filters"
-                  onClick={clearAllDirectoryFilters}
-                >
-                  <RotateCcw size={14} /> Clear all filters
-                </button>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
+                  {isAdminExcelExportAllowed && (
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-sm"
+                      disabled={excelExportBusy !== null}
+                      aria-busy={excelExportBusy === 'students-filtered'}
+                      onClick={() =>
+                        void runAdminExcelExport(
+                          'students-filtered',
+                          'Filtered Students Excel',
+                          () =>
+                            api.adminExcelExport.students({
+                              search: directorySearch.trim() || undefined,
+                              departmentId: directoryScope.departmentId || undefined,
+                              batchId: directoryBatch || undefined,
+                              isActive:
+                                directoryStatus === 'true' || directoryStatus === '1'
+                                  ? true
+                                  : directoryStatus === 'false' || directoryStatus === '0'
+                                  ? false
+                                  : undefined,
+                            })
+                        )
+                      }
+                      title="Download only students matching the active directory filters"
+                    >
+                      {excelExportBusy === 'students-filtered' ? (
+                        <Loader2 size={14} className="spin" aria-hidden="true" />
+                      ) : (
+                        <FileSpreadsheet size={14} aria-hidden="true" />
+                      )}
+                      {excelExportBusy === 'students-filtered' ? 'Generating…' : 'Export Filtered Excel'}
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    className="asm-clear-filters"
+                    onClick={clearAllDirectoryFilters}
+                  >
+                    <RotateCcw size={14} /> Clear all filters
+                  </button>
+                </div>
               )}
             </div>
             <div className="asm-filter-grid">
@@ -2267,7 +2482,74 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
             eyebrow="Administration"
             title={`Faculty & Mentor Master (${faculty.length} Faculty Members)`}
             actions={
-              <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
+                {isAdminExcelExportAllowed && (
+                  <>
+                    <button
+                      type="button"
+                      className="btn btn-gold btn-sm"
+                      disabled={excelExportBusy !== null}
+                      aria-busy={excelExportBusy === 'faculty-all'}
+                      onClick={() =>
+                        void runAdminExcelExport(
+                          'faculty-all',
+                          'Faculty Excel',
+                          () => api.adminExcelExport.faculty()
+                        )
+                      }
+                      title="Download all faculty records in Faculty Bulk Upload Template Excel format"
+                    >
+                      {excelExportBusy === 'faculty-all' ? (
+                        <Loader2 size={15} className="spin" aria-hidden="true" />
+                      ) : (
+                        <FileSpreadsheet size={15} aria-hidden="true" />
+                      )}
+                      {excelExportBusy === 'faculty-all' ? 'Generating…' : 'Download Faculty Excel'}
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-sm"
+                      disabled={excelExportBusy !== null}
+                      aria-busy={excelExportBusy === 'mentors-all'}
+                      onClick={() =>
+                        void runAdminExcelExport(
+                          'mentors-all',
+                          'Mentors Excel',
+                          () => api.adminExcelExport.mentors()
+                        )
+                      }
+                      title="Download only faculty with active mentor assignments (Faculty + Mentor Assignments sheets)"
+                    >
+                      {excelExportBusy === 'mentors-all' ? (
+                        <Loader2 size={15} className="spin" aria-hidden="true" />
+                      ) : (
+                        <FileSpreadsheet size={15} aria-hidden="true" />
+                      )}
+                      {excelExportBusy === 'mentors-all' ? 'Generating…' : 'Download Mentors Excel'}
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-sm"
+                      disabled={excelExportBusy !== null}
+                      aria-busy={excelExportBusy === 'combined-all'}
+                      onClick={() =>
+                        void runAdminExcelExport(
+                          'combined-all',
+                          'All Faculty & Mentors Excel',
+                          () => api.adminExcelExport.facultyAndMentors()
+                        )
+                      }
+                      title="Download combined workbook with Faculty, Mentors, and Mentor Assignments worksheets"
+                    >
+                      {excelExportBusy === 'combined-all' ? (
+                        <Loader2 size={15} className="spin" aria-hidden="true" />
+                      ) : (
+                        <FileSpreadsheet size={15} aria-hidden="true" />
+                      )}
+                      {excelExportBusy === 'combined-all' ? 'Generating…' : 'Download All Faculty & Mentors'}
+                    </button>
+                  </>
+                )}
                 <ExportDropdown
                   onExport={async (fmt) => {
                     await api.reports.exportFaculty({ format: fmt, ...scopeParams(facultyScope) });
@@ -2320,6 +2602,58 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
                   ? `Showing ${filteredFaculty.length} of ${faculty.length} faculty member${faculty.length === 1 ? '' : 's'}`
                   : `${faculty.length} faculty member${faculty.length === 1 ? '' : 's'}`}
               </div>
+              {isAdminExcelExportAllowed && (facultySearch.trim().length > 0 || Boolean(facultyScope.departmentId)) && (
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    disabled={excelExportBusy !== null}
+                    aria-busy={excelExportBusy === 'faculty-filtered'}
+                    onClick={() =>
+                      void runAdminExcelExport(
+                        'faculty-filtered',
+                        'Filtered Faculty Excel',
+                        () =>
+                          api.adminExcelExport.faculty({
+                            search: facultySearch.trim() || undefined,
+                            departmentId: facultyScope.departmentId || undefined,
+                          })
+                      )
+                    }
+                  >
+                    {excelExportBusy === 'faculty-filtered' ? (
+                      <Loader2 size={14} className="spin" aria-hidden="true" />
+                    ) : (
+                      <FileSpreadsheet size={14} aria-hidden="true" />
+                    )}
+                    Export Filtered Faculty
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    disabled={excelExportBusy !== null}
+                    aria-busy={excelExportBusy === 'mentors-filtered'}
+                    onClick={() =>
+                      void runAdminExcelExport(
+                        'mentors-filtered',
+                        'Filtered Mentors Excel',
+                        () =>
+                          api.adminExcelExport.mentors({
+                            search: facultySearch.trim() || undefined,
+                            departmentId: facultyScope.departmentId || undefined,
+                          })
+                      )
+                    }
+                  >
+                    {excelExportBusy === 'mentors-filtered' ? (
+                      <Loader2 size={14} className="spin" aria-hidden="true" />
+                    ) : (
+                      <FileSpreadsheet size={14} aria-hidden="true" />
+                    )}
+                    Export Filtered Mentors
+                  </button>
+                </div>
+              )}
             </div>
           </div>
 
@@ -2808,6 +3142,131 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
             </div>
           </div>
 
+          {/* Maintenance Mode Control */}
+          <div>
+            <PageHeader
+              eyebrow="System Maintenance"
+              title="Maintenance Mode"
+              subtitle={<>Enable or disable system-wide maintenance. While ON, non-admin access to all business APIs is refused with HTTP 503 and users see the Maintenance Page. Admin login and dashboard access are preserved.</>}
+            />
+
+            <div className="card" style={{ padding: '1.5rem' }}>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '1rem', flexWrap: 'wrap', gap: '0.75rem' }}>
+                <div>
+                  <h4 style={{ margin: '0 0 0.25rem', fontSize: '1rem', fontWeight: 600 }}>Maintenance Mode Status</h4>
+                  <p style={{ margin: 0, fontSize: '0.82rem', color: 'var(--color-slate-500)' }}>
+                    When enabled, students, mentors, faculty, HODs and Directors cannot access the application; only Administrators can log in and disable it.
+                  </p>
+                </div>
+                <div>
+                  <span
+                    className={`badge ${settings.maintenance_mode_enabled === 'ENABLED' ? 'badge-danger' : 'badge-success'}`}
+                    style={{ fontSize: '0.85rem', padding: '0.35rem 0.85rem', textTransform: 'uppercase', letterSpacing: '0.05em' }}
+                  >
+                    {settings.maintenance_mode_enabled === 'ENABLED' ? 'MAINTENANCE ON' : 'MAINTENANCE OFF'}
+                  </span>
+                </div>
+              </div>
+
+              <div
+                style={{
+                  padding: '0.85rem 1rem',
+                  borderRadius: '10px',
+                  marginBottom: '1.25rem',
+                  backgroundColor: settings.maintenance_mode_enabled === 'ENABLED' ? 'var(--tone-danger-bg)' : 'var(--tone-success-bg)',
+                  border: `1px solid ${settings.maintenance_mode_enabled === 'ENABLED' ? 'var(--tone-danger-border)' : 'var(--tone-success-border)'}`,
+                  color: settings.maintenance_mode_enabled === 'ENABLED' ? 'var(--tone-danger-fg)' : 'var(--tone-success-fg)',
+                  fontSize: '0.85rem',
+                  lineHeight: 1.5,
+                }}
+              >
+                {settings.maintenance_mode_enabled === 'ENABLED' ? (
+                  <>
+                    <strong>Maintenance mode is Active.</strong> The system is offline for all non-admin users. Existing data is fully preserved and access resumes immediately when disabled.
+                  </>
+                ) : (
+                  <>
+                    <strong>Maintenance mode is Disabled.</strong> The system is operational for all roles.
+                  </>
+                )}
+              </div>
+
+              <button
+                type="button"
+                className={`btn ${settings.maintenance_mode_enabled === 'ENABLED' ? 'btn-danger' : 'btn-primary'}`}
+                onClick={handleToggleMaintenance}
+                style={{ padding: '0.65rem 1.5rem', fontWeight: 600 }}
+              >
+                {settings.maintenance_mode_enabled === 'ENABLED' ? 'Disable Maintenance Mode' : 'Enable Maintenance Mode'}
+              </button>
+            </div>
+          </div>
+
+          {/* Maintenance Notice (title / message / ETA / contact) */}
+          <div>
+            <PageHeader
+              eyebrow="Maintenance Notice"
+              title="Configurable Maintenance Notice"
+              subtitle={<>Optional title, message, estimated completion time and support contact shown on the Maintenance Page. Leave a field blank to use the default.</>}
+            />
+
+            <div className="card" style={{ padding: '1.5rem' }}>
+              <form onSubmit={handleUpdateMaintenance}>
+                <div className="form-group">
+                  <label className="form-label">Maintenance Title</label>
+                  <input
+                    type="text"
+                    className="form-control"
+                    value={maintenanceForm.maintenanceTitle}
+                    onChange={(e) => setMaintenanceForm({ ...maintenanceForm, maintenanceTitle: e.target.value })}
+                    placeholder={`e.g. "We're Under Maintenance"`}
+                  />
+                  <span style={{ fontSize: '0.72rem', color: 'var(--color-slate-500)' }}>Defaults to &quot;We&apos;re Under Maintenance&quot; when blank.</span>
+                </div>
+
+                <div className="form-group">
+                  <label className="form-label">Maintenance Message</label>
+                  <textarea
+                    className="form-control"
+                    rows={3}
+                    value={maintenanceForm.maintenanceMessage}
+                    onChange={(e) => setMaintenanceForm({ ...maintenanceForm, maintenanceMessage: e.target.value })}
+                    placeholder='e.g. "The system is temporarily offline for scheduled maintenance. It will be available again once maintenance is complete."'
+                  />
+                  <span style={{ fontSize: '0.72rem', color: 'var(--color-slate-500)' }}>Defaults to the standard institutional notice when blank.</span>
+                </div>
+
+                <div className="form-group">
+                  <label className="form-label">Estimated Completion (optional)</label>
+                  <input
+                    type="text"
+                    className="form-control"
+                    value={maintenanceForm.maintenanceEta}
+                    onChange={(e) => setMaintenanceForm({ ...maintenanceForm, maintenanceEta: e.target.value })}
+                    placeholder='e.g. "2:00 PM" or "End of day"'
+                  />
+                  <span style={{ fontSize: '0.72rem', color: 'var(--color-slate-500)' }}>Optional. Omit to show no estimate — no fabricated countdown is displayed.</span>
+                </div>
+
+                <div className="form-group">
+                  <label className="form-label">Support / Contact (optional)</label>
+                  <input
+                    type="text"
+                    className="form-control"
+                    value={maintenanceForm.maintenanceContact}
+                    onChange={(e) => setMaintenanceForm({ ...maintenanceForm, maintenanceContact: e.target.value })}
+                    placeholder='e.g. "support@ksrce.ac.in" or "IT Helpdesk: ext. 102"'
+                  />
+                  <span style={{ fontSize: '0.72rem', color: 'var(--color-slate-500)' }}>Optional. Omit to show no contact information.</span>
+                </div>
+
+                <button type="submit" className="btn btn-primary" style={{ padding: '0.65rem 1.5rem' }}>
+                  Save Maintenance Notice
+                </button>
+              </form>
+            </div>
+          </div>
+
           <div>
             <PageHeader
               eyebrow="Institutional Feature Access Control"
@@ -3034,11 +3493,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
             </div>
           </div>
 
-          <ExportCentre
-            eyebrow="Institution-wide"
-            title="Export Centre"
-            subtitle="Download role-scoped reports generated from the same services the dashboards read."
-          />
+          {lazyTab(
+            <ExportCentre
+              eyebrow="Institution-wide"
+              title="Export Centre"
+              subtitle="Download role-scoped reports generated from the same services the dashboards read."
+            />
+          )}
         </div>
       )}
 
@@ -3347,13 +3808,15 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
       )}
 
       {/* Bulk Upload & Assign Mentees (Admin, college-wide) */}
-      <BulkAssignMentees
-        isOpen={showBulkAssign}
-        onClose={() => setShowBulkAssign(false)}
-        onCompleted={() => {
-          loadData();
-        }}
-      />
+      {showBulkAssign && lazyTab(
+        <BulkAssignMentees
+          isOpen={showBulkAssign}
+          onClose={() => setShowBulkAssign(false)}
+          onCompleted={() => {
+            loadData();
+          }}
+        />
+      )}
 
       {/* Overview statistics-card drill-down. Renders only when a card is open. */}
       <StatDetailsModal
@@ -3363,7 +3826,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
       />
 
       {/* SNH Cross-Department Mentor-Mentee Management */}
-      {currentTab === 'snh-management' && <SnhDashboard role="ADMIN" />}
+      {currentTab === 'snh-management' && lazyTab(<SnhDashboard role="ADMIN" />)}
 
       {/* Student Documents Tab */}
       {currentTab === 'documents' && (
@@ -3372,7 +3835,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
             eyebrow="Administration"
             title="Institutional Student Documents & Verification Desk"
             actions={
-              isAdmin && (
+              isLeadership && (
                 <button
                   type="button"
                   className="btn btn-danger"
@@ -3913,7 +4376,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentTab, onSe
           {/* Step 16: the shared Notification Centre replaces the old ad-hoc
               table. Same data, but filterable/paginated with read management
               and a server-computed summary — one inbox, not a second copy. */}
-          <NotificationCentre eyebrow="Administration" title="Notification Centre" />
+          {lazyTab(<NotificationCentre eyebrow="Administration" title="Notification Centre" />)}
         </div>
       )}
 

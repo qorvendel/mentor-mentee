@@ -13,7 +13,7 @@ import {
 import { sendSuccess, sendError } from '../../utils/response.js';
 import { AuthRequest } from '../../middleware/auth.middleware.js';
 import { logAudit } from '../../middleware/audit.middleware.js';
-import { ROLES, ATTENDANCE_STATUS, MEETING_STATUS } from '../../config/constants.js';
+import { ROLES, ATTENDANCE_STATUS, MEETING_STATUS, isLeadershipRole } from '../../config/constants.js';
 import {
   describeMeetingDate,
   formatMeetingDate,
@@ -158,7 +158,7 @@ export async function getMeetings(req: AuthRequest, res: Response) {
         .select('_id')
         .lean();
       filter.student = { $in: students.map((s: any) => s._id) };
-    } else if (req.user?.role !== ROLES.ADMIN) {
+    } else if (!isLeadershipRole(req.user?.role)) {
       return sendError(res, 'You are not authorized to view meeting records.', 403);
     }
 
@@ -495,7 +495,7 @@ export async function createMeetingRecord(req: AuthRequest, res: Response) {
 export async function createSaturdayCommonMeeting(req: AuthRequest, res: Response) {
   try {
     const facultyId = await resolveFacultyIdForUser(req.user);
-    if (!facultyId && req.user?.role !== ROLES.ADMIN) {
+    if (!facultyId && !isLeadershipRole(req.user?.role)) {
       return sendError(res, 'Only faculty mentors and administrators can log Saturday common meetings.', 403);
     }
 
@@ -599,8 +599,12 @@ export async function createSaturdayCommonMeeting(req: AuthRequest, res: Respons
         }))
       : [];
 
-    // Create or update SaturdayMeeting record
-    const saturdayMeeting = await SaturdayMeeting.create({
+    // Create or update SaturdayMeeting record (idempotent per mentor+date).
+    let saturdayMeeting: any = await SaturdayMeeting.findOne({
+      mentor: mentorDoc._id,
+      meetingDate: normalizedDate,
+    });
+    const meetingPayload = {
       mentor: mentorDoc._id,
       meetingDate: normalizedDate,
       meetingTime,
@@ -618,7 +622,13 @@ export async function createSaturdayCommonMeeting(req: AuthRequest, res: Respons
       totalPointsAwarded: presentStudentIds.length * 2,
       evidence: evidenceRefs,
       evidenceGroupId: evidenceGroupId || undefined,
-    });
+    };
+    if (saturdayMeeting) {
+      Object.assign(saturdayMeeting, meetingPayload);
+      await saturdayMeeting.save();
+    } else {
+      saturdayMeeting = await SaturdayMeeting.create(meetingPayload);
+    }
 
     // Process students:
     // For PRESENT students:
@@ -859,12 +869,12 @@ export async function getSaturdayHistory(req: AuthRequest, res: Response) {
 export async function getSaturdayPendingList(req: AuthRequest, res: Response) {
   try {
     const facultyId = await resolveFacultyIdForUser(req.user);
-    if (!facultyId && req.user?.role !== ROLES.ADMIN) {
+    if (!facultyId && !isLeadershipRole(req.user?.role)) {
       return sendError(res, 'Only faculty mentors can view their Saturday pending list.', 403);
     }
 
     let targetFacultyId = facultyId;
-    if (req.user?.role === ROLES.ADMIN && req.query.mentorId) {
+    if (isLeadershipRole(req.user?.role) && req.query.mentorId) {
       targetFacultyId = toLocalId(String(req.query.mentorId));
     }
 

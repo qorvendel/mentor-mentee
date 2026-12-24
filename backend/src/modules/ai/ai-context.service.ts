@@ -283,6 +283,8 @@ export async function buildAiRoleContext(user: AuthUser): Promise<AiRoleContext>
   switch (user.role) {
     case ROLES.ADMIN:
       return collegeContext(ROLES.ADMIN, 'college-wide (all departments)');
+    case ROLES.DIRECTOR:
+      return collegeContext(ROLES.DIRECTOR, 'college-wide (all departments)');
     case ROLES.PRINCIPAL:
       return collegeContext(ROLES.PRINCIPAL, 'college-wide (all departments) — READ-ONLY role');
     case ROLES.HOD:

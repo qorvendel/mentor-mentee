@@ -5,6 +5,7 @@ import { useFeatureFlags } from '../../context/FeatureFlagsContext';
 import { useToast } from '../../context/ToastContext';
 import { StudentDocumentsManager } from '../../components/documents/StudentDocumentsManager';
 import { StudentProgressView } from '../../components/student/StudentProgressView';
+import { PasswordResetStatus } from '../../components/student/PasswordResetStatus';
 import { AcademicPerformancePanel } from '../../components/academic/AcademicPerformancePanel';
 import { StudentMonthlyAttendanceCard } from '../../components/attendance/StudentMonthlyAttendanceCard';
 import { EarlyWarningDashboard } from '../../components/earlyWarning/EarlyWarningDashboard';
@@ -130,6 +131,13 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({ currentTab, 
     reason: '',
     supportingDocumentId: '',
   });
+
+  // One-time semester edit state (remarks only).
+  const [showOneTimeEditModal, setShowOneTimeEditModal] = useState(false);
+  const [submittingOneTimeEdit, setSubmittingOneTimeEdit] = useState(false);
+  const [oneTimeEditError, setOneTimeEditError] = useState<string | null>(null);
+  const [oneTimeEditSemester, setOneTimeEditSemester] = useState<number | null>(null);
+  const [oneTimeEditRemarks, setOneTimeEditRemarks] = useState('');
 
   // Arrear Clearance State & Validation
   const [showClearArrearModal, setShowClearArrearModal] = useState(false);
@@ -378,6 +386,13 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({ currentTab, 
     return <MentorCopilot />;
   }
 
+  // Password reset status — self-loading and scoped to the signed-in student by
+  // the server. Rendered before the profile gates so it works even if profile
+  // data is temporarily unavailable.
+  if (currentTab === 'password-reset-status' && user?.role === 'STUDENT') {
+    return <PasswordResetStatus />;
+  }
+
   if (loading) {
     if (currentTab === 'counselling') return <CounsellingSkeleton />;
     if (currentTab === 'academics') return <AcademicSkeleton />;
@@ -581,6 +596,46 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({ currentTab, 
     }
   };
 
+  const openOneTimeEditModal = (semesterNumber: number) => {
+    const existing = profile?.semesters?.find((s: any) => s.semester_number === semesterNumber);
+    setOneTimeEditSemester(semesterNumber);
+    setOneTimeEditRemarks(existing?.remarks || '');
+    setOneTimeEditError(null);
+    setShowOneTimeEditModal(true);
+  };
+
+  const handleSubmitOneTimeEdit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setOneTimeEditError(null);
+    if (oneTimeEditSemester === null) return;
+
+    setSubmittingOneTimeEdit(true);
+    try {
+      const studentId = profile?.id || profile?.student_id;
+      if (!studentId) {
+        setOneTimeEditError('Student identifier not found.');
+        return;
+      }
+
+      const res = await api.academicRequests.oneTimeEdit(studentId, oneTimeEditSemester, oneTimeEditRemarks);
+      if (res.success) {
+        toast.success(
+          `Semester 0${oneTimeEditSemester} remarks updated. This semester is now locked for direct editing.`
+        );
+        setShowOneTimeEditModal(false);
+        setOneTimeEditRemarks('');
+        // Refresh to reflect the new lock status
+        loadData();
+      } else {
+        setOneTimeEditError(res.message || 'Failed to edit semester remarks.');
+      }
+    } catch (err: any) {
+      setOneTimeEditError(err?.message || 'Failed to edit semester remarks.');
+    } finally {
+      setSubmittingOneTimeEdit(false);
+    }
+  };
+
   const handleSaveProfile = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!profile) return;
@@ -687,20 +742,30 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({ currentTab, 
       {currentTab === 'overview' && (
         <div>
           {/* Welcome Banner */}
-          <div className="card student-hero" style={{ marginBottom: '1.5rem' }}>
+          <div
+            className="card student-hero"
+            style={{
+              marginBottom: '1.5rem',
+              backgroundColor: '#0B2545',
+              backgroundImage: 'linear-gradient(135deg, #0B2545 0%, #13315C 100%)',
+              color: '#ffffff',
+              border: 'none',
+              padding: '1.75rem',
+            }}
+          >
             <div className="student-hero-row">
               <div className="student-hero-text">
-                <span className="badge badge-warning">
+                <span className="badge badge-warning" style={{ marginBottom: '8px' }}>
                   Permanent Institutional Record
                 </span>
-                <h2 className="student-hero-title">
-                  Welcome, <span className="student-hero-name">{profile?.full_name}</span>
+                <h2 className="student-hero-name" style={{ fontSize: '1.5rem', fontWeight: 800, margin: '4px 0' }}>
+                  Welcome, {profile?.full_name}
                 </h2>
-                <div className="student-hero-meta">
+                <div style={{ fontSize: '0.875rem', color: '#CBD5E1', display: 'flex', gap: '0.75rem', flexWrap: 'wrap' }}>
                   <span>Register No: <strong>{profile?.register_number}</strong></span>
-                  <span className="student-hero-sep" aria-hidden="true">•</span>
+                  <span>•</span>
                   <span>{profile?.department_name}</span>
-                  <span className="student-hero-sep" aria-hidden="true">•</span>
+                  <span>•</span>
                   <span>Batch {profile?.batch_name}</span>
                 </div>
               </div>
@@ -1512,6 +1577,7 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({ currentTab, 
                     <th>SGPA</th>
                     <th>Semester Arrears</th>
                     <th>Arrear Subjects</th>
+                    <th>Edit Status</th>
                     <th>Clearance Remarks & Status</th>
                   </tr>
                 </thead>
@@ -1552,6 +1618,40 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({ currentTab, 
                           ) : (
                             <span style={{ color: 'var(--text-tertiary)' }}>—</span>
                           )}
+                        </td>
+                        {/* Edit Status */}
+                        <td style={{ verticalAlign: 'middle' }}>
+                          {(() => {
+                            const status = s?.studentEditStatus || 'NOT_EDITED';
+                            if (status === 'NOT_EDITED') {
+                              return (
+                                <>
+                                  <span className="badge badge-success" style={{ fontSize: '0.72rem' }}>Edit Available</span>{' '}
+                                  <button
+                                    type="button"
+                                    onClick={() => openOneTimeEditModal(sem)}
+                                    className="btn btn-sm btn-primary"
+                                    style={{ marginTop: '4px', padding: '0.3rem 0.7rem', fontSize: '0.72rem' }}
+                                  >
+                                    <Pencil size={11} /> Edit Remarks
+                                  </button>
+                                </>
+                              );
+                            }
+                            if (status === 'EDITED_AND_LOCKED') {
+                              return <span className="badge badge-warning" style={{ fontSize: '0.72rem' }}>Edited — Locked</span>;
+                            }
+                            if (status === 'CORRECTION_PENDING') {
+                              return <span className="badge badge-info" style={{ fontSize: '0.72rem' }}>Correction Pending</span>;
+                            }
+                            if (status === 'CORRECTION_APPROVED') {
+                              return <span className="badge badge-success" style={{ fontSize: '0.72rem' }}>Correction Approved</span>;
+                            }
+                            if (status === 'CORRECTION_REJECTED') {
+                              return <span className="badge badge-danger" style={{ fontSize: '0.72rem' }}>Correction Rejected</span>;
+                            }
+                            return <span style={{ fontSize: '0.72rem' }}>{status}</span>;
+                          })()}
                         </td>
                         <td>
                           {hasActive ? (
@@ -1878,11 +1978,11 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({ currentTab, 
         </div>
       )}
 
-      {/* Notices addressed to this student — mentor changes, meeting updates,
-          counselling entries and academic-request outcomes. The server scopes
-          every row to the signed-in student. */}
+      {/* My Notifications Tab */}
       {currentTab === 'notifications' && (
-        <NotificationCentre eyebrow="My activity" title="My Notifications" />
+        <div>
+          <NotificationCentre eyebrow="My Mentoring" title="My Notifications" />
+        </div>
       )}
 
       {/* MODAL: Record Arrear Clearance with Validation */}
@@ -2202,6 +2302,107 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({ currentTab, 
         </Modal>
       )}
 
+      {/* ONE-TIME SEMESTER EDIT MODAL */}
+      {showOneTimeEditModal && oneTimeEditSemester !== null && (
+        <Modal
+          isOpen={showOneTimeEditModal}
+          title="Edit Semester Remarks (One-Time)"
+          onClose={() => {
+            if (!submittingOneTimeEdit) setShowOneTimeEditModal(false);
+          }}
+        >
+          <form onSubmit={handleSubmitOneTimeEdit}>
+            <div style={{ padding: '0.5rem 0' }}>
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'flex-start',
+                  gap: '8px',
+                  marginBottom: '1rem',
+                  padding: '10px 12px',
+                  background: 'var(--surface-tint)',
+                  border: '1px solid var(--border-color)',
+                  borderRadius: '6px',
+                  fontSize: '0.8rem',
+                  color: 'var(--text-secondary)',
+                  lineHeight: 1.45,
+                }}
+              >
+                <Info size={15} style={{ flexShrink: 0, marginTop: 1 }} />
+                <span>
+                  You may edit remarks for Semester 0{oneTimeEditSemester} once. After saving,
+                  this semester is locked for direct editing. To request CGPA/SGPA/arrear changes,
+                  use Request Correction instead.
+                </span>
+              </div>
+
+              {oneTimeEditError && (
+                <div
+                  style={{
+                    marginBottom: '1rem',
+                    padding: '9px 12px',
+                    background: 'var(--tone-danger-bg)',
+                    border: '1px solid var(--tone-danger-border)',
+                    borderRadius: '6px',
+                    color: 'var(--tone-danger-fg)',
+                    fontSize: '0.8rem',
+                    display: 'flex',
+                    alignItems: 'flex-start',
+                    gap: '6px',
+                  }}
+                >
+                  <AlertCircle size={15} style={{ flexShrink: 0, marginTop: 1 }} />
+                  <span>{oneTimeEditError}</span>
+                </div>
+              )}
+
+              <div style={{ marginBottom: '1rem' }}>
+                <label className="form-label">Semester</label>
+                <input
+                  type="text"
+                  className="form-control"
+                  disabled
+                  value={`Semester 0${oneTimeEditSemester}`}
+                />
+              </div>
+
+              <div style={{ marginBottom: '1rem' }}>
+                <label className="form-label">Remarks *</label>
+                <textarea
+                  className="form-control"
+                  rows={4}
+                  placeholder="Enter remarks for this semester..."
+                  value={oneTimeEditRemarks}
+                  onChange={(e) => setOneTimeEditRemarks(e.target.value)}
+                  maxLength={1000}
+                />
+                <p style={{ fontSize: '0.72rem', color: 'var(--text-tertiary)', margin: '0.35rem 0 0' }}>
+                  Remarks are editable once per semester. After saving, this semester is locked.
+                </p>
+              </div>
+
+              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.75rem' }}>
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  onClick={() => setShowOneTimeEditModal(false)}
+                  disabled={submittingOneTimeEdit}
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className="btn btn-primary"
+                  disabled={submittingOneTimeEdit}
+                >
+                  {submittingOneTimeEdit ? 'Saving…' : 'Save Remarks'}
+                </button>
+              </div>
+            </div>
+          </form>
+        </Modal>
+      )}
+
       {/* MY ACADEMIC CORRECTION REQUESTS */}
       {myAcademicRequests.length > 0 && (
         <div className="card" style={{ marginTop: '1.5rem' }}>
@@ -2244,10 +2445,10 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({ currentTab, 
                     <td>
                       <span
                         className={`badge ${r.status === 'APPROVED'
-                            ? 'badge-success'
-                            : r.status === 'REJECTED'
-                              ? 'badge-danger'
-                              : 'badge-warning'
+                          ? 'badge-success'
+                          : r.status === 'REJECTED'
+                            ? 'badge-danger'
+                            : 'badge-warning'
                           }`}
                       >
                         {r.status}

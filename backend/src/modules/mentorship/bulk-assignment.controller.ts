@@ -83,10 +83,13 @@ export const bulkAssignmentFileMiddleware = (req: Request, res: Response, next: 
   });
 };
 
-/** Assignment endpoints are for ADMIN (college-wide) and HOD (own department). */
+/**
+ * Assignment endpoints are for ADMIN/DIRECTOR (college-wide) and HOD (own
+ * department). The Principal remains read-only and is never an assigner.
+ */
 function ensureAssignerRole(req: AuthRequest, res: Response): boolean {
   const role = req.user?.role;
-  if (role !== ROLES.ADMIN && role !== ROLES.HOD) {
+  if (role !== ROLES.ADMIN && role !== ROLES.DIRECTOR && role !== ROLES.HOD) {
     sendError(res, 'You are not authorized to bulk assign mentors.', 403);
     return false;
   }

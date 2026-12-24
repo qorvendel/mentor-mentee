@@ -10,6 +10,7 @@
  */
 import path from 'node:path';
 import fs from 'node:fs';
+import { setTimeout as delay } from 'node:timers/promises';
 
 const SCRATCH_ROOT = process.env.TEST_SCRATCH_DIR || path.resolve(process.cwd(), '.test-data');
 
@@ -49,7 +50,23 @@ export function useTemporaryLocalStore(name: string): LocalTestStore {
     async teardown() {
       const { disconnectDB } = await import('../../config/database.js');
       await disconnectDB();
-      fs.rmSync(path.join(SCRATCH_ROOT, name), { recursive: true, force: true });
+
+      const target = path.join(SCRATCH_ROOT, name);
+      const retries = process.platform === 'win32' ? 10 : 2;
+      for (let attempt = 0; attempt < retries; attempt++) {
+        try {
+          fs.rmSync(target, { recursive: true, force: true, maxRetries: 0 });
+          return;
+        } catch (err: any) {
+          const code = err?.code;
+          const retryable = code === 'EPERM' || code === 'EBUSY' || code === 'ENOTEMPTY';
+          if (!retryable || attempt === retries - 1) {
+            console.warn(`[test-store] teardown could not remove ${target}: ${err?.message || err}`);
+            return;
+          }
+          await delay(150 * (attempt + 1));
+        }
+      }
     },
   };
 }

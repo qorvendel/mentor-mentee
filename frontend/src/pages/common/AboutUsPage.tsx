@@ -55,6 +55,19 @@ const PLATFORM = {
   product: 'KSRCE Mentoring',
 };
 
+/** Verified platform-provider details only. Do not invent company history,
+ * registration, certifications, awards, office address or employee count. */
+const QORVENDEL = {
+  name: 'Qorvendel',
+  platform: 'Qorvendel Digital Solutions',
+  role: 'Technology Partner / Platform Provider',
+  email: 'qorvendel@gmail.com',
+  description:
+    'Qorvendel is the technology platform provider behind the Digital Mentor–Mentee Management System, ' +
+    'delivering configurable digital solutions designed to support institutional mentoring, ' +
+    'student development, and academic management.',
+} as const;
+
 /** Verified details only. Do not add a portfolio or any unsupplied information. */
 const DEVELOPER = {
   name: 'Vishnuvarthan P',
@@ -150,6 +163,15 @@ export const AboutUsPage: React.FC = () => {
     }
   };
 
+  const copyQorvendelEmail = async () => {
+    try {
+      await writeToClipboard(QORVENDEL.email);
+      toast.success('Qorvendel email copied successfully!');
+    } catch {
+      toast.error('Unable to copy email. Please copy it manually.');
+    }
+  };
+
   return (
     <div
       className="platform-app detail-route-shell ab-page"
@@ -228,7 +250,194 @@ export const AboutUsPage: React.FC = () => {
           Engineering. It brings mentor–mentee assignment, mentoring records, academic tracking,
           document verification and institutional reporting into one role-based system for
           Administrators, Heads of Department, Faculty mentors, Students and the Principal.
+          <br />
+          <br />
+          Platform provider: <strong>{QORVENDEL.name}</strong> ({QORVENDEL.platform}).
         </p>
+      </section>
+
+      {/* Platform provider */}
+      <section
+        className="card ab-provider-section"
+        aria-labelledby="about-provider"
+        style={{
+          marginTop: '1.5rem',
+          padding: '1.5rem',
+          borderRadius: '16px',
+          background: 'linear-gradient(135deg, #0d2a4d 0%, #061b36 100%)',
+          color: '#fff',
+          border: '1px solid rgba(212, 175, 55, 0.28)',
+          boxShadow: '0 12px 30px rgba(6, 27, 54, 0.28)',
+        }}
+      >
+        <div className="ab-provider-header" style={{ display: 'flex', alignItems: 'center', gap: '1rem', flexWrap: 'wrap', marginBottom: '1rem' }}>
+          <div
+            className="ab-provider-logo"
+            aria-hidden="true"
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              width: '56px',
+              height: '56px',
+              borderRadius: '14px',
+              background: 'var(--surface)',
+              color: '#0b2545',
+              fontSize: '1.5rem',
+              fontWeight: 800,
+              letterSpacing: '-0.02em',
+              flexShrink: 0,
+            }}
+          >
+            Q
+          </div>
+          <div style={{ minWidth: 0 }}>
+            <div
+              className="ab-provider-eyebrow"
+              style={{
+                color: 'var(--color-gold-300)',
+                fontSize: '0.72rem',
+                fontWeight: 800,
+                letterSpacing: '0.12em',
+                textTransform: 'uppercase',
+                margin: 0,
+              }}
+            >
+              {QORVENDEL.role}
+            </div>
+            <h2
+              id="about-provider"
+              style={{
+                margin: '0.25rem 0 0.15rem',
+                fontSize: 'clamp(1.25rem, 2.4vw, 1.7rem)',
+                fontWeight: 800,
+                color: '#ffffff',
+                letterSpacing: '0.5px',
+              }}
+            >
+              Powered by {QORVENDEL.name}
+            </h2>
+          </div>
+        </div>
+
+        <p
+          style={{
+            margin: '0 0 1rem',
+            fontSize: '0.92rem',
+            color: 'rgba(255,255,255,0.9)',
+            lineHeight: 1.65,
+          }}
+        >
+          {QORVENDEL.description}
+        </p>
+
+        <div style={{ display: 'flex', alignItems: 'center', gap: '1.5rem', flexWrap: 'wrap' }}>
+          <div
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '0.6rem',
+              padding: '0.55rem 0.9rem',
+              borderRadius: '10px',
+              background: 'rgba(255, 255, 255, 0.08)',
+              border: '1px solid rgba(255, 255, 255, 0.14)',
+            }}
+          >
+            <span style={{ color: 'rgba(255,255,255,0.7)', fontSize: '0.72rem', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.08em' }}>
+              Platform
+            </span>
+            <span style={{ color: '#ffffff', fontSize: '0.9rem', fontWeight: 600 }}>
+              {PLATFORM.name}
+            </span>
+          </div>
+          <div
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '0.6rem',
+              padding: '0.55rem 0.9rem',
+              borderRadius: '10px',
+              background: 'rgba(255, 255, 255, 0.08)',
+              border: '1px solid rgba(255, 255, 255, 0.14)',
+            }}
+          >
+            <span style={{ color: 'rgba(255,255,255,0.7)', fontSize: '0.72rem', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.08em' }}>
+              Institution
+            </span>
+            <span style={{ color: '#ffffff', fontSize: '0.9rem', fontWeight: 600 }}>
+              {INSTITUTION.name.split(',')[0]}
+            </span>
+          </div>
+          <div
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '0.6rem',
+              padding: '0.55rem 0.9rem',
+              borderRadius: '10px',
+              background: 'rgba(255, 255, 255, 0.08)',
+              border: '1px solid rgba(255, 255, 255, 0.14)',
+            }}
+          >
+            <span style={{ color: 'rgba(255,255,255,0.7)', fontSize: '0.72rem', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.08em' }}>
+              Provider
+            </span>
+            <span style={{ color: '#ffffff', fontSize: '0.9rem', fontWeight: 600 }}>
+              {QORVENDEL.name}
+            </span>
+          </div>
+        </div>
+
+        <div style={{ marginTop: '1.25rem', display: 'flex', alignItems: 'center', gap: '1rem', flexWrap: 'wrap' }}>
+          <span
+            className="ab-provider-email-label"
+            style={{
+              color: 'rgba(255,255,255,0.7)',
+              fontSize: '0.72rem',
+              fontWeight: 700,
+              textTransform: 'uppercase',
+              letterSpacing: '0.08em',
+            }}
+          >
+            Contact
+          </span>
+          <a
+            href={`mailto:${QORVENDEL.email}`}
+            className="ab-provider-email"
+            style={{
+              color: '#ffffff',
+              fontSize: '0.92rem',
+              fontWeight: 600,
+              textDecoration: 'underline',
+              textDecorationColor: 'rgba(212, 175, 55, 0.5)',
+              textUnderlineOffset: '3px',
+            }}
+            aria-label={`Email Qorvendel at ${QORVENDEL.email}`}
+          >
+            {QORVENDEL.email}
+          </a>
+          <button
+            type="button"
+            className="ab-provider-copy-btn"
+            onClick={copyQorvendelEmail}
+            aria-label={`Copy Qorvendel email address ${QORVENDEL.email} to the clipboard`}
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '0.4rem',
+              padding: '0.5rem 0.9rem',
+              borderRadius: '9px',
+              border: '1px solid rgba(255, 255, 255, 0.3)',
+              background: 'rgba(255, 255, 255, 0.1)',
+              color: '#ffffff',
+              fontSize: '0.78rem',
+              fontWeight: 700,
+              cursor: 'pointer',
+            }}
+          >
+            <Copy size={14} aria-hidden="true" /> Copy
+          </button>
+        </div>
       </section>
 
       {/* Developer profile and verified contact details */}

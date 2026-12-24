@@ -26,19 +26,20 @@ import {
   deleteHod,
 } from './admin-hod.controller.js';
 import {
-  getPrincipalList,
-  createPrincipal,
-  updatePrincipal,
-  setPrincipalStatus,
-  resetPrincipalPassword,
-} from './admin-principal.controller.js';
+  getDirectorList,
+  createDirector,
+  updateDirector,
+  setDirectorStatus,
+  resetDirectorPassword,
+  getDirectorActivity,
+} from './admin-director.controller.js';
 import {
   getActiveArrearsDetails,
   getMentoringSessionsDetails,
   getUploadedDocumentsDetails,
 } from './admin-dashboard-details.controller.js';
 import { authenticate } from '../../middleware/auth.middleware.js';
-import { authorize } from '../../middleware/rbac.middleware.js';
+import { authorize, authorizeExact } from '../../middleware/rbac.middleware.js';
 import { ROLES } from '../../config/constants.js';
 import {
   getAdminIdentityEditRequests,
@@ -59,6 +60,13 @@ import {
   bulkDeleteFaculty,
   bulkDownloadFacultyDocuments,
 } from './faculty-bulk.controller.js';
+import {
+  exportAdminStudentsExcelHandler,
+  exportAdminFacultyExcelHandler,
+  exportAdminMentorsExcelHandler,
+  exportAdminFacultyAndMentorsExcelHandler,
+} from './admin-excel-export.controller.js';
+import { invalidateUserSessions } from '../auth/auth.controller.js';
 
 const router = Router();
 
@@ -66,7 +74,7 @@ const router = Router();
 router.use(authenticate);
 
 // Dashboard statistics. College-wide aggregates plus the recent audit trail,
-// so the endpoint is Administrator-only. HODs read their own department
+// so the endpoint is Admin/Director-only. HODs read their own department
 // figures from the department-scoped /api/hod/dashboard surface instead.
 router.get('/dashboard-stats', authorize(ROLES.ADMIN), getAdminDashboardStats);
 
@@ -102,10 +110,10 @@ router.get('/faculty/selection/ids', authorize(ROLES.ADMIN, ROLES.HOD), getFacul
 router.post('/faculty/bulk-delete', authorize(ROLES.ADMIN, ROLES.HOD), bulkDeleteFaculty);
 router.post('/faculty/bulk-documents', authorize(ROLES.ADMIN, ROLES.HOD), bulkDownloadFacultyDocuments);
 
-// HOD Management — strictly ADMIN. A HOD must never be able to mint, edit,
+// HOD Management — Admin/Director leadership administration. The Principal is
+// read-only, so it is not admitted here. A HOD must never be able to mint, edit,
 // deactivate or delete another HOD, and every handler below re-checks the role
-// as well, so these functions stay Admin-only even if re-mounted elsewhere.
-// Deactivate is a status flip only. `DELETE /hods/:hodId` is the ONE exception
+// as well. Deactivate is a status flip only. `DELETE /hods/:hodId` is the ONE exception
 // to "nothing here deletes a User": permanent deletion of an already-INACTIVE
 // HOD is allowed ONLY for accounts on the reviewed demo-cleanup allowlist and
 // only when no historical record references them (see `deleteHod`).
@@ -115,16 +123,21 @@ router.put('/hods/:hodId', authorize(ROLES.ADMIN), updateHod);
 router.patch('/hods/:hodId/status', authorize(ROLES.ADMIN), setHodStatus);
 router.delete('/hods/:hodId', authorize(ROLES.ADMIN), deleteHod);
 
-// Principal Account Management — multiple independent PRINCIPAL users share
-// the same read-only role surface. Strictly ADMIN: a Principal must never be
-// able to mint, edit, reactivate or reset another Principal account. Each
-// controller also re-checks the role as defence in depth. There is deliberately
-// no delete route: deactivation preserves audit accountability.
-router.get('/principals', authorize(ROLES.ADMIN), getPrincipalList);
-router.post('/principals', authorize(ROLES.ADMIN), createPrincipal);
-router.put('/principals/:principalId', authorize(ROLES.ADMIN), updatePrincipal);
-router.patch('/principals/:principalId/status', authorize(ROLES.ADMIN), setPrincipalStatus);
-router.post('/principals/:principalId/reset-password', authorize(ROLES.ADMIN), resetPrincipalPassword);
+// Director Management — Administrative account surface for independent
+// DIRECTOR users. Strictly Admin: every handler re-checks the role as defence in
+// depth, so a Director or Principal cannot mint, edit or disable another
+// Director account. Directors keep the same operational access as Admin
+// everywhere else; this route only manages their identities.
+router.get('/directors', authorizeExact(ROLES.ADMIN), getDirectorList);
+router.post('/directors', authorizeExact(ROLES.ADMIN), createDirector);
+router.put('/directors/:directorId', authorizeExact(ROLES.ADMIN), updateDirector);
+router.patch('/directors/:directorId/status', authorizeExact(ROLES.ADMIN), setDirectorStatus);
+router.post('/directors/:directorId/reset-password', authorizeExact(ROLES.ADMIN), resetDirectorPassword);
+router.get('/directors/:directorId/activity', authorizeExact(ROLES.ADMIN), getDirectorActivity);
+
+// Administrative session termination. Admin/Director-only at the router and
+// again in the handler. Advances one user's token version; no bearer token is stored.
+router.post('/users/:userId/invalidate-sessions', authorize(ROLES.ADMIN), invalidateUserSessions);
 
 // Mentor/Mentee Assignment Management
 router.get('/mentors/:mentorId/mentees', authorize(ROLES.ADMIN, ROLES.HOD), getMenteesByMentor);
@@ -158,5 +171,11 @@ router.post('/bulk-upload/students/import', authorize(ROLES.ADMIN), bulkUploadFi
 router.post('/bulk-upload/faculty/import', authorize(ROLES.ADMIN), bulkUploadFileMiddleware, importFacultyHandler);
 router.post('/bulk-upload/error-report', authorize(ROLES.ADMIN), downloadErrorReportHandler);
 router.post('/bulk-upload/invalid-report', authorize(ROLES.ADMIN), downloadErrorReportHandler);
+
+// Admin Master Excel Exports (template-aligned .xlsx workbooks, Admin/Director only)
+router.get('/export/students', authorize(ROLES.ADMIN), exportAdminStudentsExcelHandler);
+router.get('/export/faculty', authorize(ROLES.ADMIN), exportAdminFacultyExcelHandler);
+router.get('/export/mentors', authorize(ROLES.ADMIN), exportAdminMentorsExcelHandler);
+router.get('/export/faculty-and-mentors', authorize(ROLES.ADMIN), exportAdminFacultyAndMentorsExcelHandler);
 
 export default router;

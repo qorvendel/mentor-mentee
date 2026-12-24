@@ -382,11 +382,12 @@ async function main() {
     // ECE is now free: a successor can be appointed there.
     const r2 = await http('POST', '/api/admin/hods', {
       token: adminToken,
-      body: { fullName: 'Dr Ece Successor', email: 'hodmgmt.ece2@ksrce.test', departmentId: String(ece._id) },
+      body: { fullName: 'Dr Ece Successor', email: 'hodmgmt.ece2@ksrce.test', departmentId: String(ece._id), password: 'Mentor@123' },
     });
     assert(r2.status === 201, `ECE successor create -> ${r2.status}: ${JSON.stringify(r2.body)}`);
-    const sl = await login(r2.body.data.username, 'Password@123');
-    assert(sl.token, 'ECE successor could not log in with the default password');
+    const successorPassword = r2.body.data.password || 'Mentor@123';
+    const sl = await login(r2.body.data.username, successorPassword);
+    assert(sl.token, 'ECE successor could not log in with the provisioned password');
     eceSuccessorToken = sl.token;
     return `ECE HOD moved to IT, successor appointed to ECE (${r2.body.data.id})`;
   });

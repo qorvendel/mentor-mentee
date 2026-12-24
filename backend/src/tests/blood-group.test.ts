@@ -69,6 +69,20 @@ function assert(cond: unknown, msg: string): asserts cond {
   if (!cond) throw new Error(msg);
 }
 
+/** The real entrypoint starts listening only after async bootstrap completes. */
+async function waitForHealth() {
+  for (let attempt = 0; attempt < 60; attempt++) {
+    try {
+      const res = await fetch(`${BASE}/api/health`);
+      if (res.ok) return;
+    } catch {
+      // Server is not listening yet.
+    }
+    await new Promise((resolve) => setTimeout(resolve, 500));
+  }
+  throw new Error(`server did not become healthy at ${BASE}/api/health`);
+}
+
 async function http(method: string, urlPath: string, opts: { token?: string; body?: any } = {}) {
   const headers: Record<string, string> = {};
   if (opts.token) headers.Authorization = `Bearer ${opts.token}`;
@@ -95,7 +109,7 @@ async function main() {
 
   // Boot server
   await import('../index.js');
-  await new Promise((r) => setTimeout(r, 600));
+  await waitForHealth();
 
   const {
     Student,

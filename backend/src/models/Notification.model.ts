@@ -1,4 +1,6 @@
-import { defineModel, getModel, Schema, LocalId, type LocalDocument } from '../services/localModel.js';
+import { defineModel, Schema, LocalId, type LocalDocument } from '../services/localModel.js';
+import { defineHybridModel } from '../services/mongoHybrid.js';
+import { MongoNotification } from '../mongodb/models/Notification.model.js';
 
 export type NotificationType =
   | 'MEETING_REMINDER'
@@ -12,7 +14,10 @@ export type NotificationType =
   | 'MEETING_TODAY_SATURDAY'
   | 'FACULTY_NOTIFICATION'
   | 'FOLLOW_UP_DUE_SOON'
-  | 'FOLLOW_UP_OVERDUE';
+  | 'FOLLOW_UP_OVERDUE'
+  | 'PASSWORD_RESET_REQUEST'
+  | 'PASSWORD_RESET_COMPLETED'
+  | 'PASSWORD_RESET_REJECTED';
 
 export interface INotification extends LocalDocument {
   user: LocalId;
@@ -127,7 +132,12 @@ NotificationSchema.index({ user: 1, isRead: 1 });
 NotificationSchema.index({ createdAt: -1 });
 NotificationSchema.index({ department: 1, isRead: 1 });
 
-export const Notification = defineModel<INotification>('Notification', NotificationSchema);
+/** Local store stays first writer; MongoNotification receives opt-in write-through. */
+export const Notification = defineHybridModel<INotification>(
+  'Notification',
+  defineModel<INotification>('Notification', NotificationSchema),
+  MongoNotification
+);
 
 /**
  * Stable identity of the EVENT a notification announces, for ONE recipient:
@@ -144,8 +154,16 @@ export function notificationDedupeKey(
   relatedEntity?: string | null,
   relatedEntityId?: string | null
 ): string | null {
+  const userId =
+    user && typeof user === 'object' && '_id' in (user as any) && (user as any)._id !== undefined
+      ? String((user as any)._id)
+      : user === null || user === undefined || user === ''
+        ? ''
+        : typeof user === 'object'
+          ? ''
+          : String(user);
   const entity = (relatedEntity || '').trim();
   const entityId = (relatedEntityId || '').trim();
-  if (!user || !entity || !entityId) return null;
-  return `${String(user)}|${String(type)}|${entity}|${entityId}`;
+  if (!userId || !entity || !entityId) return null;
+  return `${userId}|${String(type)}|${entity}|${entityId}`;
 }

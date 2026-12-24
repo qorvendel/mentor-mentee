@@ -542,6 +542,33 @@ async function main() {
     return 'old student + old mentor copies cleared; current meeting re-armed';
   });
 
+  await check('Regression: a former-mentor stale meeting notice is removed even without a current assignment recipient link', async () => {
+    const student: any = studentCse.student;
+    const oldMeeting: any = await Meeting.create({
+      student: student._id,
+      mentor: facultyCse.faculty._id,
+      meetingDate: dayStr(6),
+      meetingStatus: 'SCHEDULED',
+    } as any);
+    const newest: any = await Meeting.create({
+      student: student._id,
+      mentor: facultyCse2.faculty._id,
+      meetingDate: dayStr(7),
+      meetingStatus: 'SCHEDULED',
+    } as any);
+    // Simulate an orphaned/stale copy for a mentor who is no longer the active recipient.
+    await seed(facultyCse.user, 'MEETING_TODAY_SATURDAY', false, 'Stale former mentor copy', {
+      relatedEntity: 'MEETING',
+      relatedEntityId: String(oldMeeting._id),
+    });
+    await syncMeetingNotifications();
+    const stale = await Notification.find({ relatedEntity: 'MEETING', relatedEntityId: String(oldMeeting._id) } as any).lean();
+    assert(stale.length === 0, `stale former-mentor meeting notice survived (${stale.length})`);
+    const current = await Notification.find({ relatedEntity: 'MEETING', relatedEntityId: String(newest._id) } as any).lean();
+    assert(current.length >= 2, `current meeting notices missing after cleanup (${current.length})`);
+    return 'orphaned former-mentor stale notice removed; latest meeting notices remain';
+  });
+
   await check('An unchanged legacy follow-up reminder gets its dedupeKey backfilled', async () => {
     const created = await http('POST', '/api/follow-ups', {
       token: facultyCse2.token,

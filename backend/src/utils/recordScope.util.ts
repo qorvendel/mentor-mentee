@@ -115,7 +115,7 @@ export async function resolveRecordScope(
 ): Promise<RecordScope> {
   if (!user) throw new ScopeQueryError('Authentication required.', 401);
 
-  if (user.role === ROLES.ADMIN || user.role === ROLES.PRINCIPAL) return { ...requested };
+  if (user.role === ROLES.ADMIN || user.role === ROLES.PRINCIPAL || user.role === ROLES.DIRECTOR) return { ...requested };
 
   if (user.role === ROLES.HOD) {
     const ownDepartmentId = cleanId(user.departmentId);
@@ -208,7 +208,7 @@ export function buildRecordScopeFilter(
  */
 export async function accessibleStudentIds(user: AuthUser | undefined): Promise<string[] | null> {
   if (!user) return [];
-  if (user.role === ROLES.ADMIN || user.role === ROLES.PRINCIPAL) return null;
+  if (user.role === ROLES.ADMIN || user.role === ROLES.PRINCIPAL || user.role === ROLES.DIRECTOR) return null;
   const filter = await buildScopedStudentFilter(user);
   const students = await Student.find(filter).select('_id').lean();
   return students.map((student: any) => toIdString(student._id)).filter(Boolean) as string[];

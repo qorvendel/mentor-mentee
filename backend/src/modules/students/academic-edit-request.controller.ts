@@ -13,7 +13,7 @@ import {
 import { sendSuccess, sendError } from '../../utils/response.js';
 import { AuthRequest } from '../../middleware/auth.middleware.js';
 import { logAudit } from '../../middleware/audit.middleware.js';
-import { ROLES } from '../../config/constants.js';
+import { ROLES, isLeadershipRole } from '../../config/constants.js';
 import {
   checkStudentAccess,
   isActiveMentorOf,
@@ -190,6 +190,12 @@ export async function createAcademicEditRequest(req: AuthRequest, res: Response)
       status: 'PENDING',
     });
 
+    // Mark the semester as correction-pending so direct editing is blocked.
+    await AcademicRecord.findOneAndUpdate(
+      { student: student._id, semesterNumber },
+      { $set: { studentEditStatus: 'CORRECTION_PENDING' } }
+    );
+
     const mentor = await activeMentorUserId(student._id.toString());
     if (mentor) {
       await Notification.create({
@@ -286,7 +292,7 @@ export async function listAcademicEditRequests(req: AuthRequest, res: Response) 
         .select('_id')
         .lean();
       filter.student = { $in: students.map((s: any) => s._id) };
-    } else if (req.user?.role !== ROLES.ADMIN) {
+    } else if (!isLeadershipRole(req.user?.role)) {
       return sendError(res, 'You are not authorized to view academic correction requests.', 403);
     }
 
@@ -302,7 +308,8 @@ export async function listAcademicEditRequests(req: AuthRequest, res: Response) 
 // Guard used by both review actions
 // ---------------------------------------------------------------------------
 async function loadReviewableRequest(req: AuthRequest, res: Response) {
-  if (!([ROLES.FACULTY, ROLES.HOD, ROLES.ADMIN] as string[]).includes(req.user!.role)) {
+  if (!isLeadershipRole(req.user?.role) &&
+      !([ROLES.FACULTY, ROLES.HOD] as string[]).includes(req.user!.role)) {
     sendError(res, 'Only a mentor, HOD or administrator can review academic correction requests.', 403);
     return null;
   }
@@ -402,6 +409,12 @@ export async function approveAcademicEditRequest(req: AuthRequest, res: Response
     editReq.approvedAt = new Date();
     await editReq.save();
 
+    // Mark the semester as correction-approved.
+    await AcademicRecord.findOneAndUpdate(
+      { student: student._id, semesterNumber: editReq.semesterNumber },
+      { $set: { studentEditStatus: 'CORRECTION_APPROVED' } }
+    );
+
     await Notification.create({
       user: student.user,
       title: 'Academic update approved',
@@ -472,6 +485,12 @@ export async function rejectAcademicEditRequest(req: AuthRequest, res: Response)
     editReq.rejectedAt = new Date();
     editReq.rejectionReason = rejectionReason;
     await editReq.save();
+
+    // Mark the semester as correction-rejected.
+    await AcademicRecord.findOneAndUpdate(
+      { student: student._id, semesterNumber: editReq.semesterNumber },
+      { $set: { studentEditStatus: 'CORRECTION_REJECTED' } }
+    );
 
     await Notification.create({
       user: student.user,
