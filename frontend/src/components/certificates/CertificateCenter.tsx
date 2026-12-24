@@ -7,7 +7,8 @@ import {
   type CertificateHistoryResponse,
 } from '../../api/client';
 import { useAuth } from '../../context/AuthContext';
-import { PageHeader } from '../common/PageHeader';import { EmptyState } from '../common/EmptyState';
+import { PageHeader } from '../common/PageHeader';
+import { StudentPicker } from '../common/StudentPicker';import { EmptyState } from '../common/EmptyState';
 import {
   ShieldAlert,
   RefreshCw,
@@ -251,10 +252,12 @@ const CertificateCard: React.FC<{
 export const CertificateCenter: React.FC = () => {
   const { user } = useAuth();
   const isStudentView = user?.role === 'STUDENT';
-  const canPick = user?.role === 'FACULTY' || user?.role === 'HOD' || user?.role === 'ADMIN';
+  const canPick =
+    user?.role === 'FACULTY' ||
+    user?.role === 'HOD' ||
+    user?.role === 'ADMIN' ||
+    user?.role === 'DIRECTOR';
 
-  const [roster, setRoster] = useState<Array<{ id: string; label: string }>>([]);
-  const [rosterError, setRosterError] = useState<string | null>(null);
   const [studentId, setStudentId] = useState('');
 
   const [data, setData] = useState<CertificateArchiveResponse | null>(null);
@@ -276,34 +279,6 @@ export const CertificateCenter: React.FC = () => {
   }, [searchInput]);
 
   const selfId = user?.studentId || user?.username || '';
-
-  // The roster endpoint is already role-scoped server-side: a mentor receives
-  // their own mentees, a HOD their department, an Admin everyone.
-  useEffect(() => {
-    if (!canPick) return;
-    let cancelled = false;
-    void (async () => {
-      try {
-        const res = await api.students.list({});
-        if (cancelled) return;
-        const rows: any[] = res.data?.students || [];
-        setRoster(
-          rows.map((s) => ({
-            id: String(s.id || s._id),
-            label: `${s.register_number || ''} — ${s.full_name || s.fullName || ''}`.replace(/^ — /, ''),
-          }))
-        );
-      } catch (err) {
-        if (cancelled) return;
-        setRosterError(
-          err instanceof ApiError ? err.message : 'Could not load your student list.'
-        );
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [canPick]);
 
   const load = useCallback(
     async (targetId: string) => {
@@ -357,34 +332,20 @@ export const CertificateCenter: React.FC = () => {
         }
       />
 
-      {/* Student picker (managing roles only) — the roster is scoped server-side. */}
+      {/* Student picker (managing roles only) — server-side search & pagination. */}
       {canPick && (
         <div className="cc-picker" role="group" aria-label="Choose a student">
-          <label className="ew-search">
-            <Search size={15} aria-hidden="true" />
-            <select
-              className="ew-select"
-              value={studentId}
-              onChange={(e) => {
-                setStudentId(e.target.value);
-                setStatusFilter('');
-                setCategoryFilter('');
-              }}
-              aria-label="Choose a student"
-            >
-              <option value="">Choose a student…</option>
-              {roster.map((r) => (
-                <option key={r.id} value={r.id}>
-                  {r.label}
-                </option>
-              ))}
-            </select>
-          </label>
-          {rosterError && (
-            <span className="cc-roster-error" role="alert">
-              {rosterError}
-            </span>
-          )}
+          <StudentPicker
+            value={studentId}
+            onChange={(nextId) => {
+              setStudentId(nextId);
+              setStatusFilter('');
+              setCategoryFilter('');
+            }}
+            emptyOptionLabel="Choose a student…"
+            ariaLabel="Choose a student"
+            variant="filter"
+          />
         </div>
       )}
 

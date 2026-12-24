@@ -25,6 +25,14 @@ export const ROLES = {
    * Never granted access to real student records, management APIs, or writes.
    */
   GUEST: 'GUEST',
+
+  /**
+   * Qorvendel platform developer role. Separate from and senior to College Admin.
+   * Platform Developers administer the platform identity, college branding,
+   * colour templates and future college deployment configuration. They do NOT
+   * inherit College Admin write surfaces and vice versa.
+   */
+  PLATFORM_DEVELOPER: 'PLATFORM_DEVELOPER',
 } as const;
 
 export type Role = (typeof ROLES)[keyof typeof ROLES];
@@ -42,16 +50,6 @@ export const LEADERSHIP_ROLES = [ROLES.ADMIN, ROLES.PRINCIPAL, ROLES.DIRECTOR] a
 export function isLeadershipRole(role: string | undefined | null): boolean {
   return role === ROLES.ADMIN || role === ROLES.PRINCIPAL || role === ROLES.DIRECTOR;
 }
-
-/**
- * Default password assigned to every newly created Director account.
- *
- * Director logins are provisioned centrally by an Admin, so the institution
- * uses one known, documented starting credential instead of a random value.
- * It is ALWAYS bcrypt hashed before storage and is never persisted in plain
- * text; the account is flagged for a mandatory password change on first login.
- */
-export const DEFAULT_DIRECTOR_PASSWORD = 'password@123';
 
 export const COUNSELLING_5_CATEGORIES = [
   'Academic Development',

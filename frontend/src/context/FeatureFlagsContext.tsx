@@ -22,7 +22,7 @@ export const FeatureFlagsProvider: React.FC<{ children: React.ReactNode }> = ({ 
   const [fiveDomainMentoringEnabled, setFiveDomainMentoringEnabled] = useState(false);
 
   const refreshFeatureFlags = useCallback(async () => {
-    if (!isAuthenticated) {
+    if (!isAuthenticated || user?.role === 'GUEST') {
       setFiveDomainMentoringEnabled(false);
       return;
     }
@@ -35,7 +35,7 @@ export const FeatureFlagsProvider: React.FC<{ children: React.ReactNode }> = ({ 
     } catch {
       setFiveDomainMentoringEnabled(false);
     }
-  }, [isAuthenticated]);
+  }, [isAuthenticated, user?.role]);
 
   useEffect(() => {
     void refreshFeatureFlags();

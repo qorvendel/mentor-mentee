@@ -27,7 +27,7 @@ interface NotificationContextType {
 const NotificationContext = createContext<NotificationContextType | undefined>(undefined);
 
 export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const { isAuthenticated } = useAuth();
+  const { isAuthenticated, user } = useAuth();
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
   const [unreadCount, setUnreadCount] = useState<number>(0);
 
@@ -36,7 +36,7 @@ export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({ 
     a.length === b.length && a.every((n, i) => n.id === b[i]?.id && n.is_read === b[i]?.is_read && n.title === b[i]?.title);
 
   const fetchNotifications = useCallback(async () => {
-    if (!isAuthenticated) return;
+    if (!isAuthenticated || user?.role === 'GUEST' || user?.mustChangePassword === true) return;
     try {
       const res = await api.notifications.list();
       if (res.success && res.data) {
@@ -48,10 +48,10 @@ export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({ 
     } catch (err) {
       console.error('Failed to fetch notifications:', err);
     }
-  }, [isAuthenticated]);
+  }, [isAuthenticated, user?.role, user?.mustChangePassword]);
 
   useEffect(() => {
-    if (!isAuthenticated) {
+    if (!isAuthenticated || user?.role === 'GUEST' || user?.mustChangePassword === true) {
       setNotifications([]);
       setUnreadCount(0);
       return;

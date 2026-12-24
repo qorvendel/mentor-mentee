@@ -19,7 +19,7 @@ import { sendSuccess, sendError } from '../../utils/response.js';
 import { AuthRequest } from '../../middleware/auth.middleware.js';
 import { logAudit } from '../../middleware/audit.middleware.js';
 import { ROLES, isLeadershipRole } from '../../config/constants.js';
-import { calculateArrearStatistics, parseSubjectCodes } from '../../utils/arrears.util.js';
+import { calculateArrearStatistics, hasPotentialArrearRecords, parseSubjectCodes } from '../../utils/arrears.util.js';
 import { buildScopedStudentFilter, checkStudentAccess, isActiveMentorOf, toIdString } from '../../utils/access.util.js';
 import {
   ScopeQueryError,
@@ -226,7 +226,8 @@ export async function getStudents(req: AuthRequest, res: Response) {
       .populate('department', 'name code')
       .populate('batch', 'name')
       .sort({ registerNumber: 1 })
-      .skip(skip);
+      .skip(skip)
+      .lean();
     if (limitNum !== null) baseQuery.limit(limitNum);
 
     // The total is the count of everything matching the filter — NOT the length
@@ -251,7 +252,7 @@ export async function getStudents(req: AuthRequest, res: Response) {
       );
     }
 
-    const studentIds = students.map((s) => s._id);
+    const studentIds = (students as any[]).map((s: any) => s._id);
 
     // ---- Batched enrichment ----------------------------------------------
     // Resolved in a fixed number of round trips for the whole page instead of
@@ -264,10 +265,12 @@ export async function getStudents(req: AuthRequest, res: Response) {
       latestMeetings,
       documentCounts,
     ] = await Promise.all([
-      MentorAssignment.find({ student: { $in: studentIds }, status: 'ACTIVE' }).populate({
-        path: 'mentor',
-        populate: { path: 'user', select: 'fullName' },
-      }),
+      MentorAssignment.find({ student: { $in: studentIds }, status: 'ACTIVE' })
+        .populate({
+          path: 'mentor',
+          populate: { path: 'user', select: 'fullName' },
+        })
+        .lean(),
       Meeting.aggregate([
         { $match: { student: { $in: studentIds }, meetingStatus: 'COMPLETED' } },
         { $group: { _id: '$student', count: { $sum: 1 } } },
@@ -319,7 +322,7 @@ export async function getStudents(req: AuthRequest, res: Response) {
       }
     }
 
-    const enriched = students.map((s) => {
+    const enriched = (students as any[]).map((s: any) => {
       const sKey = s._id.toString();
       const activeAsg = assignmentByStudent.get(sKey);
       const activeMentor = activeAsg?.mentor as any;
@@ -327,11 +330,13 @@ export async function getStudents(req: AuthRequest, res: Response) {
       const latestMeeting = latestMeetingByStudent.get(sKey);
       const records = academicsByStudent.get(sKey) || [];
 
-      const arrearStats = calculateArrearStatistics(
-        records,
-        s.clearedSubjects || [],
-        s.arrearHistory || []
-      );
+      const arrearStats = hasPotentialArrearRecords(records, s.clearedSubjects, s.arrearHistory)
+        ? calculateArrearStatistics(
+            records,
+            s.clearedSubjects || [],
+            s.arrearHistory || []
+          )
+        : { activeArrearsCount: 0, historicalArrearsCount: 0, clearedCount: 0, statusLabel: 'Clear' as const };
       const totalArrears = arrearStats.activeArrearsCount;
       const latestWithCgpa = records.find((r: any) => (r.cgpa || 0) > 0);
       const currentCgpa = latestWithCgpa ? latestWithCgpa.cgpa : 0.0;
@@ -487,7 +492,7 @@ export async function getStudentById(req: AuthRequest, res: Response) {
     // Fetch related records in parallel
     const [semesters, activeAsg, allAsgs, meetings, counsellingRecords, monthlyProgress] =
       await Promise.all([
-        AcademicRecord.find({ student: student._id }).sort({ semesterNumber: 1 }),
+        AcademicRecord.find({ student: student._id }).sort({ semesterNumber: 1 }).lean(),
         MentorAssignment.findOne({ student: student._id, status: 'ACTIVE' }).populate({
           path: 'mentor',
           populate: { path: 'user', select: 'fullName email' },
@@ -2172,7 +2177,7 @@ export async function clearArrear(req: AuthRequest, res: Response) {
     });
 
     // Re-fetch all semesters and calculate updated statistics
-    const allSemesters = await AcademicRecord.find({ student: student._id }).sort({ semesterNumber: 1 });
+    const allSemesters = await AcademicRecord.find({ student: student._id }).sort({ semesterNumber: 1 }).lean();
     const stats = calculateArrearStatistics(allSemesters, student.clearedSubjects || [], student.arrearHistory || []);
 
     // Automatically update the existing Student Details Form PDF

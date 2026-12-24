@@ -593,6 +593,40 @@ function normaliseSpecs(specs: any[]): any[] {
 }
 
 async function runRead(pair: HybridPair, action: string, filter: any, ops: ChainOp[]): Promise<any> {
+  // Fast path when MongoDB persistence is inactive and no test overrides are
+  // installed: delegate directly to the local query engine so projection,
+  // sort, skip, limit, populate, and lean run once without full-collection
+  // cloning or double hydration.
+  if (!activeMongo(pair) && (!testOverrides || testOverrides.size === 0)) {
+    const isSingleId =
+      action === 'findOne' &&
+      isPlainObject(filter) &&
+      Object.keys(filter).length === 1 &&
+      typeof filter._id === 'string';
+    let query: any = isSingleId
+      ? pair.local.findById(filter._id)
+      : action === 'findOne'
+        ? pair.local.findOne(filter)
+        : pair.local.find(filter);
+
+    for (const op of ops) {
+      if (op.type === 'select' && op.value !== undefined && op.value !== null && op.value !== '') {
+        query = query.select(op.value);
+      } else if (op.type === 'sort' && op.value) {
+        query = query.sort(op.value);
+      } else if (op.type === 'skip' && typeof op.value === 'number' && op.value > 0) {
+        query = query.skip(op.value);
+      } else if (op.type === 'limit' && typeof op.value === 'number' && op.value >= 0) {
+        query = query.limit(op.value);
+      } else if (op.type === 'populate' && op.value !== undefined && op.value !== null) {
+        query = query.populate(op.value);
+      } else if (op.type === 'lean' && op.value) {
+        query = query.lean();
+      }
+    }
+    return query;
+  }
+
   // `findOne()` is allowed to chain sort/skip/limit in this codebase. The local
   // fast path (`local.findOne`) ignores those chain operations, so use the full
   // local read whenever one is present and let the merge below apply them.
@@ -602,9 +636,10 @@ async function runRead(pair: HybridPair, action: string, filter: any, ops: Chain
     action === 'findOne' && !needsOrderedRead
       ? [await pair.local.findOne(filter)]
       : await pair.local.find(filter);
-  const localPlain = localRecords
-    .filter(Boolean)
-    .map((doc) => toLocalPlain(typeof (doc as any).toObject === 'function' ? (doc as any).toObject() : doc));
+  const presentLocalRecords = localRecords.filter(Boolean);
+  const localPlain = presentLocalRecords.map((doc) =>
+    toLocalPlain(typeof (doc as any).toObject === 'function' ? (doc as any).toObject() : doc)
+  );
 
   const mongoDocs = await safeMongo(pair, action, async () => {
     const model = activeMongo(pair);
@@ -624,7 +659,7 @@ async function runRead(pair: HybridPair, action: string, filter: any, ops: Chain
     const plain = localPlain[index];
     const id = String(plain._id);
     merged.set(id, plain);
-    originals.set(id, localRecords.filter(Boolean)[index]);
+    originals.set(id, presentLocalRecords[index]);
   }
   for (const doc of mongoDocs || []) {
     if (!doc) continue;
@@ -638,7 +673,7 @@ async function runRead(pair: HybridPair, action: string, filter: any, ops: Chain
 
   let rows = [...merged.values()];
   const lean = ops.some((op) => op.type === 'lean');
-  const select = ops.find((op) => op.type === 'select')?.value;
+  const select = [...ops].reverse().find((op) => op.type === 'select' && op.value !== undefined)?.value;
   const sort = ops.find((op) => op.type === 'sort')?.value;
   const skip = ops.find((op) => op.type === 'skip')?.value;
   const limit = ops.find((op) => op.type === 'limit')?.value;
@@ -824,6 +859,7 @@ class HybridQuery implements PromiseLike<any> {
     if (action === 'find' || action === 'findOne') return runRead(pair, action, filter, this.ops);
 
     if (action === 'countDocuments') {
+      if (!activeMongo(pair)) return pair.local.countDocuments(filter);
       // Count the UNION of local-only rows and MongoDB rows. Both stores can
       // legitimately contain the same id; counting each store separately would
       // double-report paginated totals.
@@ -849,11 +885,13 @@ class HybridQuery implements PromiseLike<any> {
     }
 
     if (action === 'exists') {
+      if (!activeMongo(pair)) return pair.local.exists(filter);
       const found = await runRead(pair, 'findOne', filter, []);
       return found ? { _id: toLocalPlain(found)._id } : null;
     }
 
     if (action === 'distinct') {
+      if (!activeMongo(pair)) return pair.local.distinct(String(field ?? ''), filter);
       const rows = await runRead(pair, 'find', filter, []);
       return [...new Set(rows.map((row: any) => getPath(row, String(field ?? ''))).filter((value: any) => value !== undefined))];
     }
@@ -927,6 +965,7 @@ class HybridQuery implements PromiseLike<any> {
     }
 
     if (action === 'deleteOne' || action === 'deleteMany') {
+      if (!activeMongo(pair)) return (pair.local as any)[action](filter);
       const existing = await pair.local.find(filter).select('_id').lean();
       const ids = (existing as any[]).map((row: any) => String(row._id)).filter(isHexId);
       const result = await (pair.local as any)[action](filter);
@@ -990,10 +1029,18 @@ export function defineHybridModel<T = any>(
   };
 
   const statics: Record<string, (...args: any[]) => any> = {
-    find: (filter = {}, projection?: any) => new HybridQuery(pair, 'find', filter).select(projection),
-    findOne: (filter = {}, projection?: any) => new HybridQuery(pair, 'findOne', filter).select(projection),
-    findById: (id: any, projection?: any) =>
-      new HybridQuery(pair, 'findOne', { _id: unwrapId(id) }).select(projection),
+    find: (filter = {}, projection?: any) => {
+      const query = new HybridQuery(pair, 'find', filter);
+      return projection !== undefined ? query.select(projection) : query;
+    },
+    findOne: (filter = {}, projection?: any) => {
+      const query = new HybridQuery(pair, 'findOne', filter);
+      return projection !== undefined ? query.select(projection) : query;
+    },
+    findById: (id: any, projection?: any) => {
+      const query = new HybridQuery(pair, 'findOne', { _id: unwrapId(id) });
+      return projection !== undefined ? query.select(projection) : query;
+    },
     findOneAndUpdate: (filter: any, value: any, options: any = {}) =>
       new HybridQuery(pair, 'findOneAndUpdate', filter, value, options),
     findByIdAndUpdate: (id: any, value: any, options: any = {}) =>

@@ -9,6 +9,7 @@ import {
 import { runMigrations } from './migrate.js';
 import { FEEDER_SCHOOLS } from './feeder-schools.data.js';
 import { ensureDefaultPlacementReadinessTasks } from '../modules/placement-readiness/placement-readiness-control.service.js';
+import { ROLES } from '../config/constants.js';
 
 /**
  * Clean Institutional System Bootstrap
@@ -76,6 +77,11 @@ export async function ensureSystemBootstrap(): Promise<void> {
       key: 'five_domain_mentoring_enabled',
       value: 'DISABLED',
       description: 'Admin-controlled 5-Domain Mentoring visibility (default disabled)',
+    },
+    {
+      key: 'maintenance_mode_enabled',
+      value: 'DISABLED',
+      description: 'Admin-controlled maintenance mode. When ENABLED, non-admin access to business APIs is refused with HTTP 503.',
     },
   ];
 
@@ -256,6 +262,67 @@ export async function ensureSystemBootstrap(): Promise<void> {
     console.log('[Bootstrap] Guest demo account ensured (read-only).');
   } else {
     console.warn(`[Bootstrap] Identifier "guest" belongs to a ${guestUser.role} account; leaving unchanged.`);
+  }
+
+  // 5d. Qorvendel Platform Developer account.
+  //
+  // Configured from PLATFORM_DEVELOPER_INITIAL_PASSWORD in the server
+  // environment. The password is hashed with bcrypt and only the hash is
+  // stored. If the account does not exist it is created; if it exists its
+  // password is updated to the configured value. The account is NOT marked
+  // for mandatory password change. Existing developer accounts are preserved
+  // (password updated to the configured value, other fields untouched).
+  const devUsername = 'platform.owner';
+  const devEmail = 'qorvendel@gmail.com';
+  const rawDevPassword = (process.env.PLATFORM_DEVELOPER_INITIAL_PASSWORD || '').trim();
+  let devUser = await User.findOne({
+    $or: [
+      { role: ROLES.PLATFORM_DEVELOPER },
+      { username: { $regex: /^platform\.owner$/i } },
+      { email: { $regex: /^qorvendel@gmail\.com$/i } },
+    ],
+  });
+
+  if (rawDevPassword) {
+    const saltRounds = 10;
+    const passwordHash = await bcrypt.hash(rawDevPassword, saltRounds);
+
+    if (!devUser) {
+      await User.create({
+        username: devUsername,
+        email: devEmail,
+        passwordHash,
+        role: ROLES.PLATFORM_DEVELOPER,
+        fullName: 'Qorvendel Platform Developer',
+        isActive: true,
+        mustChangePassword: false,
+      });
+      console.log(
+        '[Bootstrap] Qorvendel Platform Developer account (platform.owner) provisioned.'
+      );
+    } else if (devUser.role === ROLES.PLATFORM_DEVELOPER) {
+      devUser.passwordHash = passwordHash;
+      devUser.mustChangePassword = false;
+      await devUser.save();
+      console.log(
+        `[Bootstrap] Qorvendel Platform Developer account (${devUser.username}) password updated from configuration.`
+      );
+    } else {
+      console.warn(
+        `[Bootstrap] Platform Developer identifier belongs to a ${devUser.role} account (${devUser.username}); leaving unchanged.`
+      );
+    }
+  } else {
+    if (!devUser) {
+      console.warn(
+        '[Bootstrap] PLATFORM_DEVELOPER_INITIAL_PASSWORD is not set. Platform Developer account '
+          + 'will not be provisioned. Set it before the first production start.'
+      );
+    } else if (devUser.role === ROLES.PLATFORM_DEVELOPER) {
+      console.log(
+        `[Bootstrap] Existing Platform Developer account (${devUser.username}) preserved (password unchanged).`
+      );
+    }
   }
 
   // 6. Institutional Master Lookups: Standard Feeder Schools (if empty)

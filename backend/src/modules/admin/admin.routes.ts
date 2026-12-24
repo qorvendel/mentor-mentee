@@ -60,6 +60,12 @@ import {
   bulkDeleteFaculty,
   bulkDownloadFacultyDocuments,
 } from './faculty-bulk.controller.js';
+import {
+  exportAdminStudentsExcelHandler,
+  exportAdminFacultyExcelHandler,
+  exportAdminMentorsExcelHandler,
+  exportAdminFacultyAndMentorsExcelHandler,
+} from './admin-excel-export.controller.js';
 import { invalidateUserSessions } from '../auth/auth.controller.js';
 
 const router = Router();
@@ -165,5 +171,11 @@ router.post('/bulk-upload/students/import', authorize(ROLES.ADMIN), bulkUploadFi
 router.post('/bulk-upload/faculty/import', authorize(ROLES.ADMIN), bulkUploadFileMiddleware, importFacultyHandler);
 router.post('/bulk-upload/error-report', authorize(ROLES.ADMIN), downloadErrorReportHandler);
 router.post('/bulk-upload/invalid-report', authorize(ROLES.ADMIN), downloadErrorReportHandler);
+
+// Admin Master Excel Exports (template-aligned .xlsx workbooks, Admin/Director only)
+router.get('/export/students', authorize(ROLES.ADMIN), exportAdminStudentsExcelHandler);
+router.get('/export/faculty', authorize(ROLES.ADMIN), exportAdminFacultyExcelHandler);
+router.get('/export/mentors', authorize(ROLES.ADMIN), exportAdminMentorsExcelHandler);
+router.get('/export/faculty-and-mentors', authorize(ROLES.ADMIN), exportAdminFacultyAndMentorsExcelHandler);
 
 export default router;

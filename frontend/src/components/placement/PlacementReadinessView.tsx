@@ -2,397 +2,894 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   api,
   ApiError,
-  type StudentReadinessResponse,
+  type StudentDynamicTasksResponse,
+  type StudentDynamicTaskItem,
   type ReadinessListResponse,
-  type ReadinessCategoryView,
-  type PreparationStatus,
+  type PlacementVerificationStatus,
 } from '../../api/client';
 import { useToast } from '../../context/ToastContext';
 import { useAuth } from '../../context/AuthContext';
 import { PageHeader } from '../common/PageHeader';
 import { EmptyState } from '../common/EmptyState';
+import { Modal } from '../common/Modal';
+import {
+  PlacementEvidencePreviewModal,
+  type PlacementEvidenceInspectTarget,
+  verificationStatusChipClass,
+  verificationStatusIcon,
+} from './PlacementEvidencePreviewModal';
 import {
   ShieldAlert,
   RefreshCw,
   Search,
   ChevronLeft,
   ChevronRight,
-  Info,
-  Save,
   ListChecks,
   ArrowLeft,
   CheckCircle2,
   CircleDot,
   Circle,
-  X,
   Users,
-  Target,
-  ChevronDown,
   GraduationCap,
   Layers,
+  Clock,
+  CheckSquare,
+  Briefcase,
+  History,
+  Upload,
+  Link2,
+  Eye,
+  FileText,
+  ExternalLink,
+  AlertTriangle,
+  Plus,
+  Trash2,
+  XCircle,
 } from 'lucide-react';
 
 /**
  * ============================================================================
- * PLACEMENT READINESS VIEW (Step 12) — the placement-preparation checklist
+ * PLACEMENT READINESS VIEW — Evidence-Based Dynamic Placement Readiness
  * ============================================================================
- * ONE shared, role-aware component serves both surfaces:
+ * Shared role-aware surface for evidence-backed placement readiness across
+ * First, Second, Third, and Final Year:
  *
- *   - STUDENT   → their own checklist (self-editable categories only).
- *   - FACULTY / HOD / ADMIN / PRINCIPAL → the server-scoped mentee-wise
- *     overview, with a drill-in to one student's checklist (Principal is
- *     read-only — the server refuses its writes and the edit controls are not
- *     rendered).
- *
- * The component is a pure consumer of `/api/placement-readiness`: the SERVER
- * derives the two read-only categories (Verified Certifications, Academic
- * Eligibility) from existing records, stamps every editor identity from the
- * token, and ships the honesty policy in the payload. There is NO readiness
- * percentage anywhere — with no approved scoring model, readiness is a
- * checklist/category status (Not recorded / In progress / Completed), and a
- * category nobody has touched is shown as "Not recorded", never as a failure
- * or as done.
- *
- * The layout reuses the audited `ew-*` design-system classes and adds a small
- * `pr-*` block (summary tiles, category grid, overview rows), inheriting the
- * Step-7 responsive behaviour instead of inventing a parallel one.
+ *   - STUDENT -> dynamically assigned tasks for their year & department with
+ *     configured evidence requirements (PDF Upload, External URL, PDF OR URL,
+ *     or Multiple Evidence Items), submission/resubmission workflows, reviewer
+ *     remarks, and verification-driven completion progress.
+ *   - FACULTY / HOD / ADMIN / PRINCIPAL -> server-scoped student directory with
+ *     read-only drill-in to inspect any student's dynamic tasks and evidence.
  */
 
-/** Presentation-only mapping of the stored status to a chip style. */
-const STATUS_CHIP: Record<PreparationStatus, string> = {
-  NOT_RECORDED: 'ew-chip-neutral',
-  IN_PROGRESS: 'ew-status-progress',
-  COMPLETED: 'ew-status-resolved',
-};
+const MAX_PDF_CLIENT_BYTES = 5 * 1024 * 1024;
 
-/** The rebuilt view a PUT returns, so the UI never refetches just to render. */
-type ReadinessViewPatch = {
-  categories: ReadinessCategoryView[];
-  summary: StudentReadinessResponse['summary'];
-  nextActions: StudentReadinessResponse['nextActions'];
-  careerGoals: StudentReadinessResponse['careerGoals'];
-};
-
-/**
- * The 9 canonical order of `PreparationCategory`, used to keep the checklist in
- * one stable, server-defined order (a defensive fallback only — the server
- * already ships the categories in this order).
- */
-const CATEGORY_ORDER: ReadinessCategoryView['category'][] = [
-  'RESUME',
-  'TECHNICAL_SKILLS',
-  'APTITUDE',
-  'COMMUNICATION',
-  'PROJECTS',
-  'MOCK_INTERVIEWS',
-  'CERTIFICATIONS',
-  'CAREER_GOALS',
-  'ACADEMIC_ELIGIBILITY',
-];
-
-/** Presentation-only tone per stored status (drives the card accent + row logo). */
-const STATUS_TONE: Record<PreparationStatus, string> = {
-  NOT_RECORDED: 'neutral',
-  IN_PROGRESS: 'progress',
-  COMPLETED: 'done',
-};
-
-/** One-line plain-language wording of each status for the "status" value row. */
-const STATUS_VALUE_LABEL: Record<PreparationStatus, string> = {
-  COMPLETED: 'Completed',
-  IN_PROGRESS: 'In progress',
-  NOT_RECORDED: 'Not recorded',
-};
-
-/** Validates one status value the server returned before trusting a draft. */
-function isPreparationStatus(v: unknown): v is PreparationStatus {
-  return v === 'NOT_RECORDED' || v === 'IN_PROGRESS' || v === 'COMPLETED';
-}
-
-/** Presentation-only mapping of the stored status to a compact icon. */
-function statusIcon(status: PreparationStatus): React.ReactNode {
-  if (status === 'COMPLETED') return <CheckCircle2 size={14} aria-hidden="true" />;
-  if (status === 'IN_PROGRESS') return <CircleDot size={14} aria-hidden="true" />;
-  return <Circle size={14} aria-hidden="true" />;
-}
-
-/** Keeps the checklist in the fixed server order even if a row arrives oddly. */
-function orderedCategories(cats: ReadinessCategoryView[]): ReadinessCategoryView[] {
-  const byKey = new Map(cats.map((c) => [c.category, c]));
-  const ordered: ReadinessCategoryView[] = [];
-  for (const key of CATEGORY_ORDER) {
-    const cat = byKey.get(key);
-    if (cat) {
-      ordered.push(cat);
-      byKey.delete(key);
-    }
-  }
-  // Anything the server sent that is not in the canonical list is appended in
-  // server order rather than dropped — no category data is ever hidden.
-  for (const rest of cats) if (byKey.has(rest.category)) ordered.push(rest);
-  return ordered;
+function urlRulePlaceholder(rule: StudentDynamicTaskItem['urlValidationRule']): string {
+  if (rule === 'LINKEDIN') return 'https://www.linkedin.com/in/your-profile';
+  if (rule === 'GOOGLE_DRIVE') return 'https://drive.google.com/file/d/.../view';
+  if (rule === 'GITHUB') return 'https://github.com/username/repository';
+  return 'https://drive.google.com/... or https://...';
 }
 
 /* ========================================================================== *
- * One category card: status chip + hint (+ derived detail / explanation), and
- * — for editable categories when the server says the caller may manage — an
- * inline status + note form. Derived categories never render edit controls.
+ * Student Evidence Submission / Update / Resubmit Modal
  * ========================================================================== */
-const CategoryCard: React.FC<{
-  cat: ReadinessCategoryView;
-  canManage: boolean;
+const EvidenceSubmitModal: React.FC<{
+  task: StudentDynamicTaskItem | null;
   studentId: string;
-  editing: string | null;
-  setEditing: (v: string | null) => void;
-  onSaved: (view: ReadinessViewPatch) => void;
+  onClose: () => void;
+  onSubmitted: (next: StudentDynamicTasksResponse) => void;
   onError: (m: string) => void;
   onSuccess: (m: string) => void;
-}> = ({ cat, canManage, studentId, editing, setEditing, onSaved, onError, onSuccess }) => {
-  const isEditing = editing === cat.category;
-  const [draftStatus, setDraftStatus] = useState<PreparationStatus>(cat.status);
-  const [draftNote, setDraftNote] = useState(cat.note);
-  const [saving, setSaving] = useState(false);
+}> = ({ task, studentId, onClose, onSubmitted, onError, onSuccess }) => {
+  const [mode, setMode] = useState<'PDF' | 'URL'>('PDF');
+  const [selectedFiles, setSelectedFiles] = useState<File[]>([]);
+  const [singleUrl, setSingleUrl] = useState('');
+  const [singleUrlLabel, setSingleUrlLabel] = useState('');
+  const [multiUrls, setMultiUrls] = useState<Array<{ url: string; label: string }>>([]);
+  const [keepItemIds, setKeepItemIds] = useState<string[]>([]);
+  const [studentRemarks, setStudentRemarks] = useState('');
+  const [formError, setFormError] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
 
-  // Sync the draft whenever this card enters edit mode (or the server view
-  // changes). A status the client does not recognise is never copied into the
-  // draft — the stored value stays as-is and a save cannot invent a new one.
   useEffect(() => {
-    if (isEditing) {
-      setDraftStatus(isPreparationStatus(cat.status) ? cat.status : 'NOT_RECORDED');
-      setDraftNote(cat.note);
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isEditing, cat.status, cat.note]);
+    if (!task) return;
+    setFormError(null);
+    setSelectedFiles([]);
+    setStudentRemarks(task.studentRemarks || '');
 
-  const save = async () => {
-    setSaving(true);
+    const existingUrls = task.evidenceItems.filter((it) => it.kind === 'URL');
+    const existingPdfs = task.evidenceItems.filter((it) => it.kind === 'PDF');
+
+    if (task.evidenceType === 'EXTERNAL_URL') {
+      setMode('URL');
+    } else if (task.evidenceType === 'PDF_UPLOAD') {
+      setMode('PDF');
+    } else if (task.evidenceType === 'PDF_OR_URL') {
+      setMode(existingUrls.length > 0 && existingPdfs.length === 0 ? 'URL' : 'PDF');
+    }
+
+    setSingleUrl(existingUrls[0]?.url || '');
+    setSingleUrlLabel(existingUrls[0]?.label || '');
+    setMultiUrls(task.evidenceType === 'MULTIPLE' && existingUrls.length === 0 && existingPdfs.length === 0 ? [{ url: '', label: '' }] : []);
+    setKeepItemIds(task.evidenceType === 'MULTIPLE' ? task.evidenceItems.map((it) => it.itemId) : []);
+  }, [task]);
+
+  const handleFilePick = (fileList: FileList | null, allowMultiple: boolean) => {
+    setFormError(null);
+    if (!fileList || fileList.length === 0) return;
+    const picked = Array.from(fileList);
+    for (const f of picked) {
+      if (!f.name.toLowerCase().endsWith('.pdf')) {
+        setFormError(`"${f.name}" is not a PDF file. Only .pdf files are accepted.`);
+        return;
+      }
+      if (f.size <= 0) {
+        setFormError(`"${f.name}" is empty (0 bytes).`);
+        return;
+      }
+      if (f.size > MAX_PDF_CLIENT_BYTES) {
+        setFormError(`"${f.name}" exceeds the 5 MB PDF limit.`);
+        return;
+      }
+    }
+    setSelectedFiles(allowMultiple ? (prev) => [...prev, ...picked].slice(0, 5) : [picked[0]]);
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!task || submitting) return;
+    setFormError(null);
+
+    const remarksTrimmed = studentRemarks.trim();
+
     try {
-      const res = await api.placementReadiness.updateItem(studentId, cat.category, {
-        status: draftStatus,
-        note: draftNote,
-      });
-      onSaved(res.data);
-      setEditing(null);
-      onSuccess(res.message || `${cat.label} updated.`);
-    } catch (err) {
-      const msg =
-        err instanceof ApiError ? err.message : 'Could not update this checklist item.';
+      if (task.evidenceType === 'PDF_UPLOAD' || (task.evidenceType === 'PDF_OR_URL' && mode === 'PDF')) {
+        if (selectedFiles.length !== 1) {
+          setFormError('Please select a PDF file to upload.');
+          return;
+        }
+        const fd = new FormData();
+        fd.append('files', selectedFiles[0]);
+        if (remarksTrimmed) fd.append('studentRemarks', remarksTrimmed);
+        setSubmitting(true);
+        const res = await api.placementReadiness.submitTaskEvidence(studentId, task.taskId, fd);
+        onSubmitted(res.data);
+        onSuccess(res.message || 'PDF evidence submitted for verification.');
+        onClose();
+        return;
+      }
+
+      if (task.evidenceType === 'EXTERNAL_URL' || (task.evidenceType === 'PDF_OR_URL' && mode === 'URL')) {
+        const cleanUrl = singleUrl.trim();
+        if (!cleanUrl) {
+          setFormError('Please enter a valid external URL.');
+          return;
+        }
+        setSubmitting(true);
+        const res = await api.placementReadiness.submitTaskEvidence(studentId, task.taskId, {
+          externalUrl: cleanUrl,
+          externalUrlLabel: singleUrlLabel.trim() || undefined,
+          studentRemarks: remarksTrimmed || undefined,
+        });
+        onSubmitted(res.data);
+        onSuccess(res.message || 'URL evidence submitted for verification.');
+        onClose();
+        return;
+      }
+
+      // MULTIPLE evidence items
+      const cleanUrls = multiUrls
+        .map((u) => ({ url: u.url.trim(), label: u.label.trim() }))
+        .filter((u) => u.url.length > 0);
+      const totalCount = keepItemIds.length + selectedFiles.length + cleanUrls.length;
+      if (totalCount === 0) {
+        setFormError('Keep an existing item or add at least one PDF file or external URL.');
+        return;
+      }
+      if (totalCount > 8) {
+        setFormError('Maximum 8 evidence items allowed per submission.');
+        return;
+      }
+
+      setSubmitting(true);
+      if (selectedFiles.length > 0) {
+        const fd = new FormData();
+        for (const f of selectedFiles) fd.append('files', f);
+        if (cleanUrls.length > 0) fd.append('urls', JSON.stringify(cleanUrls));
+        if (keepItemIds.length > 0) fd.append('keepItemIds', JSON.stringify(keepItemIds));
+        if (remarksTrimmed) fd.append('studentRemarks', remarksTrimmed);
+        const res = await api.placementReadiness.submitTaskEvidence(studentId, task.taskId, fd);
+        onSubmitted(res.data);
+        onSuccess(res.message || 'Evidence submitted for verification.');
+      } else {
+        const res = await api.placementReadiness.submitTaskEvidence(studentId, task.taskId, {
+          urls: cleanUrls,
+          keepItemIds,
+          studentRemarks: remarksTrimmed || undefined,
+        });
+        onSubmitted(res.data);
+        onSuccess(res.message || 'Evidence submitted for verification.');
+      }
+      onClose();
+    } catch (err: any) {
+      const msg = err instanceof ApiError ? err.message : 'Unable to submit evidence.';
+      setFormError(msg);
       onError(msg);
     } finally {
-      setSaving(false);
+      setSubmitting(false);
     }
   };
 
-  const statusText = STATUS_VALUE_LABEL[cat.status] ?? cat.statusLabel;
-
   return (
-    <article
-      className={`pr-category pr-category--${STATUS_TONE[cat.status] ?? 'neutral'} ${
-        cat.derived ? 'pr-category-derived' : ''
-      } ${isEditing ? 'pr-category-editing' : ''}`}
-    >
-      <header className="pr-category-head">
-        <div className="pr-category-titles">
-          <h4 className="pr-category-name">{cat.label}</h4>
-          <p className="pr-category-hint">{cat.hint}</p>
-        </div>
-        <span className={`pr-chip ${STATUS_CHIP[cat.status] ?? 'ew-chip-neutral'}`}>
-          {statusIcon(cat.status)} {cat.statusLabel}
-        </span>
-      </header>
-
-      {cat.derived && (
-        <p className="pr-derived-tag">
-          <ShieldAlert size={12} aria-hidden="true" /> Derived by the server — not editable here
-        </p>
-      )}
-
-      {/* Fixed-position "status" row: every category reads the same way, so a
-          long heading can never collide with the badge (they are in separate
-          grid areas) and the status always sits in the same place. */}
-      <div className="pr-field">
-        <span className="pr-field-label">Status</span>
-        <span className="pr-field-value">{statusText}</span>
-      </div>
-
-      {!cat.derived && (
-        <div className="pr-field pr-field-note">
-          <span className="pr-field-label">Note</span>
-          {cat.note ? (
-            <span className="pr-field-value">{cat.note}</span>
-          ) : (
-            <span className="pr-field-value pr-note-empty">No note recorded.</span>
-          )}
-        </div>
-      )}
-
-      {cat.derived && cat.detail && (
-        <ul className="pr-derived-detail" aria-label={`Derived details for ${cat.label}`}>
-          {typeof cat.detail.verifiedCertificates === 'number' && (
-            <li>
-              <span className="pr-derived-detail-value">{cat.detail.verifiedCertificates}</span>{' '}
-              verified certificate(s) on record
-            </li>
-          )}
-          {typeof cat.detail.verifiedAchievements === 'number' && (
-            <li>
-              <span className="pr-derived-detail-value">{cat.detail.verifiedAchievements}</span>{' '}
-              verified achievement(s) on record
-            </li>
-          )}
-          {(typeof cat.detail.verifiedCertificates === 'number' ||
-            typeof cat.detail.verifiedAchievements === 'number') &&
-            cat.detail.verifiedCertificates === 0 &&
-            cat.detail.verifiedAchievements === 0 && (
-              <li className="pr-derived-detail-empty">
-                Nothing verified on record yet — this is reported as “not recorded”, not as a
-                failure.
-              </li>
-            )}
-          {typeof cat.detail.eligible === 'boolean' && (
-            <li>
-              {cat.detail.eligible
-                ? `Eligible under the documented final-year rule (year ${cat.detail.year}).`
-                : cat.detail.year === null
-                  ? 'Year of study not recorded — eligibility cannot be established.'
-                  : `Not eligible yet — the documented rule covers final-year students; currently year ${cat.detail.year}.`}
-            </li>
-          )}
-        </ul>
-      )}
-
-      {cat.explanation && <p className="pr-category-expl">{cat.explanation}</p>}
-
-      {!cat.derived && (cat.updatedByName || cat.updatedAt) && (
-        <p className="pr-category-meta">
-          {cat.updatedByName ? `Updated by ${cat.updatedByName}` : 'Updated'}
-          {cat.updatedAt ? ` · ${new Date(cat.updatedAt).toLocaleString()}` : ''}
-        </p>
-      )}
-
-      {canManage && !cat.derived && !isEditing && (
-        <div className="pr-card-actions">
+    <Modal
+      isOpen={Boolean(task)}
+      onClose={() => !submitting && onClose()}
+      title={
+        task
+          ? task.verificationStatus === 'REJECTED'
+            ? `Resubmit Evidence — ${task.title}`
+            : task.submissionCount > 0
+              ? `Update Evidence — ${task.title}`
+              : `Submit Evidence — ${task.title}`
+          : 'Submit Evidence'
+      }
+      maxWidth="640px"
+      onSubmit={handleSubmit}
+      footer={
+        <div className="prc-modal-footer">
           <button
             type="button"
-            className="btn btn-secondary btn-sm pr-update"
-            onClick={() => setEditing(cat.category)}
-            aria-label={`Update ${cat.label}`}
+            className="btn btn-ghost btn-sm"
+            onClick={onClose}
+            disabled={submitting}
           >
-            Update
+            Cancel
+          </button>
+          <button type="submit" className="btn btn-primary btn-sm" disabled={submitting}>
+            <Upload size={14} aria-hidden="true" />
+            {submitting
+              ? 'Submitting…'
+              : task?.verificationStatus === 'REJECTED'
+                ? 'Resubmit for Verification'
+                : 'Submit for Verification'}
           </button>
         </div>
-      )}
+      }
+    >
+      {task && (
+        <div className="prc-form-grid">
+          <div className="prc-form-field prc-form-field--full prc-ev-modal-hint">
+            <div className="prc-title-line">
+              <span className="pr-chip ew-status-progress">{task.evidenceTypeLabel}</span>
+              {task.urlValidationRule !== 'ANY_URL' && task.evidenceType !== 'PDF_UPLOAD' && (
+                <span className="pr-chip ew-chip-neutral">{task.urlValidationRuleLabel}</span>
+              )}
+            </div>
+            <p className="prc-task-desc" style={{ marginTop: '0.35rem' }}>
+              {task.evidenceInstructions || task.description}
+            </p>
+          </div>
 
-      {canManage && !cat.derived && isEditing && (
-        <div className="pr-edit" role="group" aria-label={`Update ${cat.label}`}>
-          <label className="pr-edit-field">
-            <span>Status</span>
-            <select
-              className="ew-select"
-              value={draftStatus}
-              onChange={(e) => setDraftStatus(e.target.value as PreparationStatus)}
-              aria-label={`${cat.label} status`}
-            >
-              <option value="NOT_RECORDED">Not recorded</option>
-              <option value="IN_PROGRESS">In progress</option>
-              <option value="COMPLETED">Completed</option>
-            </select>
-          </label>
-          <label className="pr-edit-field">
-            <span>Note (optional, max 500 characters)</span>
+          {task.verificationStatus === 'REJECTED' && task.reviewerRemarks && (
+            <div className="prc-form-field prc-form-field--full prc-ev-note prc-ev-note--rejected">
+              <AlertTriangle size={14} aria-hidden="true" />
+              <span>
+                <strong>Previous Rejection Reason:</strong> {task.reviewerRemarks}
+              </span>
+            </div>
+          )}
+
+          {formError && (
+            <div className="ew-error prc-form-alert" role="alert">
+              <AlertTriangle size={15} aria-hidden="true" />
+              <span>{formError}</span>
+            </div>
+          )}
+
+          {task.evidenceType === 'PDF_OR_URL' && (
+            <div className="prc-form-field prc-form-field--full">
+              <span>Submission Method *</span>
+              <div className="prc-status-tabs" role="radiogroup" aria-label="Choose evidence format">
+                <button
+                  type="button"
+                  role="radio"
+                  aria-checked={mode === 'PDF'}
+                  className={`prc-tab-btn${mode === 'PDF' ? ' active' : ''}`}
+                  onClick={() => {
+                    setMode('PDF');
+                    setFormError(null);
+                  }}
+                >
+                  <FileText size={13} aria-hidden="true" /> Upload PDF
+                </button>
+                <button
+                  type="button"
+                  role="radio"
+                  aria-checked={mode === 'URL'}
+                  className={`prc-tab-btn${mode === 'URL' ? ' active' : ''}`}
+                  onClick={() => {
+                    setMode('URL');
+                    setFormError(null);
+                  }}
+                >
+                  <Link2 size={13} aria-hidden="true" /> Submit External URL
+                </button>
+              </div>
+            </div>
+          )}
+
+          {(task.evidenceType === 'PDF_UPLOAD' ||
+            (task.evidenceType === 'PDF_OR_URL' && mode === 'PDF')) && (
+            <label className="prc-form-field prc-form-field--full">
+              <span>Upload PDF File (max 5 MB, .pdf only) *</span>
+              <input
+                type="file"
+                accept="application/pdf,.pdf"
+                className="form-control"
+                onChange={(e) => handleFilePick(e.target.files, false)}
+              />
+              {selectedFiles[0] && (
+                <span className="prc-completion-sub">
+                  Selected: <strong>{selectedFiles[0].name}</strong> (
+                  {(selectedFiles[0].size / 1024).toFixed(1)} KB)
+                </span>
+              )}
+            </label>
+          )}
+
+          {(task.evidenceType === 'EXTERNAL_URL' ||
+            (task.evidenceType === 'PDF_OR_URL' && mode === 'URL')) && (
+            <>
+              <label className="prc-form-field prc-form-field--full">
+                <span>External URL *</span>
+                <input
+                  type="url"
+                  className="form-control"
+                  value={singleUrl}
+                  onChange={(e) => setSingleUrl(e.target.value)}
+                  placeholder={urlRulePlaceholder(task.urlValidationRule)}
+                />
+              </label>
+              <label className="prc-form-field prc-form-field--full">
+                <span>Link Title / Label (Optional)</span>
+                <input
+                  type="text"
+                  maxLength={80}
+                  className="form-control"
+                  value={singleUrlLabel}
+                  onChange={(e) => setSingleUrlLabel(e.target.value)}
+                  placeholder="e.g. Resume on Google Drive / Public LinkedIn Profile"
+                />
+              </label>
+            </>
+          )}
+
+          {task.evidenceType === 'MULTIPLE' && (
+            <>
+              {task.evidenceItems.length > 0 && (
+                <div className="prc-form-field prc-form-field--full">
+                  <span>Existing Evidence Items (uncheck to remove)</span>
+                  <div className="prc-keep-list">
+                    {task.evidenceItems.map((it) => {
+                      const checked = keepItemIds.includes(it.itemId);
+                      return (
+                        <label key={it.itemId} className="prc-keep-item">
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            onChange={(e) =>
+                              setKeepItemIds((prev) =>
+                                e.target.checked
+                                  ? [...prev, it.itemId]
+                                  : prev.filter((id) => id !== it.itemId)
+                              )
+                            }
+                          />
+                          <span>
+                            [{it.kind}] {it.kind === 'PDF' ? it.fileName : it.url}
+                          </span>
+                        </label>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              <label className="prc-form-field prc-form-field--full">
+                <span>Attach PDF File(s) (optional if adding URLs, max 5 MB each)</span>
+                <input
+                  type="file"
+                  accept="application/pdf,.pdf"
+                  multiple
+                  className="form-control"
+                  onChange={(e) => handleFilePick(e.target.files, true)}
+                />
+                {selectedFiles.length > 0 && (
+                  <div className="prc-multi-files">
+                    {selectedFiles.map((f, idx) => (
+                      <span key={`${f.name}-${idx}`} className="pr-chip ew-chip-neutral">
+                        {f.name}{' '}
+                        <button
+                          type="button"
+                          className="btn btn-ghost btn-xs"
+                          onClick={() =>
+                            setSelectedFiles((prev) => prev.filter((_, i) => i !== idx))
+                          }
+                          aria-label={`Remove ${f.name}`}
+                        >
+                          <Trash2 size={11} />
+                        </button>
+                      </span>
+                    ))}
+                  </div>
+                )}
+              </label>
+
+              <div className="prc-form-field prc-form-field--full">
+                <div className="prc-multi-url-head">
+                  <span>External Links (optional if uploading PDFs)</span>
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-xs"
+                    onClick={() =>
+                      setMultiUrls((prev) => [...prev, { url: '', label: '' }].slice(0, 5))
+                    }
+                  >
+                    <Plus size={12} /> Add URL
+                  </button>
+                </div>
+                {multiUrls.map((row, idx) => (
+                  <div key={idx} className="prc-multi-url-row">
+                    <input
+                      type="url"
+                      className="form-control"
+                      placeholder="https://..."
+                      value={row.url}
+                      onChange={(e) =>
+                        setMultiUrls((prev) =>
+                          prev.map((r, i) => (i === idx ? { ...r, url: e.target.value } : r))
+                        )
+                      }
+                    />
+                    <input
+                      type="text"
+                      className="form-control"
+                      maxLength={80}
+                      placeholder="Label (optional)"
+                      value={row.label}
+                      onChange={(e) =>
+                        setMultiUrls((prev) =>
+                          prev.map((r, i) => (i === idx ? { ...r, label: e.target.value } : r))
+                        )
+                      }
+                    />
+                    <button
+                      type="button"
+                      className="btn btn-ghost btn-xs"
+                      onClick={() => setMultiUrls((prev) => prev.filter((_, i) => i !== idx))}
+                      aria-label="Remove URL row"
+                    >
+                      <Trash2 size={13} />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </>
+          )}
+
+          <label className="prc-form-field prc-form-field--full">
+            <span>Submission Note (Optional)</span>
             <textarea
-              className="ew-input"
+              className="form-control"
               rows={2}
               maxLength={500}
-              value={draftNote}
-              onChange={(e) => setDraftNote(e.target.value)}
-              placeholder="e.g. Draft reviewed by the career cell on 12 Oct"
-              aria-label={`${cat.label} note`}
+              value={studentRemarks}
+              onChange={(e) => setStudentRemarks(e.target.value)}
+              placeholder="Optional context for Admin, Principal, or HOD reviewer…"
             />
           </label>
-          <div className="pr-edit-actions">
-            <button
-              type="button"
-              className="btn btn-primary btn-sm"
-              onClick={() => void save()}
-              disabled={saving}
-            >
-              <Save size={14} /> {saving ? 'Saving…' : 'Save'}
-            </button>
-            <button
-              type="button"
-              className="btn btn-ghost btn-sm"
-              onClick={() => setEditing(null)}
-              disabled={saving}
-            >
-              <X size={14} /> Cancel
-            </button>
-          </div>
-          <p className="pr-edit-hint">
-            Only this status and note are sent. Your identity is stamped by the server; no
-            readiness percentage is produced or accepted.
-          </p>
         </div>
       )}
-    </article>
+    </Modal>
   );
 };
 
 /* ========================================================================== *
- * The "Verified Certifications" card, rendered in its own full-width row so
- * the server-derived verification details and explanation are readable rather
- * than crowded into a narrow grid cell. Nothing is removed — every hint, count,
- * explanation and policy line the API ships is still shown here.
+ * Dynamic Year & Department Placement Readiness Tasks (1st - 4th Year)
  * ========================================================================== */
-const CertificationsFeature: React.FC<{
-  cat: ReadinessCategoryView;
-  canManage: boolean;
-  studentId: string;
-  editing: string | null;
-  setEditing: (v: string | null) => void;
-  onSaved: (view: ReadinessViewPatch) => void;
+const DynamicTasksSection: React.FC<{
+  dynamicTasks: StudentDynamicTasksResponse;
+  onTasksUpdated: (next: StudentDynamicTasksResponse) => void;
   onError: (m: string) => void;
   onSuccess: (m: string) => void;
-}> = (props) => (
-  <div className="pr-feature">
-    <div className="pr-feature-inner">
-      <CategoryCard {...props} />
-    </div>
-  </div>
-);
+}> = ({ dynamicTasks, onTasksUpdated, onError, onSuccess }) => {
+  const [statusFilter, setStatusFilter] = useState<'ALL' | PlacementVerificationStatus>('ALL');
+  const [categoryFilter, setCategoryFilter] = useState<string>('ALL');
+  const [showHistory, setShowHistory] = useState(false);
+
+  const [submitTarget, setSubmitTarget] = useState<StudentDynamicTaskItem | null>(null);
+  const [inspectTarget, setInspectTarget] = useState<PlacementEvidenceInspectTarget | null>(null);
+
+  const categories = React.useMemo(() => {
+    const s = new Set<string>();
+    for (const t of dynamicTasks.tasks) {
+      if (t.category) s.add(t.category);
+    }
+    return Array.from(s).sort();
+  }, [dynamicTasks.tasks]);
+
+  const filteredTasks = React.useMemo(() => {
+    return dynamicTasks.tasks.filter((t) => {
+      if (statusFilter !== 'ALL' && t.verificationStatus !== statusFilter) return false;
+      if (categoryFilter !== 'ALL' && t.category !== categoryFilter) return false;
+      return true;
+    });
+  }, [dynamicTasks.tasks, statusFilter, categoryFilter]);
+
+  const openInspectTask = (t: StudentDynamicTaskItem) => {
+    setInspectTarget({
+      studentId: dynamicTasks.student.id,
+      taskId: t.taskId,
+      studentName: dynamicTasks.student.fullName,
+      registerNumber: dynamicTasks.student.registerNumber,
+      departmentName: dynamicTasks.student.departmentName,
+      yearLabel: dynamicTasks.student.yearLabel,
+      taskTitle: t.title,
+      evidenceTypeLabel: t.evidenceTypeLabel,
+      verificationStatus: t.verificationStatus,
+      verificationStatusLabel: t.verificationStatusLabel,
+      submissionStatusLabel: t.submissionStatusLabel,
+      submittedAt: t.submittedAt,
+      verifiedAt: t.verifiedAt,
+      verifiedByName: t.verifiedByName,
+      verifiedByRole: t.verifiedByRole,
+      rejectedAt: t.rejectedAt,
+      rejectedByName: t.rejectedByName,
+      reviewerRemarks: t.reviewerRemarks,
+      studentRemarks: t.studentRemarks,
+      evidenceItems: t.evidenceItems,
+      submissionHistory: t.submissionHistory,
+    });
+  };
+
+  const p = dynamicTasks.progress;
+  const pct = Math.min(100, Math.max(0, p.progressPercent || 0));
+
+  return (
+    <section className="prc-student-tasks" aria-label="Assigned Placement Readiness Tasks">
+      <div className="prc-progress-card">
+        <div className="prc-progress-head">
+          <div>
+            <h3 className="pr-section-title" style={{ marginBottom: '0.25rem' }}>
+              <CheckSquare size={16} aria-hidden="true" /> Assigned Placement Readiness Tasks
+              <span className="pr-chip ew-status-progress">{dynamicTasks.student.yearLabel}</span>
+              {dynamicTasks.student.departmentName && (
+                <span className="pr-chip ew-chip-neutral">{dynamicTasks.student.departmentName}</span>
+              )}
+            </h3>
+            <p className="prc-progress-sub">
+              {dynamicTasks.canSubmitEvidence
+                ? 'Submit required proof (PDF or URL) for each task. Progress counts only Verified tasks approved by Admin, Principal, or HOD.'
+                : 'View submitted evidence, verification status, and reviewer remarks across assigned placement readiness tasks.'}
+            </p>
+          </div>
+          <div className="prc-progress-metric">
+            <span className="prc-progress-pct">{pct}%</span>
+            <span className="prc-progress-label">Verified Readiness</span>
+          </div>
+        </div>
+
+        <div
+          className="prc-progress-bar-track"
+          role="progressbar"
+          aria-valuenow={pct}
+          aria-valuemin={0}
+          aria-valuemax={100}
+          aria-label="Verified placement readiness progress"
+        >
+          <div className="prc-progress-bar-fill" style={{ width: `${pct}%` }} />
+        </div>
+
+        <div className="prc-progress-stats">
+          <span>
+            <CheckCircle2 size={14} aria-hidden="true" /> <strong>{p.verifiedTasks}</strong>{' '}
+            Verified
+          </span>
+          <span>
+            <Clock size={14} aria-hidden="true" /> <strong>{p.pendingVerificationTasks}</strong>{' '}
+            Pending Verification
+          </span>
+          <span>
+            <XCircle size={14} aria-hidden="true" /> <strong>{p.rejectedTasks}</strong> Rejected
+          </span>
+          <span>
+            <Circle size={14} aria-hidden="true" /> <strong>{p.notSubmittedTasks}</strong> Not
+            Submitted
+          </span>
+          <span>
+            <Layers size={14} aria-hidden="true" /> <strong>{p.totalTasks}</strong> Total Applicable
+          </span>
+          <span>
+            Required Verified: <strong>{p.requiredCompleted}/{p.requiredTotal}</strong>
+          </span>
+        </div>
+
+        {dynamicTasks.student.isFinalYear && dynamicTasks.finalYearPlacementSummary && (
+          <div className="prc-finalyear-banner">
+            <Briefcase size={15} aria-hidden="true" />
+            <span>
+              <strong>Final Year Placement Lifecycle:</strong>{' '}
+              {dynamicTasks.finalYearPlacementSummary.overallStatus.replace(/_/g, ' ')}
+              {dynamicTasks.finalYearPlacementSummary.placedCompanyName
+                ? ` · ${dynamicTasks.finalYearPlacementSummary.placedCompanyName}`
+                : ''}
+            </span>
+          </div>
+        )}
+      </div>
+
+      <div className="prc-student-toolbar">
+        <div
+          className="prc-status-tabs"
+          role="tablist"
+          aria-label="Filter assigned tasks by verification status"
+        >
+          {(
+            [
+              ['ALL', 'All Tasks', p.totalTasks],
+              ['NOT_SUBMITTED', 'Not Submitted', p.notSubmittedTasks],
+              ['PENDING_VERIFICATION', 'Pending Verification', p.pendingVerificationTasks],
+              ['REJECTED', 'Rejected', p.rejectedTasks],
+              ['VERIFIED', 'Verified', p.verifiedTasks],
+            ] as const
+          ).map(([tabKey, label, count]) => (
+            <button
+              key={tabKey}
+              type="button"
+              role="tab"
+              aria-selected={statusFilter === tabKey}
+              className={`prc-tab-btn${statusFilter === tabKey ? ' active' : ''}`}
+              onClick={() => setStatusFilter(tabKey)}
+            >
+              {label} ({count})
+            </button>
+          ))}
+        </div>
+
+        {categories.length > 0 && (
+          <select
+            className="ew-select"
+            value={categoryFilter}
+            onChange={(e) => setCategoryFilter(e.target.value)}
+            aria-label="Filter tasks by category"
+          >
+            <option value="ALL">All Categories</option>
+            {categories.map((cat) => (
+              <option key={cat} value={cat}>
+                {cat}
+              </option>
+            ))}
+          </select>
+        )}
+      </div>
+
+      {filteredTasks.length === 0 ? (
+        <EmptyState
+          compact
+          icon={<ListChecks size={24} />}
+          title="No placement tasks match this filter"
+          description={
+            dynamicTasks.tasks.length === 0
+              ? 'No active tasks are currently configured for your academic year and department.'
+              : 'Switch the verification status or category filter above to view remaining tasks.'
+          }
+        />
+      ) : (
+        <div className="prc-student-task-list">
+          {filteredTasks.map((t) => {
+            const isVerified = t.verificationStatus === 'VERIFIED';
+            const isRejected = t.verificationStatus === 'REJECTED';
+            const hasEvidence = t.evidenceItems.length > 0 || t.submissionHistory.length > 0;
+
+            return (
+              <article
+                key={t.taskId}
+                className={`prc-task-item ${
+                  isVerified
+                    ? 'prc-task-item--done'
+                    : isRejected
+                      ? 'prc-task-item--rejected'
+                      : 'prc-task-item--pending'
+                }`}
+              >
+                <div className="prc-task-main">
+                  <div className="prc-task-top">
+                    <span className="prc-order-badge">#{t.displayOrder}</span>
+                    <h4 className="prc-task-title">{t.title}</h4>
+                    <span className="prc-cat-pill">{t.category}</span>
+                    <span className={`pr-chip ${t.isRequired ? 'ew-status-open' : 'ew-chip-neutral'}`}>
+                      {t.isRequired ? 'Required' : 'Optional'}
+                    </span>
+                    <span className="pr-chip ew-chip-neutral">{t.academicYearLabel}</span>
+                    {t.departmentScope === 'DEPARTMENT' && (
+                      <span className="pr-chip ew-chip-neutral">{t.departmentName}</span>
+                    )}
+                  </div>
+
+                  {t.description && <p className="prc-task-desc">{t.description}</p>}
+
+                  <div className="prc-task-ev-req">
+                    <span className="pr-chip ew-chip-neutral">
+                      Evidence: {t.evidenceTypeLabel}
+                    </span>
+                    {t.urlValidationRule !== 'ANY_URL' && t.evidenceType !== 'PDF_UPLOAD' && (
+                      <span className="pr-chip ew-chip-neutral">{t.urlValidationRuleLabel}</span>
+                    )}
+                    {t.evidenceInstructions && (
+                      <span className="prc-completion-sub">{t.evidenceInstructions}</span>
+                    )}
+                  </div>
+
+                  <div className="prc-task-meta">
+                    <span className={`pr-chip ${verificationStatusChipClass(t.verificationStatus)}`}>
+                      {verificationStatusIcon(t.verificationStatus)} {t.verificationStatusLabel}
+                    </span>
+                    <span>
+                      Submission: <strong>{t.submissionStatusLabel}</strong>
+                    </span>
+                    {t.submittedAt && (
+                      <span>Submitted on {new Date(t.submittedAt).toLocaleString()}</span>
+                    )}
+                    {t.verifiedAt && (
+                      <span>
+                        Verified on {new Date(t.verifiedAt).toLocaleDateString()}
+                        {t.verifiedByName ? ` by ${t.verifiedByName}` : ''}
+                      </span>
+                    )}
+                  </div>
+
+                  {t.reviewerRemarks && (
+                    <div
+                      className={`prc-ev-note ${
+                        isRejected ? 'prc-ev-note--rejected' : 'prc-ev-note--verified'
+                      }`}
+                      style={{ marginTop: '0.5rem' }}
+                    >
+                      <AlertTriangle size={13} aria-hidden="true" />
+                      <span>
+                        <strong>Reviewer Remarks:</strong> {t.reviewerRemarks}
+                      </span>
+                    </div>
+                  )}
+
+                  {t.evidenceItems.length > 0 && (
+                    <div className="prc-task-evidence-chips">
+                      {t.evidenceItems.map((it) =>
+                        it.kind === 'PDF' ? (
+                          <button
+                            key={it.itemId}
+                            type="button"
+                            className="btn btn-ghost btn-xs"
+                            onClick={() => openInspectTask(t)}
+                          >
+                            <FileText size={12} aria-hidden="true" /> {it.fileName || 'PDF Evidence'}
+                          </button>
+                        ) : it.url ? (
+                          <a
+                            key={it.itemId}
+                            href={it.url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="btn btn-ghost btn-xs"
+                          >
+                            <ExternalLink size={12} aria-hidden="true" />{' '}
+                            {it.label || it.domain || 'Submitted URL'}
+                          </a>
+                        ) : null
+                      )}
+                    </div>
+                  )}
+                </div>
+
+                <div className="prc-task-action">
+                  {hasEvidence && (
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-sm"
+                      onClick={() => openInspectTask(t)}
+                    >
+                      <Eye size={14} aria-hidden="true" /> View Submitted Evidence
+                    </button>
+                  )}
+
+                  {dynamicTasks.canSubmitEvidence && t.canSubmitEvidence && (
+                    <button
+                      type="button"
+                      className={`btn btn-sm ${
+                        t.verificationStatus === 'PENDING_VERIFICATION' ? 'btn-ghost' : 'btn-primary'
+                      }`}
+                      onClick={() => setSubmitTarget(t)}
+                    >
+                      <Upload size={14} aria-hidden="true" />
+                      {t.verificationStatus === 'REJECTED'
+                        ? 'Resubmit Evidence'
+                        : t.verificationStatus === 'PENDING_VERIFICATION'
+                          ? 'Update Evidence'
+                          : 'Submit Evidence'}
+                    </button>
+                  )}
+                </div>
+              </article>
+            );
+          })}
+        </div>
+      )}
+
+      {dynamicTasks.historicalCompletions.length > 0 && (
+        <div className="prc-history-box">
+          <button
+            type="button"
+            className="btn btn-ghost btn-sm"
+            onClick={() => setShowHistory((v) => !v)}
+            aria-expanded={showHistory}
+          >
+            <History size={14} aria-hidden="true" />
+            {showHistory
+              ? `Hide Historical Records (${dynamicTasks.historicalCompletions.length})`
+              : `View Preserved Historical Records (${dynamicTasks.historicalCompletions.length})`}
+          </button>
+          {showHistory && (
+            <ul className="prc-history-list">
+              {dynamicTasks.historicalCompletions.map((h) => (
+                <li key={h.taskId}>
+                  <strong>{h.title}</strong> ({h.category}) ·{' '}
+                  <span>{h.verificationStatusLabel}</span>
+                  {h.isArchived ? ' · Archived master task' : ''}
+                  {h.verifiedAt
+                    ? ` · Verified ${new Date(h.verifiedAt).toLocaleDateString()}`
+                    : h.completedAt
+                      ? ` · Completed ${new Date(h.completedAt).toLocaleDateString()}`
+                      : ''}
+                  {h.reviewerRemarks ? ` · Remarks: ${h.reviewerRemarks}` : ''}
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
+
+      <EvidenceSubmitModal
+        task={submitTarget}
+        studentId={dynamicTasks.student.id}
+        onClose={() => setSubmitTarget(null)}
+        onSubmitted={onTasksUpdated}
+        onError={onError}
+        onSuccess={onSuccess}
+      />
+
+      <PlacementEvidencePreviewModal
+        target={inspectTarget}
+        onClose={() => setInspectTarget(null)}
+        canReview={false}
+        onError={onError}
+        onSuccess={onSuccess}
+      />
+    </section>
+  );
+};
 
 /* ========================================================================== *
- * One student's full checklist view (summary, honesty policy, 9 categories,
- * transparent next actions, growth-plan link counts).
+ * Student identity banner + Dynamic Year & Department Placement Readiness UI
  * ========================================================================== */
 const ReadinessDetail: React.FC<{
-  detail: StudentReadinessResponse;
-  onChanged: (view: ReadinessViewPatch) => void;
+  dynamicTasks: StudentDynamicTasksResponse;
+  onTasksUpdated: (next: StudentDynamicTasksResponse) => void;
   onBack?: () => void;
   onError: (m: string) => void;
   onSuccess: (m: string) => void;
-}> = ({ detail, onChanged, onBack, onError, onSuccess }) => {
-  const [editing, setEditing] = useState<string | null>(null);
-  const [policyOpen, setPolicyOpen] = useState(false);
-  const s = detail.summary;
-  const total = s.totalCategories > 0 ? s.totalCategories : 1;
-  const categories = orderedCategories(detail.categories);
-
-  // The derived certification card (if the server sent one) and the remaining
-  // editable checklist. Derived academic eligibility stays in the grid — its
-  // detail is one short sentence and does not crowd.
-  const certCat = categories.find((c) => c.category === 'CERTIFICATIONS') ?? null;
-  const gridCats = categories.filter((c) => c.category !== 'CERTIFICATIONS');
-
-  const cardProps = {
-    canManage: detail.scope.canManage,
-    studentId: detail.student.id,
-    editing,
-    setEditing,
-    onSaved: onChanged,
-    onError,
-    onSuccess,
-  };
+}> = ({ dynamicTasks, onTasksUpdated, onBack, onError, onSuccess }) => {
+  const s = dynamicTasks.student;
 
   return (
     <>
@@ -404,31 +901,30 @@ const ReadinessDetail: React.FC<{
           </span>
           <div className="pr-student-core">
             <div className="pr-student-text">
-              <h2 className="pr-student-name">{detail.student.fullName || 'Student readiness'}</h2>
+              <h2 className="pr-student-name">{s.fullName || 'Student readiness'}</h2>
               <p className="pr-student-reg">
                 <span className="pr-student-meta-label">Register no.</span>{' '}
-                <span className="pr-student-meta-value">{detail.student.registerNumber}</span>
+                <span className="pr-student-meta-value">{s.registerNumber}</span>
               </p>
             </div>
             <div className="pr-student-details" role="list" aria-label="Student details">
               <div className="pr-student-detail" role="listitem">
                 <span className="pr-student-meta-label">Department</span>
                 <span className="pr-student-meta-value">
-                  {detail.student.departmentName || 'Not recorded'}
+                  {s.departmentName || 'Not recorded'}
                 </span>
               </div>
               <div className="pr-student-detail" role="listitem">
                 <span className="pr-student-meta-label">Year</span>
                 <span className="pr-student-meta-value">
-                  {typeof detail.student.year === 'number'
-                    ? `Year ${detail.student.year}`
-                    : 'Not recorded'}
+                  {s.yearLabel ||
+                    (typeof s.year === 'number' ? `Year ${s.year}` : 'Not recorded')}
                 </span>
               </div>
               <div className="pr-student-detail" role="listitem">
                 <span className="pr-student-meta-label">Section</span>
                 <span className="pr-student-meta-value">
-                  {detail.student.section ? `Section ${detail.student.section}` : 'Not recorded'}
+                  {s.section ? `Section ${s.section}` : 'Not recorded'}
                 </span>
               </div>
             </div>
@@ -443,121 +939,13 @@ const ReadinessDetail: React.FC<{
         )}
       </section>
 
-      {/* ── Summary statistics — counts across the canonical categories. ── */}
-      <section className="pr-summary-wrap" aria-label="Readiness summary">
-        <h3 className="pr-section-title">
-          <Layers size={15} aria-hidden="true" /> Checklist summary
-          <span className="pr-section-note">counts only — no readiness score exists</span>
-        </h3>
-        <div className="pr-summary" role="group" aria-label="Readiness summary by status">
-          <div className="pr-tile pr-tile--done">
-            <span className="pr-tile-icon" aria-hidden="true">{statusIcon('COMPLETED')}</span>
-            <span className="pr-tile-value">{s.completed}</span>
-            <span className="pr-tile-label">Completed</span>
-            <span className="pr-tile-foot">of {total} categories</span>
-          </div>
-          <div className="pr-tile pr-tile--progress">
-            <span className="pr-tile-icon" aria-hidden="true">{statusIcon('IN_PROGRESS')}</span>
-            <span className="pr-tile-value">{s.inProgress}</span>
-            <span className="pr-tile-label">In progress</span>
-            <span className="pr-tile-foot">of {total} categories</span>
-          </div>
-          <div className="pr-tile pr-tile--neutral">
-            <span className="pr-tile-icon" aria-hidden="true">{statusIcon('NOT_RECORDED')}</span>
-            <span className="pr-tile-value">{s.notRecorded}</span>
-            <span className="pr-tile-label">Not recorded</span>
-            <span className="pr-tile-foot">never counted as failure</span>
-          </div>
-          <div className="pr-tile pr-tile--total">
-            <span className="pr-tile-icon" aria-hidden="true">
-              <ListChecks size={14} />
-            </span>
-            <span className="pr-tile-value">{s.totalCategories}</span>
-            <span className="pr-tile-label">Categories tracked</span>
-            <span className="pr-tile-foot">
-              {s.editableCategories} editable · {s.derivedCategories} derived
-            </span>
-          </div>
-        </div>
-      </section>
-
-      {/* ── Policy banner: one scannable line, full policy on demand. ───── */}
-      <section className="pr-policy pr-policy--compact" aria-label="How readiness status is derived">
-        <Info size={15} aria-hidden="true" />
-        <p className="pr-policy-lead">
-          Status is a checklist state — <strong>no readiness percentage exists</strong>. Two
-          categories are derived by the server from existing records, and missing information is
-          shown as “Not recorded”, never as failure.
-        </p>
-        <button
-          type="button"
-          className="pr-policy-toggle"
-          onClick={() => setPolicyOpen((v) => !v)}
-          aria-expanded={policyOpen}
-          aria-controls="pr-policy-full"
-        >
-          {policyOpen ? 'Hide policy details' : 'Policy details'}
-          <ChevronDown
-            size={14}
-            aria-hidden="true"
-            className={policyOpen ? 'pr-policy-chevron pr-policy-chevron--open' : 'pr-policy-chevron'}
-          />
-        </button>
-        <div id="pr-policy-full" className="pr-policy-full" hidden={!policyOpen}>
-          <p>
-            <span className="pr-policy-key">Scoring</span>
-            {detail.policy.scoring}
-          </p>
-          <p>
-            <span className="pr-policy-key">Derived categories</span>
-            {detail.policy.derived}
-          </p>
-          <p>
-            <span className="pr-policy-key">Eligibility</span>
-            {detail.policy.eligibility}
-          </p>
-        </div>
-      </section>
-
-      {/* ── Verified certifications — full-width so it never crowds. ─────── */}
-      {certCat && <CertificationsFeature cat={certCat} {...cardProps} />}
-
-      {/* ── The editable checklist. ─────────────────────────────────────── */}
-      <section className="pr-checklist" aria-label="Checklist categories">
-        <h3 className="pr-section-title">
-          <ListChecks size={15} aria-hidden="true" /> Checklist categories
-          <span className="pr-section-note">{categories.length} categories on record</span>
-        </h3>
-        <div className="pr-grid">
-          {gridCats.map((cat) => (
-            <CategoryCard key={cat.category} cat={cat} {...cardProps} />
-          ))}
-        </div>
-      </section>
-
-      {detail.nextActions.length > 0 && (
-        <section className="ew-card pr-next" aria-label="Suggested next actions">
-          <h4 className="pr-next-title">
-            <Target size={16} aria-hidden="true" /> Next actions (derived from this checklist)
-          </h4>
-          <ul className="pr-next-list">
-            {detail.nextActions.map((a) => (
-              <li key={a.category}>
-                <strong>{a.label}:</strong> {a.action}
-              </li>
-            ))}
-          </ul>
-          <p className="pr-next-note">
-            These are simply the categories not yet marked completed, in a fixed order. They are
-            not AI recommendations.
-          </p>
-        </section>
-      )}
-
-      <p className="pr-careerlink">
-        Growth-plan goals on record: {detail.careerGoals.count} total,{' '}
-        {detail.careerGoals.active} active. Open the Growth Plan tab to review them.
-      </p>
+      {/* ── Dynamic Year & Department Assigned Tasks (Years 1–4) ──────── */}
+      <DynamicTasksSection
+        dynamicTasks={dynamicTasks}
+        onTasksUpdated={onTasksUpdated}
+        onError={onError}
+        onSuccess={onSuccess}
+      />
     </>
   );
 };
@@ -570,7 +958,7 @@ export const PlacementReadinessView: React.FC = () => {
   const { user } = useAuth();
   const isStudentView = user?.role === 'STUDENT';
 
-  const [detail, setDetail] = useState<StudentReadinessResponse | null>(null);
+  const [dynamicTasks, setDynamicTasks] = useState<StudentDynamicTasksResponse | null>(null);
   const [list, setList] = useState<ReadinessListResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -605,20 +993,20 @@ export const PlacementReadinessView: React.FC = () => {
           setLoading(false);
           return;
         }
-        const res = await api.placementReadiness.forStudent(selfId);
+        const tasksRes = await api.placementReadiness.studentTasks(selfId);
         if (id !== fetchId.current) return;
-        setDetail(res.data);
+        setDynamicTasks(tasksRes.data);
         setList(null);
       } else if (drillId) {
-        const res = await api.placementReadiness.forStudent(drillId);
+        const tasksRes = await api.placementReadiness.studentTasks(drillId);
         if (id !== fetchId.current) return;
-        setDetail(res.data);
+        setDynamicTasks(tasksRes.data);
         setList(null);
       } else {
         const res = await api.placementReadiness.list({ search, page, limit: 25 });
         if (id !== fetchId.current) return;
         setList(res.data);
-        setDetail(null);
+        setDynamicTasks(null);
       }
     } catch (err) {
       if (id !== fetchId.current) return;
@@ -637,10 +1025,6 @@ export const PlacementReadinessView: React.FC = () => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [load]);
 
-  const onDetailChanged = useCallback((view: ReadinessViewPatch) => {
-    setDetail((prev) => (prev ? { ...prev, ...view } : prev));
-  }, []);
-
   const scope = list?.scope;
 
   return (
@@ -649,15 +1033,15 @@ export const PlacementReadinessView: React.FC = () => {
         title="Placement Readiness"
         subtitle={
           isStudentView
-            ? 'Your placement-preparation checklist — resume, skills, aptitude, communication, projects, mock interviews and career goals. Status is a checklist state, not a percentage.'
-            : 'Mentee-wise placement-preparation overview for your server-enforced scope. Open a student to review or update their checklist.'
+            ? 'Submit required proof (PDF or URL) for each placement task assigned to your academic year and department. Verified tasks count toward your progress.'
+            : 'Mentee-wise placement readiness overview for your server-enforced scope. Open a student to inspect their submitted evidence and verified progress.'
         }
       />
 
-      {loading && !detail && !list && (
+      {loading && !dynamicTasks && !list && (
         <div className="ew-card pr-loading" aria-busy="true">
           <RefreshCw size={18} className="spin" aria-hidden="true" />{' '}
-          {drillName ? `Loading ${drillName}'s checklist…` : 'Loading placement readiness…'}
+          {drillName ? `Loading ${drillName}'s readiness tasks…` : 'Loading placement readiness…'}
         </div>
       )}
 
@@ -668,11 +1052,25 @@ export const PlacementReadinessView: React.FC = () => {
           <button type="button" className="btn btn-secondary btn-sm" onClick={() => void load()}>
             Retry
           </button>
+          {!isStudentView && drillId && (
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm"
+              onClick={() => {
+                setDrillId('');
+                setDrillName('');
+                setDynamicTasks(null);
+                setError(null);
+              }}
+            >
+              <ArrowLeft size={14} /> Back to overview
+            </button>
+          )}
         </div>
       )}
 
       {/* ── Overview list (mentoring & admin roles) ───────────────────────── */}
-      {!isStudentView && list && !detail && !error && (
+      {!isStudentView && list && !dynamicTasks && !error && (
         <>
           <div className="pr-scope">
             <Users size={15} aria-hidden="true" />
@@ -724,7 +1122,7 @@ export const PlacementReadinessView: React.FC = () => {
                           : ''}
                       </span>
                     </div>
-                    <div className="pr-overview-counts" aria-label="Checklist counts">
+                    <div className="pr-overview-counts" aria-label="Historical readiness counts">
                       <span className="pr-chip ew-status-resolved">
                         <CheckCircle2 size={13} aria-hidden="true" /> {row.summary.completed}{' '}
                         completed
@@ -746,7 +1144,7 @@ export const PlacementReadinessView: React.FC = () => {
                         setDrillName(row.student.fullName);
                       }}
                     >
-                      View checklist
+                      View tasks
                     </button>
                   </div>
                 ))}
@@ -780,25 +1178,21 @@ export const PlacementReadinessView: React.FC = () => {
               )}
             </>
           )}
-
-          {list.items.length > 0 && (
-            <p className="pr-policy-note">{list.policy.scoring}</p>
-          )}
         </>
       )}
 
-      {/* ── One student's checklist ───────────────────────────────────────── */}
-      {detail && !error && (
+      {/* ── One student's dynamic placement readiness ─────────────────────── */}
+      {dynamicTasks && !error && (
         <ReadinessDetail
-          detail={detail}
-          onChanged={onDetailChanged}
+          dynamicTasks={dynamicTasks}
+          onTasksUpdated={setDynamicTasks}
           onBack={
             isStudentView
               ? undefined
               : () => {
                   setDrillId('');
                   setDrillName('');
-                  setDetail(null);
+                  setDynamicTasks(null);
                 }
           }
           onError={(m) => toast.error(m)}
@@ -806,10 +1200,10 @@ export const PlacementReadinessView: React.FC = () => {
         />
       )}
 
-      {!loading && !error && !detail && !list && !isStudentView && (
+      {!loading && !error && !dynamicTasks && !list && !isStudentView && (
         <EmptyState
           icon={<ListChecks size={26} />}
-          title="No placement-readiness data"
+          title="No placement readiness data"
           description="Nothing was returned for your scope."
         />
       )}

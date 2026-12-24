@@ -400,7 +400,7 @@ export async function collectRecordBookData(
   };
 
   // 5. Fetch Semesters 1 to 8
-  const semesterDocs = await AcademicRecord.find({ student: studentDoc._id }).sort({ semesterNumber: 1 });
+  const semesterDocs = await AcademicRecord.find({ student: studentDoc._id }).sort({ semesterNumber: 1 }).lean();
   const arrearStats = calculateArrearStatistics(
     semesterDocs,
     studentDoc.clearedSubjects || [],

@@ -10,6 +10,7 @@ import {
 import { useFeatureFlags } from '../../context/FeatureFlagsContext';
 import { useToast } from '../../context/ToastContext';
 import { PageHeader } from '../common/PageHeader';
+import { StudentPicker } from '../common/StudentPicker';
 import { getInitials } from '../../utils/avatar';
 import {
   ShieldAlert,
@@ -547,8 +548,6 @@ const CreateActionForm: React.FC<CreateProps> = ({
   const [mode, setMode] = useState<'FOLLOW_UP' | 'COUNSELLING_ACTION'>(
     allowCounsellingActions ? initialSource : 'FOLLOW_UP'
   );
-  const [students, setStudents] = useState<Array<{ id: string; label: string }> | null>(null);
-  const [studentsError, setStudentsError] = useState<string | null>(null);
   const [studentId, setStudentId] = useState('');
   const [records, setRecords] = useState<Array<{ id: string; label: string }> | null>(null);
   const [recordsError, setRecordsError] = useState<string | null>(null);
@@ -562,33 +561,6 @@ const CreateActionForm: React.FC<CreateProps> = ({
   useEffect(() => {
     if (!allowCounsellingActions && mode === 'COUNSELLING_ACTION') setMode('FOLLOW_UP');
   }, [allowCounsellingActions, mode]);
-
-  // The roster endpoint is already role-scoped on the server: a mentor
-  // receives their own mentees, a HOD their department, an Admin everyone.
-  useEffect(() => {
-    let cancelled = false;
-    void (async () => {
-      try {
-        const res = await api.students.list({});
-        if (cancelled) return;
-        const rows: any[] = res.data?.students || [];
-        setStudents(
-          rows.map((s) => ({
-            id: String(s.id || s._id),
-            label: `${s.register_number || ''} — ${s.full_name || s.fullName || ''}`.replace(/^ — /, ''),
-          }))
-        );
-      } catch (err: any) {
-        if (cancelled) return;
-        setStudentsError(
-          err instanceof ApiError ? err.message : err?.message || 'Could not load the student list.'
-        );
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, []);
 
   // A counselling action is raised FROM a record, so in that mode load the
   // chosen student's own counselling records. This is a non-narrative list
@@ -702,33 +674,19 @@ const CreateActionForm: React.FC<CreateProps> = ({
           </div>
         </label>
 
-        <label className="form-group" style={{ margin: 0 }}>
+        <div className="form-group" style={{ margin: 0 }}>
           <span className="form-label">
             Student <span className="required-star">*</span>
           </span>
-          {studentsError ? (
-            <span className="fu-create-hint" role="alert">
-              {studentsError}
-            </span>
-          ) : (
-            <select
-              className="form-control"
-              value={studentId}
-              onChange={(e) => setStudentId(e.target.value)}
-              disabled={students === null}
-              required
-            >
-              <option value="">
-                {students === null ? 'Loading students in your scope…' : 'Select a student…'}
-              </option>
-              {students?.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.label}
-                </option>
-              ))}
-            </select>
-          )}
-        </label>
+          <StudentPicker
+            value={studentId}
+            onChange={(nextId) => setStudentId(nextId)}
+            emptyOptionLabel="Select a student…"
+            ariaLabel="Select a student"
+            variant="form"
+            required
+          />
+        </div>
 
         {mode === 'COUNSELLING_ACTION' && (
           <label className="form-group fu-create-wide" style={{ margin: 0 }}>

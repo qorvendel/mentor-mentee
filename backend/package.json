@@ -2,6 +2,9 @@
   "name": "ksrce-mentor-backend",
   "version": "1.0.0",
   "description": "Backend API for KSRCE Digital Mentor-Mentee Management System. TEMPORARY LOCAL FILE STORAGE - replace with a persistent database/storage implementation before production deployment.",
+  "engines": {
+    "node": ">=24"
+  },
   "main": "dist/index.js",
   "scripts": {
     "dev": "tsx watch src/index.ts",
@@ -97,6 +100,8 @@
     "test:multiple-principals": "tsx src/tests/multiple-principal-accounts.test.ts",
     "test:director-accounts": "tsx src/tests/director-accounts.test.ts",
     "test:password-reset": "tsx src/tests/password-reset.test.ts",
+    "test:email-smtp": "tsx src/tests/email-smtp.test.ts",
+    "test:google-drive": "tsx src/tests/google-drive-oauth.test.ts",
     "test:ai-assistant": "tsx src/tests/ai-assistant.test.ts",
     "test:ai-copilot": "tsx src/tests/ai-copilot.test.ts",
     "test:gemini": "tsx src/tests/gemini-integration.test.ts",
@@ -122,10 +127,14 @@
     "test:early-warning": "tsx src/tests/early-warning.test.ts",
     "test:mentor-dashboard": "tsx src/tests/mentor-dashboard.test.ts",
     "test:growth-timeline": "tsx src/tests/growth-timeline.test.ts",
-    "test:five-domain-feature": "tsx src/tests/five-domain-feature.test.ts"
+    "test:five-domain-feature": "tsx src/tests/five-domain-feature.test.ts",
+    "test:perf-stage2": "tsx src/tests/performance-stage2.test.ts",
+    "test:perf-stage3": "tsx src/tests/performance-stage3.test.ts",
+    "test:platform-developer": "tsx src/tests/platform-developer.test.ts",
+    "test:admin-excel-export": "tsx src/tests/admin-excel-export.test.ts"
   },
   "dependencies": {
-    "@google/genai": "^2.30.0",
+    "@google/genai": "^2.32.0",
     "bcryptjs": "^2.4.3",
     "cors": "^2.8.5",
     "dotenv": "^16.4.7",
@@ -138,6 +147,7 @@
     "jszip": "^3.10.1",
     "mongoose": "^9.13.4",
     "multer": "^2.4.0",
+    "nodemailer": "^10.6.10",
     "pdf-lib": "^1.17.1",
     "sharp": "^0.35.5"
   },
@@ -148,6 +158,7 @@
     "@types/jsonwebtoken": "^9.0.8",
     "@types/multer": "^2.2.0",
     "@types/node": "^22.13.4",
+    "@types/nodemailer": "^8.0.2",
     "@types/sqlite3": "^3.1.11",
     "mupdf": "^1.28.1",
     "sqlite3": "^6.0.1",

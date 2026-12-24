@@ -22,6 +22,7 @@ import { isValidId } from '../../services/localId.js';
 import { toIdString } from '../../utils/access.util.js';
 import { appendPasswordResetHistory } from '../../services/mongoDomain.service.js';
 import { isMongoPersistenceStrict } from '../../mongodb/connection.js';
+import { escapeHtml, sendEmail } from '../../services/email.service.js';
 
 const REQUEST_MESSAGE =
   'Your password reset request has been sent to the Admin. Please wait for approval.';
@@ -130,7 +131,14 @@ async function notifyAdmins(
   adminTitle: string,
   adminMessage: string,
   requestId: string,
-  actionUrl?: string
+  actionUrl?: string,
+  emailDetails?: {
+    studentName: string;
+    registerNumber: string;
+    departmentName?: string | null;
+    email?: string | null;
+    requestedAt?: string | null;
+  }
 ): Promise<void> {
   const admins: any[] = await User.find({ role: ROLES.ADMIN, isActive: true });
   for (const admin of admins) {
@@ -151,6 +159,40 @@ async function notifyAdmins(
         ) || undefined,
       ...(actionUrl ? { actionUrl } : {}),
     });
+
+    const adminEmail = typeof admin.email === 'string' ? admin.email.trim() : '';
+    if (adminEmail && emailDetails) {
+      const subject = 'Password reset request submitted - KSRCE Mentor-Mentee System';
+      const text = [
+        'A student has requested a password reset in the Digital Mentor-Mentee Management System.',
+        '',
+        `Student: ${emailDetails.studentName || '-'}`,
+        `Register Number: ${emailDetails.registerNumber || '-'}`,
+        `Department: ${emailDetails.departmentName || '-'}`,
+        `Registered Email: ${emailDetails.email || '-'}`,
+        `Requested At: ${emailDetails.requestedAt || '-'}`,
+        '',
+        'Please review this request in the Admin dashboard. No password was changed by this request.',
+      ].join('\n');
+      const html = `
+        <div style="font-family:Arial,sans-serif;line-height:1.5;color:#1f2937;">
+          <h2 style="margin:0 0 12px;">Password reset request submitted</h2>
+          <p>A student has requested a password reset in the Digital Mentor-Mentee Management System.</p>
+          <table style="border-collapse:collapse;">
+            <tr><td style="padding:4px 12px 4px 0;"><strong>Student</strong></td><td>${escapeHtml(emailDetails.studentName || '-')}</td></tr>
+            <tr><td style="padding:4px 12px 4px 0;"><strong>Register Number</strong></td><td>${escapeHtml(emailDetails.registerNumber || '-')}</td></tr>
+            <tr><td style="padding:4px 12px 4px 0;"><strong>Department</strong></td><td>${escapeHtml(emailDetails.departmentName || '-')}</td></tr>
+            <tr><td style="padding:4px 12px 4px 0;"><strong>Registered Email</strong></td><td>${escapeHtml(emailDetails.email || '-')}</td></tr>
+            <tr><td style="padding:4px 12px 4px 0;"><strong>Requested At</strong></td><td>${escapeHtml(emailDetails.requestedAt || '-')}</td></tr>
+          </table>
+          <p style="margin-top:16px;">Please review this request in the Admin dashboard. No password was changed by this request.</p>
+        </div>`;
+      try {
+        await sendEmail({ to: adminEmail, subject, text, html });
+      } catch (err) {
+        console.error('[email] Admin password-reset request notification failed.', err);
+      }
+    }
   }
 }
 
@@ -210,7 +252,14 @@ export async function requestPasswordReset(req: any, res: Response) {
       'Password Reset Request',
       'A student has requested a password reset.',
       String(created._id),
-      '/admin'
+      '/admin',
+      {
+        studentName: created.studentName || student.fullName || user.fullName || '',
+        registerNumber: created.registerNumber || student.registerNumber || '',
+        departmentName: department?.name || created.departmentName || null,
+        email: mail,
+        requestedAt: iso(created.requestedAt),
+      }
     );
 
     await logAudit({
@@ -539,6 +588,36 @@ export async function completePasswordReset(req: AuthRequest, res: Response) {
         ) || undefined,
       actionUrl: '/login',
     });
+
+    const studentEmail = [user.email, student.email, requestRow.email]
+      .map((value: any) => (typeof value === 'string' ? value.trim() : ''))
+      .find(Boolean);
+    if (studentEmail) {
+      const subject = 'Your password has been reset - KSRCE Mentor-Mentee System';
+      const text = [
+        'Your Digital Mentor-Mentee Management System password has been reset by the Admin.',
+        '',
+        `Register Number: ${requestRow.registerNumber || student.registerNumber || '-'}`,
+        `Processed At: ${iso(requestRow.processedAt) || '-'}`,
+        '',
+        'For security, the temporary password is not included in this email. Please collect it from the Admin through the approved process and sign in to change your password.',
+      ].join('\n');
+      const html = `
+        <div style="font-family:Arial,sans-serif;line-height:1.5;color:#1f2937;">
+          <h2 style="margin:0 0 12px;">Password reset completed</h2>
+          <p>Your Digital Mentor-Mentee Management System password has been reset by the Admin.</p>
+          <table style="border-collapse:collapse;">
+            <tr><td style="padding:4px 12px 4px 0;"><strong>Register Number</strong></td><td>${escapeHtml(requestRow.registerNumber || student.registerNumber || '-')}</td></tr>
+            <tr><td style="padding:4px 12px 4px 0;"><strong>Processed At</strong></td><td>${escapeHtml(iso(requestRow.processedAt) || '-')}</td></tr>
+          </table>
+          <p style="margin-top:16px;">For security, the temporary password is not included in this email. Please collect it from the Admin through the approved process and sign in to change your password.</p>
+        </div>`;
+      try {
+        await sendEmail({ to: studentEmail, subject, text, html });
+      } catch (err) {
+        console.error('[email] Student password-reset completion notification failed.', err);
+      }
+    }
 
     await logAudit({
       userId: req.user!.id,

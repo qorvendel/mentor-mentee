@@ -565,6 +565,82 @@ export async function getLeaderboard(req: AuthRequest, res: Response) {
       }
     }
 
+    // Opt-in server-side pagination: only activates when `page` or `limit` is
+    // supplied so legacy callers receive the exact full-list response unchanged.
+    const hasPagination = req.query.page !== undefined || req.query.limit !== undefined;
+    let responseEntries = entries;
+    let paginationPayload:
+      | { page: number; limit: number; total: number; pages: number; hasMore: boolean }
+      | undefined;
+    let summaryPayload:
+      | {
+          totalPointsAwarded: number;
+          scorersCount: number;
+          podium: LeaderboardEntry[];
+          leaderPoints: number;
+          categoryTotals: Array<{ category: string; points: number; count: number }>;
+          meIndex: number;
+          meEntry: LeaderboardEntry | null;
+        }
+      | undefined;
+
+    if (hasPagination) {
+      const pageNum = Math.max(1, parseInt(String(req.query.page ?? '1'), 10) || 1);
+      const limitNum = Math.min(200, Math.max(1, parseInt(String(req.query.limit ?? '10'), 10) || 10));
+      const totalMatched = entries.length;
+      const totalPages = Math.max(1, Math.ceil(totalMatched / limitNum));
+      const safePage = Math.min(pageNum, totalPages);
+      const start = (safePage - 1) * limitNum;
+
+      let totalPointsAwarded = 0;
+      let scorersCount = 0;
+      const podium: LeaderboardEntry[] = [];
+      const catIndex = new Map<string, { category: string; points: number; count: number; order: number }>();
+      let orderSeq = 0;
+
+      for (const e of entries) {
+        const pts = Number(e.totalPoints) || 0;
+        totalPointsAwarded += pts;
+        if (pts > 0) scorersCount += 1;
+        if (podium.length < 3 && e.achievementCount > 0) podium.push(e);
+        for (const [cat, rawPts] of Object.entries(e.categoryPoints ?? {})) {
+          let row = catIndex.get(cat);
+          if (!row) {
+            row = { category: cat, points: 0, count: 0, order: orderSeq++ };
+            catIndex.set(cat, row);
+          }
+          row.points += Number(rawPts) || 0;
+          row.count += Number(e.categoryCounts?.[cat]) || 0;
+        }
+      }
+
+      const categoryTotals = [...catIndex.values()]
+        .filter((c) => c.category !== 'Saturday Meeting Attendance' || c.points > 0 || c.count > 0)
+        .sort((a, b) => b.points - a.points || b.count - a.count || a.order - b.order)
+        .map(({ category, points, count }) => ({ category, points, count }));
+
+      const meIndex = me ? entries.findIndex((e) => e.studentId === me!.studentId) : -1;
+      const meEntry = meIndex >= 0 ? entries[meIndex] : null;
+
+      summaryPayload = {
+        totalPointsAwarded,
+        scorersCount,
+        podium,
+        leaderPoints: podium[0]?.totalPoints ?? 0,
+        categoryTotals,
+        meIndex,
+        meEntry,
+      };
+      paginationPayload = {
+        page: safePage,
+        limit: limitNum,
+        total: totalMatched,
+        pages: totalPages,
+        hasMore: safePage < totalPages,
+      };
+      responseEntries = entries.slice(start, start + limitNum);
+    }
+
     // Category / verification breakdowns describe the CURRENT VIEW (after the
     // filters), so their numbers always add up to what the table shows.
     const visibleIds = visible.map((c) => c.studentId);
@@ -590,7 +666,9 @@ export async function getLeaderboard(req: AuthRequest, res: Response) {
       totalStudents: students.length,
       verifiedAchievements: countedApproved.length,
       me,
-      entries,
+      entries: responseEntries,
+      ...(paginationPayload ? { pagination: paginationPayload } : {}),
+      ...(summaryPayload ? { summary: summaryPayload } : {}),
       filters: { q: qRaw, department: deptRaw, matchedStudents: entries.length },
       availableDepartments: departmentOptions,
       verificationSummary: buildVerificationSummary(

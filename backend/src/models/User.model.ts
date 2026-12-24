@@ -2,7 +2,7 @@ import { defineModel, getModel, Schema, LocalId, type LocalDocument } from '../s
 import { defineHybridModel } from '../services/mongoHybrid.js';
 import { MongoUser } from '../mongodb/models/User.model.js';
 
-export type UserRole = 'ADMIN' | 'HOD' | 'FACULTY' | 'STUDENT' | 'PRINCIPAL' | 'DIRECTOR' | 'GUEST';
+export type UserRole = 'ADMIN' | 'HOD' | 'FACULTY' | 'STUDENT' | 'PRINCIPAL' | 'DIRECTOR' | 'GUEST' | 'PLATFORM_DEVELOPER';
 
 export interface IUserPreferences {
   theme?: 'light' | 'dark' | 'system' | 'midnight' | 'emerald' | 'purple' | 'neutral';
@@ -70,7 +70,7 @@ const UserSchema = new Schema<IUser>(
     },
     role: {
       type: String,
-      enum: ['ADMIN', 'HOD', 'FACULTY', 'STUDENT', 'PRINCIPAL', 'DIRECTOR', 'GUEST'],
+      enum: ['ADMIN', 'HOD', 'FACULTY', 'STUDENT', 'PRINCIPAL', 'DIRECTOR', 'GUEST', 'PLATFORM_DEVELOPER'],
       required: [true, 'Role is required'],
       index: true,
     },

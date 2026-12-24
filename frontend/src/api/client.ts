@@ -167,7 +167,13 @@ export interface AdminHodManagementData {
   summary: { total: number; active: number; inactive: number };
 }
 
-/** Principal Management tab — one row per independent PRINCIPAL account. */
+/** Director Management tab — one row per independent DIRECTOR account. */
+/**
+ * @deprecated Legacy Principal Management row preserved solely so the archived
+ * `AdminPrincipalManagement.tsx` component remains type-compatible. Backend
+ * `/api/admin/principals*` endpoints were removed (404) and replaced by
+ * Director Management (`/api/admin/directors*`).
+ */
 export interface AdminPrincipalManagementRow {
   id: string;
   username: string;
@@ -181,9 +187,53 @@ export interface AdminPrincipalManagementRow {
   temporaryPassword?: string;
 }
 
+/** @deprecated See `AdminPrincipalManagementRow`. */
 export interface AdminPrincipalManagementData {
   principals: AdminPrincipalManagementRow[];
   summary: { total: number; active: number; inactive: number };
+}
+
+export interface AdminDirectorManagementRow {
+  id: string;
+  username: string;
+  full_name: string;
+  email: string;
+  designation: string;
+  is_active: 0 | 1;
+  must_change_password: boolean;
+  last_login_at: string | null;
+  created_at: string | null;
+  /** One-time hand-off from create/reset; never stored on the row. */
+  temporaryPassword?: string;
+}
+
+export interface AdminDirectorManagementData {
+  directors: AdminDirectorManagementRow[];
+  total: number;
+  page: number;
+  limit: number;
+  pages: number;
+  summary: { total: number; active: number; inactive: number };
+}
+
+/** One audit event shown in a Director's activity log. */
+export interface AdminDirectorActivityEntry {
+  id: string;
+  action: string;
+  entity: string;
+  entity_id: string | null;
+  details: Record<string, any> | string | null;
+  user_id: string;
+  user_name: string;
+  user_role: string;
+  ip_address: string | null;
+  created_at: string | null;
+}
+
+export interface AdminDirectorActivityData {
+  directorId: string;
+  activity: AdminDirectorActivityEntry[];
+  total: number;
 }
 
 /** One row per department, including departments with no students. */
@@ -987,11 +1037,30 @@ export async function revokeAuthTokenOnServer(): Promise<void> {
  */
 export const AUTH_UNAUTHORIZED_EVENT = 'ksrce:auth-unauthorized';
 
+/**
+ * Broadcast when a business API returns HTTP 503 while maintenance is ON.
+ *
+ * App.tsx listens for this event and routes the user to the Maintenance Page.
+ * Auth endpoints and the public maintenance status endpoint are exempt so they
+ * never trigger a redirect loop.
+ */
+export const MAINTENANCE_MODE_EVENT = 'ksrce:maintenance-mode';
+
 function handleUnauthorized() {
   removeAuthToken();
   if (typeof window !== 'undefined') {
     window.dispatchEvent(new Event(AUTH_UNAUTHORIZED_EVENT));
   }
+}
+
+/** Dispatch the maintenance event when the caller is not already on an exempt path. */
+function signalMaintenanceMode(endpoint: string): void {
+  if (typeof window === 'undefined') return;
+  // The maintenance status endpoint itself must never trigger this loop.
+  if (endpoint === '/maintenance/status') return;
+  // Auth routes remain reachable during maintenance (admin login/logout/etc.).
+  if (endpoint.startsWith('/auth/')) return;
+  window.dispatchEvent(new Event(MAINTENANCE_MODE_EVENT));
 }
 
 /** Pull a filename out of a Content-Disposition header. */
@@ -1040,6 +1109,40 @@ export async function downloadExportFile(url: string, defaultFilename: string): 
   window.URL.revokeObjectURL(blobUrl);
   document.body.removeChild(a);
   return filename;
+}
+
+function localDateStamp(): string {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+async function downloadExcelExportWithMeta(
+  url: string,
+  defaultFilename: string
+): Promise<{ filename: string; rowCount: number | null }> {
+  const token = getAuthToken();
+  const res = await fetch(url, {
+    headers: token ? { Authorization: `Bearer ${token}` } : {},
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => null);
+    throw new Error(err?.message || 'Excel export failed.');
+  }
+  const disposition = res.headers.get('content-disposition');
+  const filename = extractFilename(disposition) || defaultFilename;
+  const rawCount = res.headers.get('x-export-row-count');
+  const parsedCount = rawCount !== null && rawCount !== '' ? Number(rawCount) : NaN;
+  const rowCount = Number.isFinite(parsedCount) ? parsedCount : null;
+  const blob = await res.blob();
+  const blobUrl = window.URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = blobUrl;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  window.URL.revokeObjectURL(blobUrl);
+  document.body.removeChild(a);
+  return { filename, rowCount };
 }
 
 export interface MonthlyAttendanceRecord {
@@ -1244,8 +1347,26 @@ function appendEvidenceToForm(form: FormData, photos: EvidencePhotoInput[]): voi
   form.append('evidenceCaptureTimes', JSON.stringify(captureTimes));
 }
 
-// Simple in-memory cache for safe GET requests (per user/session scope)
+// Simple bounded in-memory cache for safe GET requests (per user/session scope)
+const MAX_CACHE_ENTRIES = 100;
 const getCache = new Map<string, { data: any; expires: number }>();
+
+function setBoundedCache(key: string, data: any, ttlMs: number): void {
+  const now = Date.now();
+  // Re-insert so Map iteration order tracks recency.
+  if (getCache.has(key)) getCache.delete(key);
+  if (getCache.size >= MAX_CACHE_ENTRIES) {
+    for (const [k, entry] of getCache) {
+      if (entry.expires <= now) getCache.delete(k);
+    }
+    while (getCache.size >= MAX_CACHE_ENTRIES) {
+      const oldestKey = getCache.keys().next().value;
+      if (oldestKey === undefined) break;
+      getCache.delete(oldestKey);
+    }
+  }
+  getCache.set(key, { data, expires: now + ttlMs });
+}
 // Identical GETs started in the same tick (StrictMode double effects, a bell and
 // an inbox mounting together, sidebar + dashboard status checks) share one
 // in-flight promise instead of issuing duplicate network requests.
@@ -1357,6 +1478,11 @@ async function performRequest<T = any>(
       setApiUserKey('');
       getCache.clear();
     }
+    // Signal maintenance mode on 503 so App.tsx can route to the Maintenance
+    // Page. Exempt endpoints (auth, maintenance status) never trigger this.
+    if (response.status === 503) {
+      signalMaintenanceMode(endpoint);
+    }
     // Invalidate cache on mutations that might affect this resource
     if (method !== 'GET') {
       invalidateApiCache();
@@ -1366,7 +1492,7 @@ async function performRequest<T = any>(
 
   // Cache successful GET responses for 30 seconds (short TTL to avoid stale privileged data)
   if (method === 'GET') {
-    getCache.set(cacheKey, { data, expires: Date.now() + 30000 });
+    setBoundedCache(cacheKey, data, 30000);
   } else {
     invalidateApiCache();
   }
@@ -2246,6 +2372,319 @@ export interface ReadinessListResponse {
   policy: { scoring: string; derived: string; eligibility: string };
   pagination: { page: number; limit: number; total: number; pages: number; hasMore: boolean };
   generatedAt: string;
+}
+
+/* -------------------------- Placement Readiness Control Module ------------- */
+
+export type PlacementTaskAcademicYear =
+  | 'ALL_YEARS'
+  | 'FIRST_YEAR'
+  | 'SECOND_YEAR'
+  | 'THIRD_YEAR'
+  | 'FINAL_YEAR';
+
+export type PlacementCompletionStatus = 'PENDING' | 'COMPLETED';
+
+export type PlacementEvidenceType =
+  | 'PDF_UPLOAD'
+  | 'EXTERNAL_URL'
+  | 'PDF_OR_URL'
+  | 'MULTIPLE';
+
+export type PlacementUrlRule = 'ANY_URL' | 'LINKEDIN' | 'GOOGLE_DRIVE' | 'GITHUB';
+
+export type PlacementVerificationStatus =
+  | 'NOT_SUBMITTED'
+  | 'PENDING_VERIFICATION'
+  | 'VERIFIED'
+  | 'REJECTED';
+
+export interface PlacementEvidenceItem {
+  itemId: string;
+  kind: 'PDF' | 'URL';
+  label: string;
+  fileName?: string;
+  fileType?: string;
+  fileSize?: number;
+  viewUrl?: string;
+  downloadUrl?: string;
+  url?: string;
+  domain?: string;
+  submittedAt: string | null;
+}
+
+export interface PlacementSubmissionHistoryEntry {
+  historyId: string;
+  version: number;
+  action: 'SUBMITTED' | 'UPDATED' | 'RESUBMITTED' | 'APPROVED' | 'REJECTED';
+  statusBefore: PlacementVerificationStatus;
+  statusBeforeLabel: string;
+  statusAfter: PlacementVerificationStatus;
+  statusAfterLabel: string;
+  actorName: string;
+  actorRole: string;
+  remarks: string;
+  evidenceSnapshot: PlacementEvidenceItem[];
+  createdAt: string | null;
+}
+
+export interface PlacementControlTask {
+  id: string;
+  title: string;
+  description: string;
+  academicYear: PlacementTaskAcademicYear;
+  academicYearLabel: string;
+  targetYears: number[];
+  departmentScope: 'ALL' | 'DEPARTMENT';
+  departmentId: string | null;
+  departmentCode: string;
+  departmentName: string;
+  category: string;
+  evidenceType: PlacementEvidenceType;
+  evidenceTypeLabel: string;
+  urlValidationRule: PlacementUrlRule;
+  urlValidationRuleLabel: string;
+  evidenceInstructions: string;
+  isRequired: boolean;
+  isActive: boolean;
+  displayOrder: number;
+  isArchived: boolean;
+  archivedAt: string | null;
+  isSystemDefault: boolean;
+  canManage: boolean;
+  completionStats: {
+    applicableStudents: number;
+    completedCount: number;
+    pendingCount: number;
+    pendingVerificationCount: number;
+    rejectedCount: number;
+    notSubmittedCount: number;
+  };
+  createdByName: string;
+  updatedByName: string;
+  createdAt: string | null;
+  updatedAt: string | null;
+}
+
+export interface PlacementControlSummary {
+  totalTasks: number;
+  activeTasks: number;
+  inactiveTasks: number;
+  archivedTasks: number;
+  requiredTasks: number;
+  optionalTasks: number;
+  completedTasks: number;
+  pendingTasks: number;
+  pendingVerificationSubmissions: number;
+  verifiedSubmissions: number;
+  rejectedSubmissions: number;
+  scopedStudents: number;
+}
+
+export interface PlacementControlMetaResponse {
+  academicYears: Array<{
+    value: PlacementTaskAcademicYear;
+    label: string;
+    targetYears: number[];
+  }>;
+  departments: Array<{ id: string; code: string; name: string }>;
+  categories: string[];
+  evidenceTypes: Array<{ value: PlacementEvidenceType; label: string }>;
+  urlValidationRules: Array<{ value: PlacementUrlRule; label: string }>;
+  verificationStatuses: Array<{ value: PlacementVerificationStatus; label: string }>;
+  capabilities: {
+    canManageAllDepartments: boolean;
+    authorizedDepartmentIds: string[];
+    role: string;
+  };
+}
+
+export interface PlacementControlTasksResponse {
+  summary: PlacementControlSummary;
+  tasks: PlacementControlTask[];
+  categories: string[];
+}
+
+export interface PlacementControlTaskInput {
+  title: string;
+  description: string;
+  academicYear: PlacementTaskAcademicYear;
+  departmentScope: 'ALL' | 'DEPARTMENT';
+  departmentId?: string | null;
+  category: string;
+  evidenceType: PlacementEvidenceType;
+  urlValidationRule?: PlacementUrlRule;
+  evidenceInstructions?: string;
+  isRequired: boolean;
+  isActive: boolean;
+  displayOrder: number;
+}
+
+export interface StudentDynamicTaskItem {
+  taskId: string;
+  title: string;
+  description: string;
+  category: string;
+  academicYear: PlacementTaskAcademicYear;
+  academicYearLabel: string;
+  targetYears: number[];
+  departmentScope: 'ALL' | 'DEPARTMENT';
+  departmentName: string;
+  evidenceType: PlacementEvidenceType;
+  evidenceTypeLabel: string;
+  urlValidationRule: PlacementUrlRule;
+  urlValidationRuleLabel: string;
+  evidenceInstructions: string;
+  isRequired: boolean;
+  displayOrder: number;
+  status: PlacementCompletionStatus;
+  verificationStatus: PlacementVerificationStatus;
+  verificationStatusLabel: string;
+  submissionStatus: 'NOT_SUBMITTED' | 'SUBMITTED' | 'RESUBMITTED';
+  submissionStatusLabel: string;
+  submissionCount: number;
+  submittedAt: string | null;
+  completedAt: string | null;
+  verifiedAt: string | null;
+  verifiedByName: string | null;
+  verifiedByRole: string | null;
+  rejectedAt: string | null;
+  rejectedByName: string | null;
+  reviewerRemarks: string;
+  studentRemarks: string;
+  evidenceItems: PlacementEvidenceItem[];
+  submissionHistory: PlacementSubmissionHistoryEntry[];
+  canSubmitEvidence: boolean;
+  lastUpdatedAt: string | null;
+  updatedByName: string | null;
+}
+
+export interface StudentHistoricalTaskCompletion {
+  taskId: string;
+  title: string;
+  description: string;
+  category: string;
+  evidenceType?: string;
+  status: PlacementCompletionStatus;
+  verificationStatus: PlacementVerificationStatus;
+  verificationStatusLabel: string;
+  isArchived: boolean;
+  submittedAt?: string | null;
+  completedAt: string | null;
+  verifiedAt?: string | null;
+  verifiedByName?: string | null;
+  reviewerRemarks?: string;
+  evidenceItems?: PlacementEvidenceItem[];
+  submissionHistory?: PlacementSubmissionHistoryEntry[];
+  lastUpdatedAt: string | null;
+  academicYearAtUpdate: number | null;
+}
+
+export interface StudentDynamicTasksResponse {
+  student: {
+    id: string;
+    fullName: string;
+    registerNumber: string;
+    year: number | null;
+    yearLabel: string;
+    section: string;
+    departmentId: string | null;
+    departmentName: string;
+    isFinalYear: boolean;
+    finalYearRule: number;
+  };
+  progress: {
+    totalTasks: number;
+    completedTasks: number;
+    verifiedTasks: number;
+    pendingTasks: number;
+    pendingVerificationTasks: number;
+    rejectedTasks: number;
+    notSubmittedTasks: number;
+    requiredTotal: number;
+    requiredCompleted: number;
+    progressPercent: number;
+  };
+  tasks: StudentDynamicTaskItem[];
+  historicalCompletions: StudentHistoricalTaskCompletion[];
+  finalYearPlacementSummary: {
+    overallStatus: string;
+    placed: boolean;
+    placedCompanyName: string;
+    trainingStatus: string;
+    interviewStatus: string;
+  } | null;
+  canUpdateCompletion: boolean;
+  canSubmitEvidence: boolean;
+  generatedAt: string;
+}
+
+export interface PlacementVerificationSubmissionItem {
+  submissionKey: string;
+  studentId: string;
+  taskId: string;
+  student: {
+    id: string;
+    fullName: string;
+    registerNumber: string;
+    departmentId: string | null;
+    departmentCode: string;
+    departmentName: string;
+    year: number | null;
+    yearLabel: string;
+    section: string;
+  };
+  task: {
+    id: string;
+    title: string;
+    category: string;
+    evidenceType: PlacementEvidenceType;
+    evidenceTypeLabel: string;
+    urlValidationRule: PlacementUrlRule;
+    isRequired: boolean;
+    isArchived: boolean;
+  };
+  verificationStatus: PlacementVerificationStatus;
+  verificationStatusLabel: string;
+  submissionStatus: 'NOT_SUBMITTED' | 'SUBMITTED' | 'RESUBMITTED';
+  submissionStatusLabel: string;
+  submissionCount: number;
+  submittedAt: string | null;
+  lastUpdatedAt: string | null;
+  studentRemarks: string;
+  verifiedAt: string | null;
+  verifiedBy: string | null;
+  verifiedByName: string;
+  verifiedByRole: string;
+  rejectedAt: string | null;
+  rejectedBy: string | null;
+  rejectedByName: string;
+  rejectedByRole: string;
+  reviewerRemarks: string;
+  evidenceItems: PlacementEvidenceItem[];
+  submissionHistory: PlacementSubmissionHistoryEntry[];
+}
+
+export interface PlacementVerificationListResponse {
+  summary: {
+    totalSubmissions: number;
+    pendingVerification: number;
+    verified: number;
+    rejected: number;
+  };
+  submissions: PlacementVerificationSubmissionItem[];
+  pagination: {
+    page: number;
+    limit: number;
+    total: number;
+    pages: number;
+    hasMore: boolean;
+  };
+  filters: {
+    departments: Array<{ id: string; code: string; name: string }>;
+    tasks: Array<{ id: string; title: string }>;
+    academicYears: Array<{ value: PlacementTaskAcademicYear; label: string }>;
+  };
 }
 
 /* -------------------------- Achievement & Certificate Intelligence (Step 13) */
@@ -3293,6 +3732,24 @@ export interface LeaderboardVerificationSummary {
   certificates: LeaderboardStatusCounts;
 }
 
+export interface LeaderboardSummary {
+  totalPointsAwarded: number;
+  scorersCount: number;
+  podium: LeaderboardEntry[];
+  leaderPoints: number;
+  categoryTotals: Array<{ category: string; points: number; count: number }>;
+  meIndex: number;
+  meEntry: LeaderboardEntry | null;
+}
+
+export interface LeaderboardPagination {
+  page: number;
+  limit: number;
+  total: number;
+  pages: number;
+  hasMore: boolean;
+}
+
 export interface LeaderboardResponse {
   scope: 'COLLEGE' | 'DEPARTMENT' | 'MENTEES';
   scopeLabel: string;
@@ -3300,6 +3757,10 @@ export interface LeaderboardResponse {
   verifiedAchievements: number;
   me: LeaderboardMe | null;
   entries: LeaderboardEntry[];
+  /** Stage 3 opt-in server-side pagination metadata (when page/limit sent). */
+  pagination?: LeaderboardPagination;
+  /** Stage 3 server-computed scope summary so pagination keeps exact totals. */
+  summary?: LeaderboardSummary;
   /** Step 6: the filters applied to `entries` (ranks stay scope-wide). */
   filters?: LeaderboardFilters;
   /** Step 6: departments this caller may filter by; the UI offers only these. */
@@ -3571,6 +4032,74 @@ export interface UploadedDocumentsDetailsResponse {
   hasMore: boolean;
 }
 
+/** Admin-controlled password reset workflow (shared by student and admin surfaces). */
+export type PasswordResetStatus = 'PENDING' | 'COMPLETED' | 'REJECTED';
+
+export interface PasswordResetRequestRow {
+  id: string;
+  studentId: string | null;
+  studentName: string;
+  registerNumber: string;
+  department: string | null;
+  departmentName: string | null;
+  departmentCode: string | null;
+  year: number | null;
+  section: string | null;
+  email: string | null;
+  requestedAt: string | null;
+  status: PasswordResetStatus;
+  processedBy: string | null;
+  processedByName: string | null;
+  processedAt: string | null;
+  remarks: string | null;
+}
+
+export interface PasswordResetListResponse {
+  requests: PasswordResetRequestRow[];
+  summary?: {
+    total: number;
+    pending: number;
+    completed: number;
+    rejected: number;
+  };
+}
+
+export interface PasswordResetHistoryResponse {
+  history: PasswordResetRequestRow[];
+  /** Backward-compatible alias; some older callers may expect `requests`. */
+  requests?: PasswordResetRequestRow[];
+  summary?: {
+    total: number;
+    pending: number;
+    completed: number;
+    rejected: number;
+  };
+  filters?: {
+    action?: string;
+    status?: string;
+    search?: string;
+  };
+}
+
+export interface PasswordResetStatusResponse {
+  /** Present on the public status lookup; omitted on the authenticated student view. */
+  registerNumber?: string;
+  requests: PasswordResetRequestRow[];
+  latest: PasswordResetRequestRow | null;
+}
+
+export interface PasswordResetSubmitResponse {
+  request: PasswordResetRequestRow;
+  duplicate: boolean;
+}
+
+export interface PasswordResetCompleteResponse {
+  request: PasswordResetRequestRow;
+  temporaryPassword: string;
+  generated: boolean;
+  mustChangePassword: boolean;
+}
+
 export const api = {
   // Authentication
   auth: {
@@ -3578,6 +4107,10 @@ export const api = {
       request<{ token: string; user: any }>('/auth/login', {
         method: 'POST',
         body: JSON.stringify(credentials),
+      }),
+    guestLogin: () =>
+      request<{ token: string; user: any }>('/auth/guest-login', {
+        method: 'POST',
       }),
     me: () => request('/auth/me'),
     logout: () => revokeAuthTokenOnServer(),
@@ -3600,6 +4133,52 @@ export const api = {
         method: 'PUT',
         body: JSON.stringify(preferences),
       }),
+  },
+
+  /**
+   * Admin-controlled password reset requests.
+   *
+   * `request` and `publicStatus` are intentionally public but require the
+   * student's register number + registered email. Every management endpoint is
+   * Admin-exact on the server; the UI hides these actions from every other role.
+   */
+  passwordReset: {
+    request: (identity: { registerNumber: string; email: string }) =>
+      request<PasswordResetSubmitResponse>('/password-reset/request', {
+        method: 'POST',
+        body: JSON.stringify(identity),
+      }),
+    publicStatus: (identity: { registerNumber: string; email: string }) =>
+      request<PasswordResetStatusResponse>('/password-reset/status', {
+        method: 'POST',
+        body: JSON.stringify(identity),
+      }),
+    myRequests: () =>
+      request<PasswordResetStatusResponse>('/password-reset/my'),
+    adminRequests: (params: { status?: string; search?: string } = {}) => {
+      const query = new URLSearchParams();
+      if (params.status) query.set('status', params.status);
+      if (params.search) query.set('search', params.search);
+      const suffix = query.toString();
+      return request<PasswordResetListResponse>(
+        `/password-reset/admin/requests${suffix ? `?${suffix}` : ''}`
+      );
+    },
+    adminHistory: () =>
+      request<PasswordResetHistoryResponse>('/password-reset/admin/history'),
+    complete: (
+      requestId: string,
+      payload: { newPassword?: string; forcePasswordChange?: boolean; remarks?: string }
+    ) =>
+      request<PasswordResetCompleteResponse>(
+        `/password-reset/admin/${encodeURIComponent(requestId)}/complete`,
+        { method: 'POST', body: JSON.stringify(payload) }
+      ),
+    reject: (requestId: string, remarks: string) =>
+      request<PasswordResetSubmitResponse>(
+        `/password-reset/admin/${encodeURIComponent(requestId)}/reject`,
+        { method: 'POST', body: JSON.stringify({ remarks }) }
+      ),
   },
 
   /**
@@ -3798,11 +4377,13 @@ export const api = {
         method: 'DELETE',
       }),
 
-    // Principal Management — Admin-only account surface. Multiple independent
-    // PRINCIPAL users share the same dashboard/permissions; these endpoints only
-    // manage their identities and credentials. The server never returns a
-    // password except the one-time temporary value on create/reset.
+    // Director Management — strictly Admin-only account surface. Multiple
+    // independent DIRECTOR users share the Admin/Principal operational surface;
+    // these endpoints only manage their identities and credentials. The server
+    // never returns a password except the one-time temporary value on create/reset.
+    /** @deprecated Backend `/api/admin/principals*` endpoints were removed (404); preserved for `AdminPrincipalManagement.tsx`. */
     getPrincipals: () => request<AdminPrincipalManagementData>('/admin/principals'),
+    /** @deprecated See `getPrincipals`. */
     createPrincipal: (data: {
       fullName: string;
       email: string;
@@ -3813,6 +4394,7 @@ export const api = {
       method: 'POST',
       body: JSON.stringify(data),
     }),
+    /** @deprecated See `getPrincipals`. */
     updatePrincipal: (
       principalId: string,
       data: { fullName?: string; email?: string; isActive?: boolean }
@@ -3820,15 +4402,81 @@ export const api = {
       method: 'PUT',
       body: JSON.stringify(data),
     }),
+    /** @deprecated See `getPrincipals`. */
     setPrincipalStatus: (principalId: string, isActive: boolean) =>
       request<AdminPrincipalManagementRow>(`/admin/principals/${principalId}/status`, {
         method: 'PATCH',
         body: JSON.stringify({ isActive }),
       }),
+    /** @deprecated See `getPrincipals`. */
     resetPrincipalPassword: (principalId: string) =>
       request<AdminPrincipalManagementRow>(`/admin/principals/${principalId}/reset-password`, {
         method: 'POST',
       }),
+    getDirectors: (params?: {
+      page?: number;
+      limit?: number;
+      search?: string;
+      status?: 'all' | 'active' | 'inactive';
+    }) => {
+      const query = new URLSearchParams();
+      if (params?.page) query.set('page', String(params.page));
+      if (params?.limit) query.set('limit', String(params.limit));
+      if (params?.search?.trim()) query.set('search', params.search.trim());
+      if (params?.status && params.status !== 'all') query.set('status', params.status);
+      const suffix = query.toString();
+      return request<AdminDirectorManagementData>(`/admin/directors${suffix ? `?${suffix}` : ''}`);
+    },
+    createDirector: (data: {
+      fullName: string;
+      email: string;
+      designation?: string;
+      username?: string;
+      isActive?: boolean;
+    }) => request<AdminDirectorManagementRow>('/admin/directors', {
+      method: 'POST',
+      body: JSON.stringify(data),
+    }),
+    updateDirector: (
+      directorId: string,
+      data: { fullName?: string; email?: string; designation?: string; isActive?: boolean }
+    ) => request<AdminDirectorManagementRow>(`/admin/directors/${directorId}`, {
+      method: 'PUT',
+      body: JSON.stringify(data),
+    }),
+    setDirectorStatus: (directorId: string, isActive: boolean) =>
+      request<AdminDirectorManagementRow>(`/admin/directors/${directorId}/status`, {
+        method: 'PATCH',
+        body: JSON.stringify({ isActive }),
+      }),
+    resetDirectorPassword: (directorId: string) =>
+      request<AdminDirectorManagementRow>(`/admin/directors/${directorId}/reset-password`, {
+        method: 'POST',
+      }),
+    getDirectorActivity: (directorId: string, limit = 50) =>
+      request<AdminDirectorActivityData>(
+        `/admin/directors/${directorId}/activity?limit=${encodeURIComponent(String(limit))}`
+      ),
+  },
+
+  /**
+   * Maintenance mode status (public).
+   *
+   * Always reachable, even while maintenance is ON, so the Maintenance Page
+   * can render the administrator-configured message without authentication and
+   * without triggering a redirect loop. Exempt from backend maintenance
+   * enforcement.
+   */
+  maintenance: {
+    getStatus: () =>
+      request<{
+        enabled: boolean;
+        title: string;
+        message: string;
+        eta: string | null;
+        contact: string | null;
+        updatedAt: string | null;
+      }>('/maintenance/status'),
   },
 
   /**
@@ -3952,6 +4600,12 @@ export const api = {
         method: 'PATCH',
         body: JSON.stringify({ rejectionReason }),
       }),
+    /** Student: one-time semester edit (remarks only). */
+    oneTimeEdit: (studentId: string, semesterNumber: number, remarks: string) =>
+      request(
+        `/students/${studentId}/semester/${semesterNumber}/one-time-edit`,
+        { method: 'PATCH', body: JSON.stringify({ remarks }) }
+      ),
   },
 
   // Mentorship (Assignment & Reassignment History)
@@ -4684,6 +5338,184 @@ return { success: true, filename: fileName };
         `/placement-readiness/student/${encodeURIComponent(studentId)}/items/${encodeURIComponent(category)}`,
         { method: 'PUT', body: JSON.stringify(data) }
       ),
+    /** Control metadata (academic years, scoped departments, default categories). */
+    controlMeta: () =>
+      request<PlacementControlMetaResponse>('/placement-readiness/control/meta'),
+    /** Control task catalogue and summary counts (ADMIN, PRINCIPAL, HOD). */
+    listControlTasks: (params?: {
+      academicYear?: string;
+      departmentId?: string;
+      category?: string;
+      status?: string;
+      search?: string;
+      includeArchived?: boolean;
+    }) => {
+      const qs = new URLSearchParams();
+      if (params?.academicYear && params.academicYear !== 'ALL') qs.set('academicYear', params.academicYear);
+      if (params?.departmentId) qs.set('departmentId', params.departmentId);
+      if (params?.category && params.category !== 'ALL') qs.set('category', params.category);
+      if (params?.status && params.status !== 'ALL') qs.set('status', params.status);
+      if (params?.search) qs.set('search', params.search);
+      if (params?.includeArchived) qs.set('includeArchived', 'true');
+      const suffix = qs.toString() ? `?${qs.toString()}` : '';
+      return request<PlacementControlTasksResponse>(`/placement-readiness/control/tasks${suffix}`);
+    },
+    /** Create a dynamic placement readiness task. */
+    createControlTask: (data: PlacementControlTaskInput) =>
+      request<{ task: PlacementControlTask }>('/placement-readiness/control/tasks', {
+        method: 'POST',
+        body: JSON.stringify(data),
+      }),
+    /** Edit an existing placement readiness task. */
+    updateControlTask: (taskId: string, data: Partial<PlacementControlTaskInput>) =>
+      request<{ task: PlacementControlTask }>(
+        `/placement-readiness/control/tasks/${encodeURIComponent(taskId)}`,
+        { method: 'PUT', body: JSON.stringify(data) }
+      ),
+    /** Activate or deactivate a task. */
+    toggleControlTaskStatus: (taskId: string, isActive: boolean) =>
+      request<{ task: PlacementControlTask }>(
+        `/placement-readiness/control/tasks/${encodeURIComponent(taskId)}/status`,
+        { method: 'PATCH', body: JSON.stringify({ isActive }) }
+      ),
+    /** Persist updated display order across manageable tasks. */
+    reorderControlTasks: (items: Array<{ taskId: string; displayOrder: number }>) =>
+      request<{ updatedCount: number }>('/placement-readiness/control/tasks/reorder', {
+        method: 'PATCH',
+        body: JSON.stringify({ items }),
+      }),
+    /** Delete or soft-archive a placement readiness task. */
+    deleteControlTask: (taskId: string) =>
+      request<{ archived: boolean; preservedCompletionRecords: number; task: PlacementControlTask | null }>(
+        `/placement-readiness/control/tasks/${encodeURIComponent(taskId)}`,
+        { method: 'DELETE' }
+      ),
+    /** Dynamic tasks assigned to a specific student (1st–4th Year + Dept scoped). */
+    studentTasks: (studentId: string) =>
+      request<StudentDynamicTasksResponse>(
+        `/placement-readiness/student/${encodeURIComponent(studentId)}/tasks`
+      ),
+    /** Submit or resubmit PDF/URL evidence for a student's task. */
+    submitTaskEvidence: async (
+      studentId: string,
+      taskId: string,
+      payload:
+        | FormData
+        | {
+            externalUrl?: string;
+            externalUrlLabel?: string;
+            urls?: Array<{ url: string; label?: string }>;
+            keepItemIds?: string[];
+            studentRemarks?: string;
+          }
+    ) => {
+      const isForm = payload instanceof FormData;
+      const res = await request<StudentDynamicTasksResponse>(
+        `/placement-readiness/student/${encodeURIComponent(studentId)}/tasks/${encodeURIComponent(taskId)}/evidence`,
+        {
+          method: 'POST',
+          body: isForm ? payload : JSON.stringify(payload),
+        }
+      );
+      invalidateApiCache('/placement-readiness');
+      return res;
+    },
+    /** Authenticated inline PDF preview fetch (evidence files are private). */
+    fetchEvidenceFileBlob: async (
+      studentId: string,
+      taskId: string,
+      itemId: string
+    ): Promise<{ blob: Blob; mimeType: string; fileName: string }> => {
+      const token = getAuthToken();
+      const endpoint = `/placement-readiness/evidence/${encodeURIComponent(studentId)}/${encodeURIComponent(taskId)}/file/${encodeURIComponent(itemId)}`;
+      const res = await fetch(`${API_BASE}${endpoint}`, {
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
+      });
+      if (!res.ok) {
+        if (res.status === 401 && token) handleUnauthorized();
+        const body = await res.json().catch(() => null);
+        throw new ApiError(res.status, body?.message || 'Unable to load evidence PDF.', endpoint);
+      }
+      return {
+        blob: await res.blob(),
+        mimeType: res.headers.get('content-type') || 'application/pdf',
+        fileName: extractFilename(res.headers.get('content-disposition')) || 'evidence.pdf',
+      };
+    },
+    /** Explicit PDF evidence download (attachment disposition). */
+    downloadEvidenceFile: async (
+      studentId: string,
+      taskId: string,
+      itemId: string,
+      fallbackName?: string
+    ) => {
+      const token = getAuthToken();
+      const endpoint = `/placement-readiness/evidence/${encodeURIComponent(studentId)}/${encodeURIComponent(taskId)}/file/${encodeURIComponent(itemId)}?download=1`;
+      const res = await fetch(`${API_BASE}${endpoint}`, {
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
+      });
+      if (!res.ok) {
+        if (res.status === 401 && token) handleUnauthorized();
+        const body = await res.json().catch(() => null);
+        throw new ApiError(res.status, body?.message || 'Evidence download failed.', endpoint);
+      }
+      const fileName =
+        extractFilename(res.headers.get('content-disposition')) || fallbackName || 'evidence.pdf';
+      const url = window.URL.createObjectURL(await res.blob());
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = fileName;
+      document.body.appendChild(a);
+      a.click();
+      window.URL.revokeObjectURL(url);
+      document.body.removeChild(a);
+    },
+    /** Verification queue for ADMIN, PRINCIPAL, and department-scoped HOD. */
+    listVerificationSubmissions: (params?: {
+      status?: string;
+      academicYear?: string;
+      departmentId?: string;
+      taskId?: string;
+      search?: string;
+      page?: number;
+      limit?: number;
+    }) => {
+      const qs = new URLSearchParams();
+      if (params?.status && params.status !== 'ALL') qs.set('status', params.status);
+      if (params?.academicYear && params.academicYear !== 'ALL') qs.set('academicYear', params.academicYear);
+      if (params?.departmentId && params.departmentId !== 'ALL') qs.set('departmentId', params.departmentId);
+      if (params?.taskId && params.taskId !== 'ALL') qs.set('taskId', params.taskId);
+      if (params?.search) qs.set('search', params.search);
+      if (params?.page) qs.set('page', String(params.page));
+      if (params?.limit) qs.set('limit', String(params.limit));
+      const suffix = qs.toString() ? `?${qs.toString()}` : '';
+      return request<PlacementVerificationListResponse>(
+        `/placement-readiness/verification/submissions${suffix}`
+      );
+    },
+    /** Approve (VERIFY) or Reject a submitted placement readiness task evidence. */
+    verifySubmission: async (
+      studentId: string,
+      taskId: string,
+      data: { decision: 'APPROVE' | 'REJECT'; remarks?: string }
+    ) => {
+      const res = await request<{
+        submissionKey: string;
+        studentId: string;
+        taskId: string;
+        verificationStatus: PlacementVerificationStatus;
+        verificationStatusLabel: string;
+        remarks: string;
+        reviewedByName: string;
+        reviewedByRole: string;
+        reviewedAt: string;
+      }>(
+        `/placement-readiness/verification/submissions/${encodeURIComponent(studentId)}/${encodeURIComponent(taskId)}`,
+        { method: 'PATCH', body: JSON.stringify(data) }
+      );
+      invalidateApiCache('/placement-readiness');
+      return res;
+    },
   },
 
   /**
@@ -5517,10 +6349,12 @@ return { success: true, filename: fileName };
   // search (?q=) and department filter (?department=) — both validated against
   // the caller's scope by the backend; ranks always stay scope-wide.
   leaderboard: {
-    get: (params?: { q?: string; department?: string }) => {
+    get: (params?: { q?: string; department?: string; page?: number; limit?: number }) => {
       const search = new URLSearchParams();
       if (params?.q) search.set('q', params.q);
       if (params?.department) search.set('department', params.department);
+      if (params?.page !== undefined) search.set('page', String(params.page));
+      if (params?.limit !== undefined) search.set('limit', String(params.limit));
       const qs = search.toString();
       return request<LeaderboardResponse>(qs ? `/leaderboard?${qs}` : '/leaderboard');
     },
@@ -5739,6 +6573,128 @@ return { success: true, filename: fileName };
       text?: string;
     }): Promise<ApiResponse<CopilotResult>> =>
       request('/ai/copilot', { method: 'POST', body: JSON.stringify(payload) }),
+  },
+
+  // Guest exploration portal (GUEST role only, strictly non-confidential public info)
+  guest: {
+    dashboard: () => request<any>('/guest/dashboard'),
+    about: () => request<any>('/guest/about'),
+    mentoringProcess: () => request<any>('/guest/mentoring-process'),
+    features: () => request<any>('/guest/features'),
+    documents: () => request<any>('/guest/documents'),
+    downloadDocument: (docId: string) =>
+      downloadExportFile(`${API_BASE}/guest/documents/${encodeURIComponent(docId)}/download`, `${docId}.md`),
+    contact: () => request<any>('/guest/contact'),
+  },
+
+  // Qorvendel Platform Developer APIs (PLATFORM_DEVELOPER role only).
+  // All endpoints enforce PLATFORM_DEVELOPER authorization server-side.
+  platformDeveloper: {
+    status: () => request<any>('/platform-developer/status'),
+    provision: () =>
+      request<any>('/platform-developer/provision', { method: 'POST' }),
+    me: () => request<any>('/platform-developer/me'),
+    changePassword: (passwords: {
+      currentPassword: string;
+      newPassword: string;
+      confirmPassword: string;
+    }) =>
+      request<{ token: string; user: any }>('/platform-developer/change-password', {
+        method: 'POST',
+        body: JSON.stringify(passwords),
+      }),
+  },
+
+  // Public college branding configuration (KSRCE active college).
+  college: {
+    config: () => request<any>('/platform-developer/college-config'),
+    themePresets: () => request<any>('/platform-developer/theme-presets'),
+    updateConfig: (payload: {
+      collegeName?: string;
+      collegeShortName?: string;
+      collegeAddress?: string | null;
+      collegeWebsite?: string | null;
+      universityAffiliation?: string | null;
+      contactEmail?: string | null;
+      contactPhone?: string | null;
+      browserTitle?: string | null;
+      faviconUrl?: string | null;
+      logoUrl?: string | null;
+      theme?: {
+        primaryColor: string;
+        secondaryColor: string;
+        accentColor: string;
+        backgroundColor: string;
+        surfaceColor: string;
+        textColor: string;
+      };
+      isActive?: boolean;
+    }) =>
+      request<any>('/platform-developer/college-config', {
+        method: 'PUT',
+        body: JSON.stringify(payload),
+      }),
+    validateColors: (colors: {
+      primaryColor?: string;
+      secondaryColor?: string;
+      accentColor?: string;
+      backgroundColor?: string;
+      surfaceColor?: string;
+      textColor?: string;
+    }) =>
+      request<{ valid: boolean; errors: Record<string, string> }>(
+        '/platform-developer/college-config/validate-colors',
+        {
+          method: 'POST',
+          body: JSON.stringify(colors),
+        }
+      ),
+  },
+
+  // Admin Master Excel Exports (template-aligned .xlsx workbooks, Admin/Director only).
+  adminExcelExport: {
+    students: (params?: { search?: string; departmentId?: string; batchId?: string; isActive?: boolean }) => {
+      const q = new URLSearchParams();
+      if (params?.search) q.set('search', params.search);
+      if (params?.departmentId) q.set('departmentId', params.departmentId);
+      if (params?.batchId) q.set('batchId', params.batchId);
+      if (typeof params?.isActive === 'boolean') q.set('isActive', String(params.isActive));
+      const qs = q.toString();
+      return downloadExcelExportWithMeta(
+        `${API_BASE}/admin/export/students${qs ? `?${qs}` : ''}`,
+        `KSRCE_Students_${localDateStamp()}.xlsx`
+      );
+    },
+    faculty: (params?: { search?: string; departmentId?: string }) => {
+      const q = new URLSearchParams();
+      if (params?.search) q.set('search', params.search);
+      if (params?.departmentId) q.set('departmentId', params.departmentId);
+      const qs = q.toString();
+      return downloadExcelExportWithMeta(
+        `${API_BASE}/admin/export/faculty${qs ? `?${qs}` : ''}`,
+        `KSRCE_Faculty_${localDateStamp()}.xlsx`
+      );
+    },
+    mentors: (params?: { search?: string; departmentId?: string }) => {
+      const q = new URLSearchParams();
+      if (params?.search) q.set('search', params.search);
+      if (params?.departmentId) q.set('departmentId', params.departmentId);
+      const qs = q.toString();
+      return downloadExcelExportWithMeta(
+        `${API_BASE}/admin/export/mentors${qs ? `?${qs}` : ''}`,
+        `KSRCE_Mentors_${localDateStamp()}.xlsx`
+      );
+    },
+    facultyAndMentors: (params?: { search?: string; departmentId?: string }) => {
+      const q = new URLSearchParams();
+      if (params?.search) q.set('search', params.search);
+      if (params?.departmentId) q.set('departmentId', params.departmentId);
+      const qs = q.toString();
+      return downloadExcelExportWithMeta(
+        `${API_BASE}/admin/export/faculty-and-mentors${qs ? `?${qs}` : ''}`,
+        `KSRCE_Faculty_And_Mentors_${localDateStamp()}.xlsx`
+      );
+    },
   },
 };
 

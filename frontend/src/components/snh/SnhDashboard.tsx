@@ -37,7 +37,7 @@ import { SnhViewMenteesModal } from './SnhViewMenteesModal';
 import { SnhRecordModal } from './SnhRecordModal';
 
 interface SnhDashboardProps {
-  role: 'ADMIN' | 'PRINCIPAL' | 'HOD';
+  role: 'ADMIN' | 'PRINCIPAL' | 'HOD' | 'DIRECTOR';
 }
 
 type TabKey = 'overview' | 'mentors' | 'students' | 'records';
@@ -46,7 +46,8 @@ export const SnhDashboard: React.FC<SnhDashboardProps> = ({ role }) => {
   const toast = useToast();
   const { user } = useAuth();
   const effectiveRole = user?.role || role;
-  const isAdmin = effectiveRole === 'ADMIN';
+  // Directors hold the same SNH allocation/record capabilities as Admin.
+  const isAdmin = effectiveRole === 'ADMIN' || effectiveRole === 'DIRECTOR';
 
   const [activeTab, setActiveTab] = useState<TabKey>('overview');
   const [loading, setLoading] = useState(true);

@@ -19,12 +19,14 @@ import { useNotifications } from '../../context/NotificationContext';
 import { HodPlacementPanel } from '../../components/placement/HodPlacementPanel';
 import { LeaderboardView } from '../../components/leaderboard/LeaderboardView';
 import { StudentDetailsView } from '../common/StudentDetailsView';
+import { HodMarksManagement } from './HodMarksManagement';
 import { HodClassManagement } from './HodClassManagement';
 import { AdminSubjectManagement } from '../admin/AdminSubjectManagement';
 import { EarlyWarningDashboard } from '../../components/earlyWarning/EarlyWarningDashboard';
 import { FollowUpCenter } from '../../components/followUps/FollowUpCenter';
 import { GrowthPlanCenter } from '../../components/growthPlan/GrowthPlanCenter';
 import { PlacementReadinessView } from '../../components/placement/PlacementReadinessView';
+import { PlacementReadinessControlView } from '../../components/placement/PlacementReadinessControlView';
 import { CertificateCenter } from '../../components/certificates/CertificateCenter';
 import { MentorCopilot } from '../../components/ai/MentorCopilot';
 import { InstitutionAnalytics } from '../../components/analytics/InstitutionAnalytics';
@@ -612,6 +614,10 @@ export const HodDashboard: React.FC<HodDashboardProps> = ({ currentTab, onSelect
   // by the API (a foreign-department student is a 403, never an empty success).
   if (currentTab === 'placement-readiness') {
     return <PlacementReadinessView />;
+  }
+
+  if (currentTab === 'placement-readiness-control') {
+    return <PlacementReadinessControlView />;
   }
 
   if (currentTab === 'certificates') {
@@ -1338,6 +1344,9 @@ export const HodDashboard: React.FC<HodDashboardProps> = ({ currentTab, onSelect
           loadData();
         }}
       />
+
+      {/* ============================ MARKS ============================ */}
+      {currentTab === 'marks' && <HodMarksManagement />}
 
       {/* ============================ CLASS MANAGEMENT ============================ */}
       {currentTab === 'class-management' && <HodClassManagement />}

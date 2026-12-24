@@ -10,6 +10,7 @@ import {
 import { useToast } from '../../context/ToastContext';
 import { useAuth } from '../../context/AuthContext';
 import { PageHeader } from '../common/PageHeader';
+import { StudentPicker } from '../common/StudentPicker';
 import { EmptyState } from '../common/EmptyState';
 import {
   ShieldAlert,
@@ -126,10 +127,6 @@ export const GrowthPlanCenter: React.FC = () => {
 
   const [showCreate, setShowCreate] = useState(false);
 
-  /** Staff roster for the drill-down picker; already role-scoped by the API. */
-  const [roster, setRoster] = useState<Array<{ id: string; label: string }> | null>(null);
-  const [rosterError, setRosterError] = useState<string | null>(null);
-
   const fetchId = useRef(0);
 
   // Debounce the free-text search so typing does not fire a request per keystroke.
@@ -143,37 +140,6 @@ export const GrowthPlanCenter: React.FC = () => {
 
   const scope = data?.scope;
   const canManage = Boolean(scope?.canManage);
-
-  // The roster endpoint is role-scoped on the server (mentor mentees, HOD
-  // department, Admin everyone), and is only needed by managing roles.
-  useEffect(() => {
-    if (!canManage) return;
-    let cancelled = false;
-    void (async () => {
-      try {
-        const res = await api.students.list({});
-        if (cancelled) return;
-        const rows: any[] = res.data?.students || [];
-        setRoster(
-          rows.map((s) => ({
-            id: String(s.id || s._id),
-            label: `${s.register_number || ''} — ${s.full_name || s.fullName || ''}`.replace(
-              /^ — /,
-              ''
-            ),
-          }))
-        );
-      } catch (err: any) {
-        if (cancelled) return;
-        setRosterError(
-          err instanceof ApiError ? err.message : err?.message || 'Could not load the student list.'
-        );
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [canManage]);
 
   const load = useCallback(async () => {
     const id = ++fetchId.current;
@@ -368,38 +334,22 @@ export const GrowthPlanCenter: React.FC = () => {
         </div>
       )}
 
-      {/* Drill-down to ONE student's plan (managing roles only). The roster is
-          role-scoped by the server; the chosen id is re-checked server-side. */}
-      {canManage && roster && (
+      {/* Drill-down to ONE student's plan (managing roles only) — server-side search & pagination. */}
+      {canManage && (
         <div className="ew-filters" role="search">
-          <label className="ew-search">
-            <Search size={15} aria-hidden="true" />
-            <select
-              className="ew-select"
+          <div style={{ flex: '1 1 360px', minWidth: 0 }}>
+            <StudentPicker
               value={studentId}
-              onChange={(e) => {
-                const v = e.target.value;
-                setStudentId(v);
-                setDrillName(
-                  v ? roster.find((s) => s.id === v)?.label || '' : ''
-                );
+              onChange={(nextId, nextLabel) => {
+                setStudentId(nextId);
+                setDrillName(nextId ? nextLabel : '');
                 setPage(1);
               }}
-              aria-label="Drill down to one student's growth plan"
-              disabled={Boolean(rosterError)}
-            >
-              <option value="">
-                {rosterError
-                  ? `Roster unavailable: ${rosterError}`
-                  : 'All students in your scope'}
-              </option>
-              {roster.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.label}
-                </option>
-              ))}
-            </select>
-          </label>
+              emptyOptionLabel="All students in your scope"
+              ariaLabel="Drill down to one student's growth plan"
+              variant="filter"
+            />
+          </div>
           {studentId && (
             <button
               type="button"
@@ -420,8 +370,6 @@ export const GrowthPlanCenter: React.FC = () => {
           scoped by the server — a mentor only receives their own mentees. */}
       {canManage && showCreate && data && (
         <CreateGoalForm
-          roster={roster}
-          rosterError={rosterError}
           onCreated={() => {
             setShowCreate(false);
             void load();
@@ -612,16 +560,12 @@ export const GrowthPlanCenter: React.FC = () => {
  * ------------------------------------------------------------------------ */
 
 interface CreateProps {
-  roster: Array<{ id: string; label: string }> | null;
-  rosterError: string | null;
   onCreated: () => void;
   onError: (message: string) => void;
   onSuccess: (message: string) => void;
 }
 
 const CreateGoalForm: React.FC<CreateProps> = ({
-  roster,
-  rosterError,
   onCreated,
   onError,
   onSuccess,
@@ -662,33 +606,19 @@ const CreateGoalForm: React.FC<CreateProps> = ({
   return (
     <form className="ew-card fu-create" onSubmit={submit} noValidate>
       <div className="fu-create-grid">
-        <label className="form-group" style={{ margin: 0 }}>
+        <div className="form-group" style={{ margin: 0 }}>
           <span className="form-label">
             Student <span className="required-star">*</span>
           </span>
-          {rosterError ? (
-            <span className="fu-create-hint" role="alert">
-              {rosterError}
-            </span>
-          ) : (
-            <select
-              className="form-control"
-              value={studentId}
-              onChange={(e) => setStudentId(e.target.value)}
-              disabled={roster === null}
-              required
-            >
-              <option value="">
-                {roster === null ? 'Loading students in your scope…' : 'Select a student…'}
-              </option>
-              {roster?.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.label}
-                </option>
-              ))}
-            </select>
-          )}
-        </label>
+          <StudentPicker
+            value={studentId}
+            onChange={(nextId) => setStudentId(nextId)}
+            emptyOptionLabel="Select a student…"
+            ariaLabel="Select a student"
+            variant="form"
+            required
+          />
+        </div>
 
         <label className="form-group" style={{ margin: 0 }}>
           <span className="form-label">

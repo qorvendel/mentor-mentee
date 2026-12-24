@@ -368,3 +368,107 @@
     transform: none;
   }
 }
+
+/* --------------------------------------------------- platform provider */
+
+.ab-page .ab-provider-section {
+  margin-top: 1.5rem;
+}
+
+.ab-page .ab-provider-header {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  flex-wrap: wrap;
+  margin-bottom: 1rem;
+}
+
+.ab-page .ab-provider-logo {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 56px;
+  height: 56px;
+  border-radius: 14px;
+  background: var(--surface);
+  color: #0b2545;
+  font-size: 1.5rem;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  flex-shrink: 0;
+}
+
+.ab-page .ab-provider-eyebrow {
+  color: var(--color-gold-300);
+  font-size: 0.72rem;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  margin: 0;
+}
+
+.ab-page .ab-provider-email {
+  color: #ffffff;
+  font-size: 0.92rem;
+  font-weight: 600;
+  text-decoration: underline;
+  text-decoration-color: rgba(212, 175, 55, 0.5);
+  text-underline-offset: 3px;
+}
+
+.ab-page .ab-provider-email:hover {
+  color: var(--color-gold-300);
+  text-decoration-color: var(--color-gold-300);
+}
+
+.ab-page .ab-provider-copy-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.5rem 0.9rem;
+  border-radius: 9px;
+  border: 1px solid rgba(255, 255, 255, 0.3);
+  background: rgba(255, 255, 255, 0.1);
+  color: #ffffff;
+  font-size: 0.78rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition:
+    background-color 160ms var(--ease-standard, ease),
+    border-color 160ms var(--ease-standard, ease),
+    color 160ms var(--ease-standard, ease);
+}
+
+.ab-page .ab-provider-copy-btn:hover {
+  background: var(--color-gold-50);
+  border-color: var(--color-gold-300);
+  color: #0b2545;
+}
+
+.ab-page .ab-provider-copy-btn:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring-shadow);
+}
+
+@media (max-width: 620px) {
+  .ab-page .ab-provider-header {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+
+  .ab-page .ab-provider-logo {
+    width: 48px;
+    height: 48px;
+    font-size: 1.35rem;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ab-page .ab-provider-copy-btn {
+    transition: none;
+  }
+
+  .ab-page .ab-provider-copy-btn:hover {
+    transform: none;
+  }
+}

@@ -190,6 +190,12 @@ export async function createAcademicEditRequest(req: AuthRequest, res: Response)
       status: 'PENDING',
     });
 
+    // Mark the semester as correction-pending so direct editing is blocked.
+    await AcademicRecord.findOneAndUpdate(
+      { student: student._id, semesterNumber },
+      { $set: { studentEditStatus: 'CORRECTION_PENDING' } }
+    );
+
     const mentor = await activeMentorUserId(student._id.toString());
     if (mentor) {
       await Notification.create({
@@ -403,6 +409,12 @@ export async function approveAcademicEditRequest(req: AuthRequest, res: Response
     editReq.approvedAt = new Date();
     await editReq.save();
 
+    // Mark the semester as correction-approved.
+    await AcademicRecord.findOneAndUpdate(
+      { student: student._id, semesterNumber: editReq.semesterNumber },
+      { $set: { studentEditStatus: 'CORRECTION_APPROVED' } }
+    );
+
     await Notification.create({
       user: student.user,
       title: 'Academic update approved',
@@ -473,6 +485,12 @@ export async function rejectAcademicEditRequest(req: AuthRequest, res: Response)
     editReq.rejectedAt = new Date();
     editReq.rejectionReason = rejectionReason;
     await editReq.save();
+
+    // Mark the semester as correction-rejected.
+    await AcademicRecord.findOneAndUpdate(
+      { student: student._id, semesterNumber: editReq.semesterNumber },
+      { $set: { studentEditStatus: 'CORRECTION_REJECTED' } }
+    );
 
     await Notification.create({
       user: student.user,

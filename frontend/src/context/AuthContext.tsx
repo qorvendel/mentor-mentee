@@ -4,10 +4,12 @@ import { api, getAuthToken, setAuthToken, removeAuthToken, AUTH_UNAUTHORIZED_EVE
 export interface User {
   id: string;
   username: string;
-  role: 'ADMIN' | 'HOD' | 'FACULTY' | 'STUDENT' | 'PRINCIPAL';
+  role: 'ADMIN' | 'HOD' | 'FACULTY' | 'STUDENT' | 'PRINCIPAL' | 'DIRECTOR' | 'GUEST' | 'PLATFORM_DEVELOPER';
   email: string;
   fullName: string;
   departmentId: string | null;
+  /** Institutional title for DIRECTOR accounts (e.g. Director, Dean). */
+  designation?: string | null;
   phoneNumber?: string;
   address?: string;
   facultyId?: string | null;
@@ -46,6 +48,7 @@ interface AuthContextType {
   isAuthenticated: boolean;
   isLoading: boolean;
   login: (credentials: { username: string; password: string }) => Promise<User>;
+  loginAsGuest: () => Promise<User>;
   logout: () => void | Promise<void>;
   refreshUser: () => Promise<void>;
   updateProfile: (profileData: any) => Promise<User>;
@@ -94,13 +97,26 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         setUser(normalized);
         setApiUserKey(normalized?.id || normalized?.username || '');
       } else {
-        logout();
+        // Unexpected non-error payload: clear local session without a network
+        // logout call (there is no valid session state to revoke here).
+        removeAuthToken();
+        setTokenState(null);
+        setUser(null);
+        setApiUserKey('');
+        invalidateApiCache();
       }
     } catch (err) {
       const statusCode = (err as { statusCode?: number })?.statusCode ?? 0;
       if (statusCode === 401 || statusCode === 403) {
-        logout();
+        // Server explicitly rejected the session — clear local auth state.
+        removeAuthToken();
+        setTokenState(null);
+        setUser(null);
+        setApiUserKey('');
+        invalidateApiCache();
       }
+      // Transient failures (network/5xx) keep the token so a reload or retry can
+      // recover without forcing the user to log in again.
     } finally {
       setIsLoading(false);
     }
@@ -114,14 +130,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   }, [token]);
 
-  const login = async (credentials: { username: string; password: string }): Promise<User> => {
-    // Deliberately does NOT toggle the app-wide `isLoading` gate. That gate swaps
-    // the entire tree for the boot screen (App.tsx), which unmounts the login page
-    // and discards its local `error` state — so a rejected sign-in showed no
-    // message at all. The login button keeps its own local loading state.
-    invalidateApiCache();
-    setApiUserKey('');
-    const res = await api.auth.login(credentials);
+  const applyAuthResult = (res: { success: boolean; data?: { token: string; user: User }; message?: string }, fallbackMessage: string): User => {
     if (res.success && res.data) {
       setAuthToken(res.data.token);
       setTokenState(res.data.token);
@@ -131,7 +140,25 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       invalidateApiCache();
       return normalized;
     }
-    throw new Error(res.message || 'Login failed.');
+    throw new Error(res.message || fallbackMessage);
+  };
+
+  const login = async (credentials: { username: string; password: string }): Promise<User> => {
+    // Deliberately does NOT toggle the app-wide `isLoading` gate. That gate swaps
+    // the entire tree for the boot screen (App.tsx), which unmounts the login page
+    // and discards its local `error` state — so a rejected sign-in showed no
+    // message at all. The login button keeps its own local loading state.
+    invalidateApiCache();
+    setApiUserKey('');
+    const res = await api.auth.login(credentials);
+    return applyAuthResult(res, 'Login failed.');
+  };
+
+  const loginAsGuest = async (): Promise<User> => {
+    invalidateApiCache();
+    setApiUserKey('');
+    const res = await api.auth.guestLogin();
+    return applyAuthResult(res, 'Guest login failed.');
   };
 
   const logout = async () => {
@@ -164,16 +191,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }): Promise<User> => {
     invalidateApiCache();
     const res = await api.auth.changePassword(passwords);
-    if (res.success && res.data) {
-      setAuthToken(res.data.token);
-      setTokenState(res.data.token);
-      const normalized = normalizeUser(res.data.user)!;
-      setUser(normalized);
-      setApiUserKey(normalized.id || normalized.username || '');
-      invalidateApiCache();
-      return normalized;
-    }
-    throw new Error(res.message || 'Password change failed.');
+    return applyAuthResult(res, 'Password change failed.');
   };
 
   const updateProfile = async (profileData: any): Promise<User> => {
@@ -211,6 +229,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       isAuthenticated: !!user,
       isLoading,
       login,
+      loginAsGuest,
       logout,
       refreshUser,
       updateProfile,

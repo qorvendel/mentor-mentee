@@ -306,6 +306,8 @@ export class LocalCollection {
 
   private records: LocalRecord[] | null = null;
   private loadError: Error | null = null;
+  /** Monotonic counter bumped on every in-memory mutation so derived indexes never go stale. */
+  private mutationVersion = 0;
 
   /**
    * Serialises mutations. Without this two interleaved read-modify-write cycles
@@ -426,6 +428,7 @@ export class LocalCollection {
       if (barrier) await barrier;
       const records = this.ensureLoaded();
       const result = mutator(records);
+      this.mutationVersion += 1;
       this.flush();
       return result;
     };
@@ -459,6 +462,11 @@ export class LocalCollection {
    */
   snapshot(): LocalRecord[] {
     return this.ensureLoaded();
+  }
+
+  /** Monotonic mutation version for invalidating derived read-only indexes. */
+  version(): number {
+    return this.mutationVersion;
   }
 
   byId(id: string): Promise<LocalRecord | null> {

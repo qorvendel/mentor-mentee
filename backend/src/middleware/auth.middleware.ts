@@ -172,6 +172,9 @@ const PASSWORD_CHANGE_ALLOWLIST = new Set<string>([
   '/auth/login',
   '/auth/me',
   '/auth/change-password',
+  // Allow logout so a must-change-password session can still be revoked/cleared
+  // server-side instead of being trapped by the password-change gate.
+  '/auth/logout',
 ]);
 
 export function enforcePasswordChange(req: AuthRequest, res: Response, next: NextFunction) {

@@ -161,7 +161,7 @@ function validateForm(form: FormState): Record<string, string> {
 export const AdminSubjectManagement: React.FC = () => {
   const toast = useToast();
   const { user } = useAuth();
-  const isAdmin = user?.role === 'ADMIN';
+  const isAdmin = user?.role === 'ADMIN' || user?.role === 'DIRECTOR';
   const isHod = user?.role === 'HOD';
   const subjectApi = useMemo(() => (isHod ? api.hod.subjects : api.admin.subjects), [isHod]);
 

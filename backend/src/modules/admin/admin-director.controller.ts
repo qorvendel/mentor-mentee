@@ -13,7 +13,8 @@
  *   - every handler re-checks that the caller is an Admin;
  *   - role is always written as DIRECTOR and cannot be changed through this API;
  *   - usernames and emails are globally unique, matching the login lookup;
- *   - every new Director gets the shared DEFAULT_DIRECTOR_PASSWORD (bcrypt
+ *   - every new Director gets a unique server-generated CSPRNG temporary
+ *     password (bcrypt hashed, mustChangePassword=true, returned once);
  *     hashed, never stored in plain text) and must change it at first login;
  *   - status changes and password resets revoke the target's existing sessions;
  *   - management actions and Director logins are written to the audit trail,
@@ -25,7 +26,8 @@ import { AuditLog, User } from '../../models/index.js';
 import { sendSuccess, sendError } from '../../utils/response.js';
 import { AuthRequest } from '../../middleware/auth.middleware.js';
 import { logAudit } from '../../middleware/audit.middleware.js';
-import { ROLES, DEFAULT_DIRECTOR_PASSWORD } from '../../config/constants.js';
+import { ROLES } from '../../config/constants.js';
+import { generateTemporaryPassword } from '../../utils/temporary-password.util.js';
 import { parseEmail, joinErrors } from '../../utils/validation.util.js';
 import { isValidId } from '../../services/localId.js';
 import { invalidateAllSessions } from '../../services/session-security.service.js';
@@ -200,9 +202,10 @@ export async function createDirector(req: AuthRequest, res: Response) {
     }
     const uName = explicitUsername || (await deriveUsername(mail.split('@')[0] || 'director'));
 
-    // Directors are always provisioned with the institution's shared default
+    // Each Director receives a unique cryptographically random temporary
     // password. It is bcrypt hashed here and never persisted in plain text.
-    const passwordHash = await bcrypt.hash(DEFAULT_DIRECTOR_PASSWORD, 10);
+    const temporaryPassword = generateTemporaryPassword();
+    const passwordHash = await bcrypt.hash(temporaryPassword, 10);
 
     const user: any = await User.create({
       username: uName,
@@ -231,9 +234,9 @@ export async function createDirector(req: AuthRequest, res: Response) {
     });
 
     const row = toDirectorRow(user);
-    // Always surfaced so the Admin can hand the documented default to the
-    // Director. It is not a one-time random value and is safe to show here.
-    row.temporaryPassword = DEFAULT_DIRECTOR_PASSWORD;
+    // Surfaced exactly once so the Admin can deliver the one-time credential
+    // out of band. It is never stored in plain text or written to audit logs.
+    row.temporaryPassword = temporaryPassword;
     return sendSuccess(res, row, 'Director account created successfully.', 201);
   } catch (err: any) {
     console.error('createDirector error:', err);
@@ -369,7 +372,7 @@ export async function setDirectorStatus(req: AuthRequest, res: Response) {
 
 /* -------------------------------------------------------- RESET PASSWORD */
 
-/** POST /api/admin/directors/:directorId/reset-password — restores the default. */
+/** POST /api/admin/directors/:directorId/reset-password — issues a new one-time password. */
 export async function resetDirectorPassword(req: AuthRequest, res: Response) {
   if (refuseUnlessAdmin(req, res)) return;
 
@@ -378,7 +381,8 @@ export async function resetDirectorPassword(req: AuthRequest, res: Response) {
     const user = await findDirector(directorId);
     if (!user) return sendError(res, 'Director account not found.', 404);
 
-    user.passwordHash = await bcrypt.hash(DEFAULT_DIRECTOR_PASSWORD, 10);
+    const temporaryPassword = generateTemporaryPassword();
+    user.passwordHash = await bcrypt.hash(temporaryPassword, 10);
     user.mustChangePassword = true;
     await user.save();
     await invalidateAllSessions(String(user._id));
@@ -393,11 +397,11 @@ export async function resetDirectorPassword(req: AuthRequest, res: Response) {
     });
 
     const row = toDirectorRow(user);
-    row.temporaryPassword = DEFAULT_DIRECTOR_PASSWORD;
+    row.temporaryPassword = temporaryPassword;
     return sendSuccess(
       res,
       row,
-      'Director password reset to the default password. It must be changed at next login.'
+      'Director password reset to a one-time temporary password. It must be changed at next login.'
     );
   } catch (err: any) {
     console.error('resetDirectorPassword error:', err);

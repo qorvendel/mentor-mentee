@@ -41,6 +41,7 @@ import { LeaderboardView } from '../../components/leaderboard/LeaderboardView';
 import { ExportCentre } from '../../components/reports/ExportCentre';
 import { SnhDashboard } from '../../components/snh/SnhDashboard';
 import { PrincipalInternalMarksView } from '../../components/marks/PrincipalInternalMarksView';
+import { PlacementReadinessControlView } from '../../components/placement/PlacementReadinessControlView';
 import { NotificationCentre } from '../../components/notifications/NotificationCentre';
 import {
   Activity,
@@ -70,6 +71,7 @@ import {
   UserCog,
   Users,
   Shuffle,
+  SlidersHorizontal,
 } from 'lucide-react';
 
 /**
@@ -110,6 +112,7 @@ const TABS = [
   { key: 'mentoring-early-warning', label: 'Slow Learners', icon: ShieldAlert },
   { key: 'mentoring-reports', label: 'Institutional Reports', icon: FileText },
   { key: 'internal-marks', label: 'Internal Assessment', icon: ClipboardList },
+  { key: 'placement-readiness-control', label: 'Placement Readiness Control', icon: SlidersHorizontal },
   { key: 'snh-overview', label: 'SNH Cross-Dept Overview', icon: Shuffle },
   { key: 'notifications', label: 'System Notifications', icon: Bell },
 ] as const;
@@ -148,6 +151,7 @@ export const PrincipalDashboard: React.FC<PrincipalDashboardProps> = ({
     currentTab.startsWith('mentoring-') ||
     currentTab === 'snh-overview' ||
     currentTab === 'internal-marks' ||
+    currentTab === 'placement-readiness-control' ||
     currentTab === 'notifications'
       ? currentTab
       : DEFAULT_TAB;
@@ -329,6 +333,15 @@ export const PrincipalDashboard: React.FC<PrincipalDashboardProps> = ({
       <div className="pd-root">
         {tabBar}
         <SnhDashboard role="PRINCIPAL" />
+      </div>
+    );
+  }
+
+  if (activeTab === 'placement-readiness-control') {
+    return (
+      <div className="pd-root">
+        {tabBar}
+        <PlacementReadinessControlView />
       </div>
     );
   }

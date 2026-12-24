@@ -28,6 +28,7 @@ import {
 import { notificationDedupeKey } from '../../models/Notification.model.js';
 import { describeMeetingDate, formatMeetingDate } from '../../utils/meetingDate.util.js';
 import { toIdString } from '../../utils/access.util.js';
+import { escapeHtml, sendEmail } from '../../services/email.service.js';
 
 const AUTO_MEETING_TYPES = [
   'MEETING_TODAY_SATURDAY',
@@ -52,7 +53,64 @@ export interface IMeetingSyncResult {
   skippedNoMeeting: number;
 }
 
-export async function syncMeetingNotifications(): Promise<IMeetingSyncResult> {
+/**
+ * Serialize meeting notification sweeps in-process so a scheduled tick and a
+ * manual trigger (or rapid back-to-back calls) never race to insert duplicate
+ * `dedupeKey` records for the same recipient + meeting.
+ */
+let syncQueue: Promise<void> = Promise.resolve();
+
+function isDedupeKeyCollision(err: unknown): boolean {
+  const msg = err instanceof Error ? err.message : String(err ?? '');
+  return /dedupeKey.*unique|duplicate key.*dedupeKey|E11000.*dedupeKey/i.test(msg);
+}
+
+async function createOrUpdateByDedupeKey(input: {
+  user: string;
+  title: string;
+  message: string;
+  type: string;
+  relatedEntityId: string;
+  dedupeKey?: string;
+}): Promise<{ outcome: 'created' | 'updated'; changed: boolean }> {
+  try {
+    await Notification.create({
+      user: input.user,
+      title: input.title,
+      message: input.message,
+      type: input.type,
+      relatedEntity: 'MEETING',
+      relatedEntityId: input.relatedEntityId,
+      dedupeKey: input.dedupeKey,
+    });
+    return { outcome: 'created', changed: true };
+  } catch (err) {
+    if (!input.dedupeKey || !isDedupeKeyCollision(err)) throw err;
+    const existing = await Notification.findOne({ dedupeKey: input.dedupeKey });
+    if (!existing) throw err;
+    const changed =
+      existing.title !== input.title ||
+      existing.message !== input.message ||
+      existing.type !== input.type;
+    existing.title = input.title;
+    existing.message = input.message;
+    existing.type = input.type;
+    if (changed) existing.isRead = false;
+    await existing.save();
+    return { outcome: 'updated', changed };
+  }
+}
+
+export function syncMeetingNotifications(): Promise<IMeetingSyncResult> {
+  const task = syncQueue.then(() => runSyncMeetingNotifications());
+  syncQueue = task.then(
+    () => undefined,
+    () => undefined
+  );
+  return task;
+}
+
+async function runSyncMeetingNotifications(): Promise<IMeetingSyncResult> {
   const settings = await SystemSetting.find({
     key: { $in: ['saturday_meeting_time', 'saturday_meeting_location'] },
   });
@@ -183,6 +241,26 @@ export async function syncMeetingNotifications(): Promise<IMeetingSyncResult> {
       (await Notification.findOne({ ...staleFilter, user: mentorUserId })) ||
       (mentorKey ? await Notification.findOne({ dedupeKey: mentorKey }) : null);
 
+    const studentEmail = typeof student?.email === 'string' ? student.email.trim() : '';
+    const mentorEmail = typeof mentorUser?.email === 'string' ? mentorUser.email.trim() : '';
+
+    const sendMeetingEmail = async (to: string, title: string, body: string) => {
+      if (!to) return;
+      const subject = `${title} - KSRCE Mentor-Mentee System`;
+      const text = `${body}\n\nThis is an in-app notification email from the Digital Mentor-Mentee Management System.`;
+      const html = `
+        <div style="font-family:Arial,sans-serif;line-height:1.5;color:#1f2937;">
+          <h2 style="margin:0 0 12px;">${escapeHtml(title)}</h2>
+          <p>${escapeHtml(body)}</p>
+          <p style="margin-top:16px;color:#6b7280;font-size:12px;">This is an automated notification from the Digital Mentor-Mentee Management System.</p>
+        </div>`;
+      try {
+        await sendEmail({ to, subject, text, html });
+      } catch (err) {
+        console.error('[email] Meeting reminder delivery failed.', err);
+      }
+    };
+
     if (existingStudent) {
       // Only re-alert when the notice content actually changed. Resetting
       // `isRead` unconditionally would make the hourly scheduler mark a
@@ -198,17 +276,19 @@ export async function syncMeetingNotifications(): Promise<IMeetingSyncResult> {
       if (changed) existingStudent.isRead = false;
       await existingStudent.save();
       updatedCount++;
+      if (changed) await sendMeetingEmail(studentEmail, label.title, studentBody);
     } else {
-      await Notification.create({
+      const result = await createOrUpdateByDedupeKey({
         user: studentUserId,
         title: label.title,
         message: studentBody,
         type: noticeType,
-        relatedEntity: 'MEETING',
         relatedEntityId: meetingId,
         dedupeKey: studentKey || undefined,
       });
-      createdCount++;
+      if (result.outcome === 'created') createdCount++;
+      else updatedCount++;
+      if (result.changed) await sendMeetingEmail(studentEmail, label.title, studentBody);
     }
 
     if (existingMentor) {
@@ -223,17 +303,19 @@ export async function syncMeetingNotifications(): Promise<IMeetingSyncResult> {
       if (mentorChanged) existingMentor.isRead = false;
       await existingMentor.save();
       updatedCount++;
+      if (mentorChanged) await sendMeetingEmail(mentorEmail, label.title, mentorBody);
     } else {
-      await Notification.create({
+      const result = await createOrUpdateByDedupeKey({
         user: mentorUserId,
         title: label.title,
         message: mentorBody,
         type: noticeType,
-        relatedEntity: 'MEETING',
         relatedEntityId: meetingId,
         dedupeKey: mentorKey || undefined,
       });
-      createdCount++;
+      if (result.outcome === 'created') createdCount++;
+      else updatedCount++;
+      if (result.changed) await sendMeetingEmail(mentorEmail, label.title, mentorBody);
     }
 
     // `dateText` is intentionally resolved above so the formatter stays the one

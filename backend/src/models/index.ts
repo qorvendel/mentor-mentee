@@ -41,5 +41,6 @@ export * from './PasswordResetHistory.model.js';
 export * from './Announcement.model.js';
 export * from './Certificate.model.js';
 export * from './UploadedFileMetadata.model.js';
+export * from './CollegeConfig.model.js';
 
 

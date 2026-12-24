@@ -48,8 +48,19 @@ const FIRST_EMAIL = 'director.one@ksrce.test';
 const SECOND_EMAIL = 'director.two@ksrce.test';
 const FIRST_PASSWORD = 'FirstDirector@123';
 const SECOND_PASSWORD = 'SecondDirector@123';
-const DEFAULT_DIRECTOR_PASSWORD = 'password@123';
 const BCRYPT_RE = /^\$2[aby]\$\d{2}\$/;
+
+function isStrongTemporaryPassword(value: string | undefined): boolean {
+  return (
+    typeof value === 'string' &&
+    value.length >= 12 &&
+    /[A-Z]/.test(value) &&
+    /[a-z]/.test(value) &&
+    /[0-9]/.test(value) &&
+    /[^A-Za-z0-9]/.test(value) &&
+    value.toLowerCase() !== 'password@123'
+  );
+}
 
 const checks: Array<{ name: string; ok: boolean }> = [];
 function check(name: string, ok: boolean): void {
@@ -129,8 +140,8 @@ async function run(): Promise<void> {
   check('admin: create first Director succeeds (201)', createFirst.status === 201);
   const firstRow = createFirst.body?.data;
   const firstTemp = firstRow?.temporaryPassword as string | undefined;
-  check('admin: first Director is assigned the default password',
-    firstTemp === DEFAULT_DIRECTOR_PASSWORD);
+  check('admin: first Director receives a strong one-time temporary password',
+    isStrongTemporaryPassword(firstTemp));
   check('create: first Director designation persisted', firstRow?.designation === 'Director of Academics');
 
   const createSecond = await http('POST', '/api/admin/directors', {
@@ -140,20 +151,23 @@ async function run(): Promise<void> {
   check('admin: create second Director succeeds (201)', createSecond.status === 201);
   const secondRow = createSecond.body?.data;
   const secondTemp = secondRow?.temporaryPassword as string | undefined;
-  check('admin: second Director also gets the same default password',
-    secondTemp === DEFAULT_DIRECTOR_PASSWORD);
+  check('admin: second Director receives a distinct strong one-time temporary password',
+    isStrongTemporaryPassword(secondTemp) && secondTemp !== firstTemp);
   check('create: default designation is Director', secondRow?.designation === 'Director');
 
   const directorCount = await User.countDocuments({ role: 'DIRECTOR' });
   check('storage: exactly two independent DIRECTOR user rows', directorCount === 2);
 
-  for (const [label, row] of [['first', firstRow], ['second', secondRow]] as const) {
+  for (const [label, row, expectedTemp] of [
+    ['first', firstRow, firstTemp!],
+    ['second', secondRow, secondTemp!],
+  ] as const) {
     const stored: any = await User.findById(row.id);
     check(`${label}: password stored as bcrypt hash`, BCRYPT_RE.test(stored?.passwordHash || ''));
-    check(`${label}: stored hash matches the default password`,
-      bcrypt.compareSync(DEFAULT_DIRECTOR_PASSWORD, stored?.passwordHash || ''));
-    check(`${label}: default password is never stored in plain text`,
-      stored?.passwordHash !== DEFAULT_DIRECTOR_PASSWORD);
+    check(`${label}: stored hash matches the issued temporary password`,
+      bcrypt.compareSync(expectedTemp, stored?.passwordHash || ''));
+    check(`${label}: temporary password is never stored in plain text`,
+      stored?.passwordHash !== expectedTemp);
     check(`${label}: mandatory password change flagged`, stored?.mustChangePassword === true);
     check(`${label}: role is DIRECTOR`, stored?.role === 'DIRECTOR');
   }
@@ -307,7 +321,8 @@ async function run(): Promise<void> {
   });
   check('admin: reset second Director password succeeds', resetSecond.status === 200);
   const resetTemp = resetSecond.body?.data?.temporaryPassword as string | undefined;
-  check('reset: restores the default password', resetTemp === DEFAULT_DIRECTOR_PASSWORD);
+  check('reset: issues a new strong one-time temporary password',
+    isStrongTemporaryPassword(resetTemp) && resetTemp !== secondTemp && resetTemp !== SECOND_PASSWORD);
   check('reset: second Director old password rejected',
     (await login(secondRow.username, SECOND_PASSWORD)).status === 401);
   const resetLogin = await login(secondRow.username, resetTemp!);
@@ -326,8 +341,11 @@ async function run(): Promise<void> {
     entries.some((e) => e.action === 'CREATE_DIRECTOR'));
   check('activity: LOGIN recorded for the target',
     entries.some((e) => e.action === 'LOGIN'));
-  check('activity: no default password appears in the log',
-    !entries.some((e) => JSON.stringify(e).includes(DEFAULT_DIRECTOR_PASSWORD)));
+  check('activity: no temporary password appears in the log',
+    !entries.some((e) => {
+      const json = JSON.stringify(e);
+      return json.includes(firstTemp!) || json.includes(secondTemp!) || json.includes(resetTemp!);
+    }));
 
   // ── 8. Other roles gain nothing from Director Management ─────────────────
   const { Department } = await import('../models/index.js');

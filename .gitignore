@@ -30,6 +30,7 @@ build/
 # Uploaded Files & User Media
 # TEMPORARY LOCAL FILE STORAGE: uploads live in backend/storage/uploads/.
 backend/storage/uploads/
+backend/storage/google-drive/
 backend/uploads/
 
 # Logs & Temporary files

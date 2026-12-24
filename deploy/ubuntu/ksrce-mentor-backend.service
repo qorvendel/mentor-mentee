@@ -1,0 +1,38 @@
+# systemd unit alternative to PM2 for Ubuntu Server 24.04 LTS.
+# Runs EXACTLY ONE backend instance (required while JSON storage is active).
+# Install: sudo cp deploy/ubuntu/ksrce-mentor-backend.service /etc/systemd/system/
+#          sudo systemctl daemon-reload && sudo systemctl enable --now ksrce-mentor-backend
+
+[Unit]
+Description=KSRCE Digital Mentor-Mentee Backend API (Single Writer)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=ksrce
+Group=ksrce
+WorkingDirectory=/opt/ksrce-mentor/backend
+EnvironmentFile=/etc/ksrce-mentor/backend.env
+Environment=NODE_ENV=production
+ExecStart=/usr/bin/node --max-old-space-size=2048 dist/index.js
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=60
+KillSignal=SIGTERM
+
+# Hardening — keep persistent data, uploads, backups, and logs writable only
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/srv/ksrce-mentor/data /srv/ksrce-mentor/uploads /srv/ksrce-mentor/backups /var/log/ksrce-mentor
+
+# Limit memory safely on 16 GB host (adjust if MongoDB shares the same VM)
+MemoryMax=3G
+
+StandardOutput=append:/var/log/ksrce-mentor/backend-out.log
+StandardError=append:/var/log/ksrce-mentor/backend-error.log
+
+[Install]
+WantedBy=multi-user.target

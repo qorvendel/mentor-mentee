@@ -31,6 +31,7 @@ import {
   approveAcademicEditRequest,
   rejectAcademicEditRequest,
 } from './academic-edit-request.controller.js';
+import { updateSemesterRemarks } from './student-one-time-edit.controller.js';
 import { authenticate } from '../../middleware/auth.middleware.js';
 import { authorize, authorizeExact } from '../../middleware/rbac.middleware.js';
 import { ROLES } from '../../config/constants.js';
@@ -63,6 +64,16 @@ router.patch(
   '/academic-edit-request/:id/reject',
   authorize(ROLES.FACULTY, ROLES.HOD, ROLES.ADMIN),
   rejectAcademicEditRequest
+);
+
+// ---------------------------------------------------------------------------
+// Student One-Time Semester Edit (remarks only)
+// ---------------------------------------------------------------------------
+router.patch(
+  '/:id/semester/:semesterNumber/one-time-edit',
+  authenticate,
+  authorizeExact(ROLES.STUDENT),
+  updateSemesterRemarks
 );
 
 // ---------------------------------------------------------------------------

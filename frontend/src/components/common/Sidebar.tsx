@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { useFeatureFlags } from '../../context/FeatureFlagsContext';
 import { api } from '../../api/client';
@@ -39,6 +40,12 @@ import {
   Target,
   Bot,
   Shuffle,
+  SlidersHorizontal,
+  KeyRound,
+  Palette,
+  Layers,
+  RefreshCcw,
+  Monitor,
   type LucideIcon,
 } from 'lucide-react';
 
@@ -68,8 +75,7 @@ interface NavSection {
  * Every key below is a real tab handled by the matching dashboard; nothing new is
  * invented, and nothing existing is removed.
  */
-const NAV_BY_ROLE: Record<string, NavSection[]> = {
-  ADMIN: [
+const ADMIN_NAV_SECTIONS: NavSection[] = [
     {
       label: 'MAIN',
       items: [{ key: 'overview', label: 'Admin Dashboard', icon: LayoutDashboard }],
@@ -78,10 +84,11 @@ const NAV_BY_ROLE: Record<string, NavSection[]> = {
       label: 'MANAGEMENT',
       items: [
         { key: 'hod-management', label: 'HOD Management', icon: UserCog },
-        { key: 'principal-management', label: 'Principal Management', icon: ShieldCheck },
+        { key: 'director-management', label: 'Director Management', icon: ShieldCheck },
         { key: 'faculty', label: 'Faculty / Mentors', icon: Users },
         { key: 'students', label: 'Students Master', icon: GraduationCap },
         { key: 'identity-requests', label: 'Identity Edit Requests', icon: FileCheck },
+        { key: 'password-reset-requests', label: 'Password Reset Requests', icon: KeyRound },
         { key: 'assignment', label: 'Mentor Assignment', icon: UserCheck },
         { key: 'reassignment', label: 'Mentor Reassignment', icon: UserCog },
         { key: 'snh-management', label: 'SNH Cross-Dept Mentoring', icon: Shuffle },
@@ -92,6 +99,7 @@ const NAV_BY_ROLE: Record<string, NavSection[]> = {
       items: [
         { key: 'internal-marks', label: 'Internal Marks', icon: ClipboardList },
         { key: 'subjects', label: 'Subject Management', icon: BookOpen },
+        { key: 'placement-readiness-control', label: 'Placement Readiness Control', icon: SlidersHorizontal },
       ],
     },
     {
@@ -113,7 +121,26 @@ const NAV_BY_ROLE: Record<string, NavSection[]> = {
         { key: 'saturday-settings', label: 'System Settings', icon: Settings },
       ],
     },
-  ],
+];
+
+/**
+ * Directors share the Admin operational surface. The only exception is Director
+ * account management, which remains strictly Admin-only.
+ */
+const DIRECTOR_NAV_SECTIONS: NavSection[] = ADMIN_NAV_SECTIONS
+  .map((section) => ({
+    ...section,
+    items: section.items
+      .filter((item) => item.key !== 'director-management' && item.key !== 'password-reset-requests')
+      .map((item) =>
+        item.key === 'overview' ? { ...item, label: 'Director Dashboard' } : item
+      ),
+  }))
+  .filter((section) => section.items.length > 0);
+
+const NAV_BY_ROLE: Record<string, NavSection[]> = {
+  ADMIN: ADMIN_NAV_SECTIONS,
+  DIRECTOR: DIRECTOR_NAV_SECTIONS,
   PRINCIPAL: [
     {
       label: 'MAIN',
@@ -130,6 +157,7 @@ const NAV_BY_ROLE: Record<string, NavSection[]> = {
         { key: 'mentoring-early-warning', label: 'Slow Learners', icon: ShieldAlert },
         { key: 'mentoring-reports', label: 'Institutional Reports', icon: FileText },
         { key: 'internal-marks', label: 'Internal Assessment', icon: ClipboardList },
+        { key: 'placement-readiness-control', label: 'Placement Readiness Control', icon: SlidersHorizontal },
         { key: 'snh-overview', label: 'SNH Cross-Dept Overview', icon: Shuffle },
         { key: 'notifications', label: 'System Notifications', icon: Bell },
       ],
@@ -166,6 +194,7 @@ const NAV_BY_ROLE: Record<string, NavSection[]> = {
         { key: 'analytics', label: 'Department Analytics', icon: PieChart },
         { key: 'placement', label: 'Placement Monitoring', icon: Briefcase },
         { key: 'placement-readiness', label: 'Placement Readiness', icon: ListChecks },
+        { key: 'placement-readiness-control', label: 'Placement Readiness Control', icon: SlidersHorizontal },
         { key: 'certificates', label: 'Certificates', icon: Award },
         { key: 'leaderboard', label: 'Achievement Leaderboard', icon: Trophy },
       ],
@@ -225,6 +254,7 @@ const NAV_BY_ROLE: Record<string, NavSection[]> = {
       items: [
         { key: 'overview', label: 'My Dashboard', icon: LayoutDashboard },
         { key: 'profile', label: 'My Profile', icon: User },
+        { key: 'password-reset-status', label: 'Password Reset Status', icon: KeyRound },
       ],
     },
     {
@@ -262,6 +292,29 @@ const NAV_BY_ROLE: Record<string, NavSection[]> = {
       ],
     },
   ],
+  GUEST: [
+    {
+      label: 'DEMO',
+      items: [
+        { key: 'overview', label: 'Guest Dashboard', icon: LayoutDashboard },
+      ],
+    },
+  ],
+  PLATFORM_DEVELOPER: [
+    {
+      label: 'PLATFORM',
+      items: [
+        { key: 'overview', label: 'Developer Dashboard', icon: LayoutDashboard },
+        { key: 'identity', label: 'Platform Identity', icon: ShieldCheck },
+        { key: 'branding', label: 'College Branding', icon: Building2 },
+        { key: 'logo', label: 'Logo Management', icon: FileText },
+        { key: 'colors', label: 'Color & Template', icon: Palette },
+        { key: 'theme', label: 'Theme Preview', icon: Layers },
+        { key: 'college', label: 'College Configuration', icon: Monitor },
+        { key: 'deployment', label: 'Future Deployment', icon: RefreshCcw },
+      ],
+    },
+  ],
 };
 
 const COLLAPSE_KEY = 'ksrce_sidebar_collapsed';
@@ -295,6 +348,7 @@ export const isFiveDomainNavKey = (tab: string): boolean => FIVE_DOMAIN_NAV_KEYS
 
 export const Sidebar: React.FC<SidebarProps> = ({ currentTab, onSelectTab, isOpen = false, onClose }) => {
   const { user, logout } = useAuth();
+  const navigate = useNavigate();
   const { fiveDomainMentoringEnabled } = useFeatureFlags();
   const [collapsed, setCollapsed] = useState<boolean>(() => {
     try {
@@ -391,7 +445,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ currentTab, onSelectTab, isOpe
     .map((sec) => ({
       ...sec,
       items: sec.items.filter((item) => {
-        if (item.key === 'growth-plans' && role !== 'ADMIN' && !growthPlanEnabled) {
+        if (item.key === 'growth-plans' && role !== 'ADMIN' && role !== 'DIRECTOR' && !growthPlanEnabled) {
           return false;
         }
         if (!fiveDomainMentoringEnabled && isFiveDomainNavKey(item.key)) {
@@ -405,9 +459,12 @@ export const Sidebar: React.FC<SidebarProps> = ({ currentTab, onSelectTab, isOpe
   const roleLabels: Record<string, string> = {
     ADMIN: 'Administrator',
     PRINCIPAL: 'Principal',
+    DIRECTOR: 'Director',
     HOD: 'Head of Department',
     FACULTY: 'Faculty Mentor',
     STUDENT: 'Student',
+    GUEST: 'Guest Demo',
+    PLATFORM_DEVELOPER: 'Platform Developer',
   };
 
   // Display the authenticated account's own identity. Multiple Principal
@@ -484,9 +541,10 @@ export const Sidebar: React.FC<SidebarProps> = ({ currentTab, onSelectTab, isOpe
           </div>
           <button
             type="button"
-            onClick={() => {
+            onClick={async () => {
               if (onClose) onClose();
-              logout();
+              await logout();
+              navigate('/login', { replace: true });
             }}
             className="btn btn-danger btn-block"
             style={{ fontWeight: 600 }}

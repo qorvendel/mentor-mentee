@@ -112,6 +112,20 @@ const AcademicRecordSchema = new Schema<IAcademicRecord>(
       default: '',
       trim: true,
     },
+    /**
+     * One-time student editing state per semester.
+     * NOT_EDITED: first edit not yet used.
+     * EDITED_AND_LOCKED: one-time edit completed, student cannot edit directly again.
+     * CORRECTION_PENDING: correction request submitted, awaiting review.
+     * CORRECTION_APPROVED: correction approved, record updated.
+     * CORRECTION_REJECTED: correction rejected, original value preserved.
+     */
+    studentEditStatus: {
+      type: String,
+      enum: ['NOT_EDITED', 'EDITED_AND_LOCKED', 'CORRECTION_PENDING', 'CORRECTION_APPROVED', 'CORRECTION_REJECTED'],
+      default: 'NOT_EDITED',
+      index: true,
+    },
   },
   {
     timestamps: true,

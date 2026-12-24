@@ -3,6 +3,7 @@ import {
   Student,
   MentorAssignment,
   Notification,
+  User,
 } from '../../models/index.js';
 import {
   ACTION_STATUS_LABEL,
@@ -19,6 +20,7 @@ import {
   parseMeetingDate,
   startOfToday,
 } from '../../utils/meetingDate.util.js';
+import { escapeHtml, sendEmail } from '../../services/email.service.js';
 
 /**
  * SMART FOLLOW-UP ENGINE — derived urgency + idempotent reminder notifications
@@ -231,6 +233,38 @@ export async function syncFollowUpNotifications(
     processedCount: 0,
   };
 
+  const userEmailCache = new Map<string, string>();
+  const emailForUser = async (userId: string): Promise<string> => {
+    if (!userId) return '';
+    if (userEmailCache.has(userId)) return userEmailCache.get(userId) || '';
+    try {
+      const u: any = await User.findById(userId);
+      const email = typeof u?.email === 'string' ? u.email.trim() : '';
+      userEmailCache.set(userId, email);
+      return email;
+    } catch {
+      userEmailCache.set(userId, '');
+      return '';
+    }
+  };
+  const sendFollowUpEmail = async (userId: string, title: string, body: string) => {
+    try {
+      const to = await emailForUser(userId);
+      if (!to) return;
+      const subject = `${title} - KSRCE Mentor-Mentee System`;
+      const text = `${body}\n\nThis is an in-app notification email from the Digital Mentor-Mentee Management System.`;
+      const html = `
+        <div style="font-family:Arial,sans-serif;line-height:1.5;color:#1f2937;">
+          <h2 style="margin:0 0 12px;">${escapeHtml(title)}</h2>
+          <p>${escapeHtml(body)}</p>
+          <p style="margin-top:16px;color:#6b7280;font-size:12px;">This is an automated notification from the Digital Mentor-Mentee Management System.</p>
+        </div>`;
+      await sendEmail({ to, subject, text, html });
+    } catch (err) {
+      console.error('[email] Follow-up reminder delivery failed.', err);
+    }
+  };
+
   // Every reminder this module ever generated (both phases).
   const noticeFilter: Record<string, any> = {
     relatedEntity: 'FOLLOW_UP',
@@ -347,7 +381,10 @@ export async function syncFollowUpNotifications(
             },
           }
         );
-        if (changed) result.updatedCount++;
+        if (changed) {
+          result.updatedCount++;
+          await sendFollowUpEmail(recipient, wording.title, wording.message);
+        }
       }
     } else {
       await Notification.create({
@@ -360,6 +397,7 @@ export async function syncFollowUpNotifications(
         dedupeKey: notificationDedupeKey(recipient, wording.type, 'FOLLOW_UP', itemId) || undefined,
       });
       result.createdCount++;
+      await sendFollowUpEmail(recipient, wording.title, wording.message);
     }
   }
 

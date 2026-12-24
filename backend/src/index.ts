@@ -8,6 +8,7 @@ import { warmUpLexicon } from './modules/grammar/vocabulary/lexicon.js';
 import { authenticate, enforcePasswordChange, enforceGuestReadOnly } from './middleware/auth.middleware.js';
 import { serveLegacyUpload, UPLOADS_DIR } from './modules/documents/document.controller.js';
 import { buildCorsOptions, resolveTrustProxy, isProduction } from './config/security.js';
+import { gzipCompression } from './middleware/compression.middleware.js';
 import { enforceProductionConfig } from './config/production-config.js';
 import { apiRateLimit } from './middleware/api-rate-limit.middleware.js';
 import {
@@ -28,6 +29,8 @@ import {
 
 import authRoutes from './modules/auth/auth.routes.js';
 import passwordResetRoutes from './modules/password-reset/password-reset.routes.js';
+import maintenanceRoutes from './modules/maintenance/maintenance.routes.js';
+import { enforceMaintenance } from './middleware/maintenance.middleware.js';
 import adminRoutes from './modules/admin/admin.routes.js';
 import adminOverviewRoutes from './modules/admin/admin-overview.routes.js';
 import subjectRoutes from './modules/subjects/subject.routes.js';
@@ -46,6 +49,12 @@ import pdfRoutes from './modules/pdf/pdf.routes.js';
 import auditRoutes from './modules/audit/audit.routes.js';
 import reportRoutes from './modules/reports/report.routes.js';
 import documentRoutes from './modules/documents/document.routes.js';
+import googleDriveRoutes from './modules/google-drive/google-drive.routes.js';
+import {
+  GOOGLE_DRIVE_CALLBACK_PATH,
+  GOOGLE_DRIVE_ROUTE_PREFIX,
+  isLocalDevelopmentAllowed,
+} from './modules/google-drive/google-drive.config.js';
 import schoolRoutes from './modules/schools/school.routes.js';
 import studentProgressRoutes from './modules/student-progress/student-progress.routes.js';
 import internalMarksRoutes from './modules/internal-marks/internal-marks.routes.js';
@@ -61,6 +70,8 @@ import certificateRoutes from './modules/certificates/certificate.routes.js';
 import snhRoutes from './modules/snh/snh.routes.js';
 import guestRoutes from './modules/guest/guest.routes.js';
 import academicYearRoutes from './modules/academic-year/promotion.routes.js';
+import platformDeveloperRoutes from './modules/platform-developer/platform-developer.routes.js';
+import collegeConfigRoutes from './modules/platform-developer/college-config.routes.js';
 import {
   scheduleMeetingNotificationSync,
 } from './modules/notifications/notification.service.js';
@@ -101,6 +112,7 @@ app.use(
   })
 );
 app.use(cors(buildCorsOptions(process.env.CLIENT_URL, isProduction())));
+app.use(gzipCompression);
 app.use(express.json({ limit: '15mb' }));
 app.use(express.urlencoded({ extended: true, limit: '15mb' }));
 
@@ -193,6 +205,14 @@ app.use('/api', (req, res, next) => {
   next();
 });
 
+// Guard: Maintenance mode enforcement. Mounted before every business router
+// so non-admin access to business APIs is refused with HTTP 503 while
+// maintenance is ON. Auth, health, the public maintenance status endpoint and
+// the admin settings control surface remain reachable (the middleware's
+// allowlist); route-level `authenticate`/`authorize` still perform the real
+// session and role validation.
+app.use('/api', enforceMaintenance);
+
 // Guard: an account flagged `mustChangePassword` may only reach the allow-listed
 // authentication routes until it sets a new password. Mounted before every
 // business router so it cannot be bypassed by any one module's own guard.
@@ -206,6 +226,9 @@ app.use('/api', enforceGuestReadOnly);
 app.use('/api', endpointRateLimit);
 
 // Mount Institutional API Modules
+// Maintenance status is public and never blocked by maintenance mode, so it is
+// mounted before the general enforcement guard can see it.
+app.use('/api/maintenance', maintenanceRoutes);
 app.use('/api/auth', authRoutes);
 // Admin-controlled password reset workflow. Public request/status routes are
 // identity-verified and rate-limited; all management routes are Admin-exact.
@@ -242,6 +265,9 @@ app.use('/api/pdf', pdfRoutes);
 app.use('/api/audit-logs', auditRoutes);
 app.use('/api/reports', reportRoutes);
 app.use('/api/documents', documentRoutes);
+// Google Drive OAuth 2.0 integration (LOCAL DEVELOPMENT ONLY). Disabled outside
+// local development; tokens are encrypted server-side and never returned.
+app.use(GOOGLE_DRIVE_ROUTE_PREFIX, googleDriveRoutes);
 // Achievement & Certificate Intelligence (Step 13) — READ-ONLY reporting over
 // the existing certificate stores: the de-duplicated archive with full details
 // and the audit-derived status timeline. Verification decisions keep flowing
@@ -298,6 +324,12 @@ app.use('/api/placement-readiness', placementReadinessRoutes);
 // mentor follow-ups and verified milestones. Read-only; scope + counselling
 // privacy are resolved per request.
 app.use('/api/growth-timeline', growthTimelineRoutes);
+
+// Qorvendel Platform Developer APIs (Developer-only, role enforced server-side).
+app.use('/api/platform-developer', platformDeveloperRoutes);
+
+// College branding & theme configuration (public read, Developer-only write).
+app.use('/api/platform-developer', collegeConfigRoutes);
 
 // Institution Analytics — Principal/Admin institution-wide, HOD own department,
 // Faculty assigned mentees. Read-only by construction (no mutation route on the
@@ -421,6 +453,9 @@ async function startServer() {
       console.log(`Running on: http://localhost:${PORT}`);
       console.log(`Health endpoint: http://localhost:${PORT}/api/health`);
       console.log(`MongoDB health: http://localhost:${PORT}/api/health/mongodb`);
+      if (isLocalDevelopmentAllowed()) {
+        console.log(`Google Drive OAuth callback (local dev): http://localhost:${PORT}${GOOGLE_DRIVE_CALLBACK_PATH}`);
+      }
       console.log(`Secure document storage (authenticated): ${UPLOADS_DIR}`);
       console.log(`============================================================`);
       console.warn(

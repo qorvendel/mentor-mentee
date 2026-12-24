@@ -1,5 +1,5 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { useNotifications } from '../../context/NotificationContext';
 import { formatNotificationTime } from '../../utils/notificationTime';
@@ -20,6 +20,8 @@ import {
   Palette,
 } from 'lucide-react';
 import { getInitials, getAvatarColor } from '../../utils/avatar';
+import { createClickStreakTracker } from '../../utils/clickStreak';
+import { api } from '../../api/client';
 
 export interface NavbarProps {
   onToggleSidebar?: () => void;
@@ -38,14 +40,20 @@ export const Navbar: React.FC<NavbarProps> = ({
 }) => {
   const { user, logout } = useAuth();
   const navigate = useNavigate();
+  const location = useLocation();
   const { notifications, unreadCount, markAsRead } = useNotifications();
   const { isInstalled, promptInstall } = usePwa();
   const [showNotifications, setShowNotifications] = useState(false);
   const [showProfile, setShowProfile] = useState(false);
+  const [collegeConfig, setCollegeConfig] = useState<any>(null);
   const notifRef = useRef<HTMLDivElement>(null);
   const profileRef = useRef<HTMLDivElement>(null);
   const triggerBtnRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
+  // Hidden shortcut: four consecutive Profile-icon clicks within two seconds
+  // open the existing /about page. One shared Navbar serves every role, so the
+  // gesture is deliberately role-agnostic.
+  const aboutGestureRef = useRef(createClickStreakTracker());
 
   useEffect(() => {
     const handleClickOutside = (event: MouseEvent) => {
@@ -71,6 +79,61 @@ export const Navbar: React.FC<NavbarProps> = ({
       document.removeEventListener('keydown', handleEscape);
     };
   }, [showNotifications, showProfile]);
+
+  // A partial gesture is only valid while the user keeps clicking the Profile
+  // icon. Any pointer interaction elsewhere (including a tap on a menu item,
+  // which is outside the trigger button) or any keyboard interaction starts
+  // the count over. Capture phase + `pointerdown` covers mouse, pen and touch,
+  // and stays independent of the menu's own outside-click handling.
+  useEffect(() => {
+    const resetOnUnrelatedInteraction = (event: PointerEvent | KeyboardEvent) => {
+      const target = event.target as Node | null;
+      if (target && triggerBtnRef.current?.contains(target)) return;
+      aboutGestureRef.current.reset();
+    };
+
+    document.addEventListener('pointerdown', resetOnUnrelatedInteraction, true);
+    document.addEventListener('keydown', resetOnUnrelatedInteraction, true);
+    return () => {
+      document.removeEventListener('pointerdown', resetOnUnrelatedInteraction, true);
+      document.removeEventListener('keydown', resetOnUnrelatedInteraction, true);
+    };
+  }, []);
+
+  // Fetch college branding configuration (public endpoint).
+  useEffect(() => {
+    let mounted = true;
+    const fetchCollegeConfig = async () => {
+      try {
+        const res = await api.college.config();
+        if (mounted && res.success && res.data) {
+          setCollegeConfig(res.data);
+        }
+      } catch {
+        // College config load is non-fatal; fall back to hardcoded KSRCE branding.
+      }
+    };
+    void fetchCollegeConfig();
+
+    const handleConfigUpdated = (event: Event) => {
+      const detail = (event as CustomEvent).detail;
+      if (mounted && detail) {
+        setCollegeConfig(detail);
+      }
+    };
+    window.addEventListener('ksrce:college-config-updated', handleConfigUpdated);
+
+    return () => {
+      mounted = false;
+      window.removeEventListener('ksrce:college-config-updated', handleConfigUpdated);
+    };
+  }, []);
+
+  // Route changes (including the shortcut itself) must not leave a partial
+  // streak behind if the Navbar instance happens to be reused.
+  useEffect(() => {
+    aboutGestureRef.current.reset();
+  }, [location.pathname]);
 
   // Focus first item when profile menu opens
   useEffect(() => {
@@ -110,9 +173,11 @@ export const Navbar: React.FC<NavbarProps> = ({
     switch (role) {
       case 'ADMIN': return 'Administrator';
       case 'PRINCIPAL': return 'Principal';
+      case 'DIRECTOR': return 'Director';
       case 'HOD': return 'Head of Department';
       case 'FACULTY': return 'Faculty Mentor';
       case 'STUDENT': return 'Student';
+      case 'PLATFORM_DEVELOPER': return 'Platform Developer';
       default: return role || 'User';
     }
   };
@@ -127,9 +192,39 @@ export const Navbar: React.FC<NavbarProps> = ({
   const initials = getInitials(displayName);
   const avatarStyle = getAvatarColor(user?.role, displayName);
 
+  // Resolved college branding: dynamic config with KSRCE fallback.
+  const collegeName = collegeConfig?.collegeName || 'K.S.R. College of Engineering (Autonomous)';
+  const collegeShortName = collegeConfig?.collegeShortName || 'KSRCE';
+  const collegeLogo = collegeConfig?.logoUrl || '/ksrce-logo.png';
+  const collegeWebsite = collegeConfig?.collegeWebsite;
+  const rawSystemTitle = collegeConfig?.browserTitle || 'Digital Mentor–Mentee Management System';
+  // Avoid repeating the short name immediately beneath the full college name.
+  const systemTitle =
+    rawSystemTitle.toLowerCase().startsWith(`${collegeShortName.toLowerCase()} `) &&
+    rawSystemTitle.length > collegeShortName.length + 1
+      ? rawSystemTitle.slice(collegeShortName.length + 1)
+      : rawSystemTitle;
+
   const navigateToTab = (tab: string) => {
     setShowProfile(false);
     navigate(`/profile-settings?tab=${tab}`);
+  };
+
+  const handleProfileClick = () => {
+    // Preserve the ordinary account-menu toggle on every single click.
+    setShowProfile((v) => !v);
+
+    // Already there: consume the clicks instead of firing a redundant
+    // navigation (also stops a rapid extra gesture from re-triggering).
+    if (location.pathname === '/about') {
+      aboutGestureRef.current.reset();
+      return;
+    }
+
+    if (aboutGestureRef.current.click()) {
+      setShowProfile(false);
+      navigate('/about');
+    }
   };
 
   return (
@@ -161,15 +256,27 @@ export const Navbar: React.FC<NavbarProps> = ({
         )}
 
         <div className="ksrce-brand">
-          <img
-            src="/ksrce-logo.png"
-            alt="K.S.R. College of Engineering official logo"
-            className="ksrce-logo-img"
-          />
-          <div className="ksrce-brand-text">
-            <h1>K.S.R. COLLEGE OF ENGINEERING</h1>
-            <p>DIGITAL MENTOR–MENTEE MANAGEMENT SYSTEM</p>
-          </div>
+          <a
+            href={collegeWebsite || undefined}
+            target={collegeWebsite ? '_blank' : undefined}
+            rel={collegeWebsite ? 'noopener noreferrer' : undefined}
+            style={{ textDecoration: 'none', display: 'flex', alignItems: 'center', gap: '0.75rem' }}
+          >
+            <img
+              src={collegeLogo}
+              alt={`${collegeShortName} official logo`}
+              className="ksrce-logo-img"
+              onError={(e) => {
+                if (!e.currentTarget.src.endsWith('/ksrce-logo.png')) {
+                  e.currentTarget.src = '/ksrce-logo.png';
+                }
+              }}
+            />
+            <div className="ksrce-brand-text">
+              <h1>{collegeName}</h1>
+              <p>{systemTitle}</p>
+            </div>
+          </a>
         </div>
       </div>
 
@@ -195,8 +302,7 @@ export const Navbar: React.FC<NavbarProps> = ({
               color: 'var(--color-navy-900)',
               border: '1px solid var(--gold-600)',
               borderRadius: 'var(--radius-md)',
-              padding: '0.42rem 0.85rem',
-              display: 'flex',
+              display: 'inline-flex',
               alignItems: 'center',
               gap: '0.4rem',
               fontWeight: 700,
@@ -217,8 +323,7 @@ export const Navbar: React.FC<NavbarProps> = ({
               color: 'var(--tone-success-fg)',
               border: '1px solid var(--tone-success-border)',
               borderRadius: 'var(--radius-md)',
-              padding: '0.38rem 0.65rem',
-              display: 'flex',
+              display: 'inline-flex',
               alignItems: 'center',
               gap: '0.35rem',
               fontSize: 'var(--text-sm)',
@@ -232,7 +337,7 @@ export const Navbar: React.FC<NavbarProps> = ({
         )}
 
         {/* Notifications */}
-        <div ref={notifRef} style={{ position: 'relative' }}>
+        <div ref={notifRef} className="topbar-action-wrap">
           <button
             type="button"
             className="topbar-icon-btn"
@@ -256,15 +361,10 @@ export const Navbar: React.FC<NavbarProps> = ({
               role="dialog"
               aria-label="Institutional notifications"
               style={{
-                // Geometry is owned by `.notification-dropdown` in index.css so
-                // the mobile overrides are not fighting dead inline values.
-                position: 'absolute',
-                top: 'calc(100% + 0.55rem)',
                 backgroundColor: 'var(--surface)',
                 borderRadius: 'var(--radius-lg)',
                 boxShadow: 'var(--shadow-xl)',
                 border: '1px solid var(--slate-200)',
-                zIndex: 'var(--z-drawer)',
                 color: 'var(--slate-800)',
                 overflow: 'hidden',
               }}
@@ -321,17 +421,16 @@ export const Navbar: React.FC<NavbarProps> = ({
         </div>
 
         {/* User chip + profile menu (accessible across all viewports) */}
-        <div ref={profileRef} style={{ position: 'relative' }}>
+        <div ref={profileRef} className="topbar-action-wrap">
           <button
             ref={triggerBtnRef}
             type="button"
             className="topbar-user"
-            onClick={() => setShowProfile((v) => !v)}
+            onClick={handleProfileClick}
             aria-expanded={showProfile}
             aria-haspopup="menu"
             aria-label="Open account menu"
             title="Account menu"
-            style={{ cursor: 'pointer' }}
           >
             <span
               className="topbar-user-avatar"
@@ -345,8 +444,8 @@ export const Navbar: React.FC<NavbarProps> = ({
             >
               {initials}
             </span>
-            <span className="topbar-user-name desktop-only">{displayName}</span>
-            <ChevronDown size={15} className="desktop-only" style={{ opacity: 0.85 }} aria-hidden="true" />
+            <span className="topbar-user-name">{displayName}</span>
+            <ChevronDown size={15} className="topbar-user-chevron" aria-hidden="true" />
           </button>
 
           {showProfile && (
@@ -356,10 +455,6 @@ export const Navbar: React.FC<NavbarProps> = ({
               role="menu"
               aria-label="Account menu"
               onKeyDown={handleMenuKeyDown}
-              style={{
-                width: '280px',
-                padding: 0,
-              }}
             >
               {/* Profile Card Header */}
               <div
@@ -498,7 +593,10 @@ export const Navbar: React.FC<NavbarProps> = ({
                   type="button"
                   className="profile-menu-item profile-menu-item--danger"
                   role="menuitem"
-                  onClick={logout}
+                  onClick={async () => {
+                    await logout();
+                    navigate('/login', { replace: true });
+                  }}
                   style={{ color: 'var(--tone-danger-fg)' }}
                 >
                   <LogOut size={16} />
@@ -512,3 +610,4 @@ export const Navbar: React.FC<NavbarProps> = ({
     </header>
   );
 };
+
