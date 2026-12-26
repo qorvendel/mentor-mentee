@@ -47,7 +47,7 @@ interface AuthContextType {
   token: string | null;
   isAuthenticated: boolean;
   isLoading: boolean;
-  login: (credentials: { username: string; password: string }) => Promise<User>;
+  login: (credentials: { username: string; password: string; rememberMe?: boolean }) => Promise<User>;
   loginAsGuest: () => Promise<User>;
   logout: () => void | Promise<void>;
   refreshUser: () => Promise<void>;
@@ -130,9 +130,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   }, [token]);
 
-  const applyAuthResult = (res: { success: boolean; data?: { token: string; user: User }; message?: string }, fallbackMessage: string): User => {
+  const applyAuthResult = (
+    res: { success: boolean; data?: { token: string; user: User }; message?: string },
+    fallbackMessage: string,
+    persist?: boolean
+  ): User => {
     if (res.success && res.data) {
-      setAuthToken(res.data.token);
+      setAuthToken(res.data.token, persist);
       setTokenState(res.data.token);
       const normalized = normalizeUser(res.data.user)!;
       setUser(normalized);
@@ -143,15 +147,22 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     throw new Error(res.message || fallbackMessage);
   };
 
-  const login = async (credentials: { username: string; password: string }): Promise<User> => {
+  const login = async (credentials: {
+    username: string;
+    password: string;
+    rememberMe?: boolean;
+  }): Promise<User> => {
     // Deliberately does NOT toggle the app-wide `isLoading` gate. That gate swaps
     // the entire tree for the boot screen (App.tsx), which unmounts the login page
     // and discards its local `error` state — so a rejected sign-in showed no
     // message at all. The login button keeps its own local loading state.
     invalidateApiCache();
     setApiUserKey('');
-    const res = await api.auth.login(credentials);
-    return applyAuthResult(res, 'Login failed.');
+    const res = await api.auth.login({
+      username: credentials.username,
+      password: credentials.password,
+    });
+    return applyAuthResult(res, 'Login failed.', Boolean(credentials.rememberMe));
   };
 
   const loginAsGuest = async (): Promise<User> => {

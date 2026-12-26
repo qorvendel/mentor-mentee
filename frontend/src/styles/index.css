@@ -6203,6 +6203,7 @@ textarea.form-control {
   letter-spacing: 0.12em;
   text-transform: uppercase;
   color: rgba(255, 255, 255, 0.96);
+  transform: translateY(-10px);
 }
 
 .lg-platform-badge svg {
@@ -6899,6 +6900,7 @@ textarea.form-control {
     font-size: 0.68rem;
     padding: 0.35rem 0.85rem;
     margin-bottom: 0.75rem;
+    transform: none;
   }
 
   .lg-hero-title {

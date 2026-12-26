@@ -987,20 +987,10 @@ const normalizedApiUrl = rawApiUrl
 const API_BASE = (normalizedApiUrl || '') + '/api';
 
 import { ApiError, formatApiError } from './errorHandler';
+import { getAuthToken, setAuthToken, removeAuthToken } from '../utils/authTokenStorage';
 export { ApiError, formatApiError } from './errorHandler';
 export type { FormattedError, ApiErrorType } from './errorHandler';
-
-export function getAuthToken(): string | null {
-  return localStorage.getItem('ksrce_token');
-}
-
-export function setAuthToken(token: string) {
-  localStorage.setItem('ksrce_token', token);
-}
-
-export function removeAuthToken() {
-  localStorage.removeItem('ksrce_token');
-}
+export { getAuthToken, setAuthToken, removeAuthToken };
 
 /**
  * Revoke the current bearer token on the server before local state is cleared.
