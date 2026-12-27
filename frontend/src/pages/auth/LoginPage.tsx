@@ -588,24 +588,24 @@ export const LoginPage: React.FC = () => {
             <div className="clx-bg-scrim" />
             <svg
               className="clx-bottom-wave"
-              viewBox="0 0 1440 190"
+              viewBox="0 0 1440 160"
               preserveAspectRatio="none"
               aria-hidden="true"
             >
               <defs>
                 <linearGradient id="clxWaveMist" x1="0%" y1="0%" x2="0%" y2="100%">
                   <stop offset="0%" stopColor="#ede9fe" stopOpacity="0" />
-                  <stop offset="100%" stopColor="#ddd6fe" stopOpacity="0.45" />
+                  <stop offset="100%" stopColor="#ddd6fe" stopOpacity="0.32" />
                 </linearGradient>
                 <linearGradient id="clxWaveBack" x1="0%" y1="0%" x2="100%" y2="0%">
-                  <stop offset="0%" stopColor="#c4b5fd" stopOpacity="0.58" />
-                  <stop offset="48%" stopColor="#a78bfa" stopOpacity="0.34" />
-                  <stop offset="100%" stopColor="#8b5cf6" stopOpacity="0.48" />
+                  <stop offset="0%" stopColor="#c4b5fd" stopOpacity="0.52" />
+                  <stop offset="48%" stopColor="#a78bfa" stopOpacity="0.28" />
+                  <stop offset="100%" stopColor="#8b5cf6" stopOpacity="0.44" />
                 </linearGradient>
                 <linearGradient id="clxWaveMid" x1="0%" y1="0%" x2="100%" y2="10%">
-                  <stop offset="0%" stopColor="#7c3aed" stopOpacity="0.88" />
-                  <stop offset="50%" stopColor="#6d28d9" stopOpacity="0.82" />
-                  <stop offset="100%" stopColor="#5b21b6" stopOpacity="0.9" />
+                  <stop offset="0%" stopColor="#7c3aed" stopOpacity="0.86" />
+                  <stop offset="50%" stopColor="#6d28d9" stopOpacity="0.8" />
+                  <stop offset="100%" stopColor="#5b21b6" stopOpacity="0.88" />
                 </linearGradient>
                 <linearGradient id="clxWaveDeep" x1="0%" y1="0%" x2="100%" y2="15%">
                   <stop offset="0%" stopColor="#5b21b6" />
@@ -620,17 +620,17 @@ export const LoginPage: React.FC = () => {
                   <stop offset="100%" stopColor="#fde68a" stopOpacity="0.9" />
                 </linearGradient>
               </defs>
-              <rect x="0" y="0" width="1440" height="72" fill="url(#clxWaveMist)" />
+              <rect x="0" y="24" width="1440" height="64" fill="url(#clxWaveMist)" />
               <path
-                d="M 0 38 C 210 26, 360 72, 540 104 C 690 128, 840 124, 985 90 C 1140 54, 1295 26, 1440 36 L 1440 190 L 0 190 Z"
+                d="M 0 28 C 200 18, 355 76, 520 108 C 675 134, 830 130, 995 94 C 1150 58, 1295 24, 1440 34 L 1440 160 L 0 160 Z"
                 fill="url(#clxWaveBack)"
               />
               <path
-                d="M 0 58 C 200 46, 375 90, 560 116 C 710 137, 855 130, 1005 98 C 1160 66, 1300 42, 1440 54 L 1440 190 L 0 190 Z"
+                d="M 0 46 C 195 36, 365 92, 540 118 C 695 140, 845 134, 1015 102 C 1165 72, 1305 40, 1440 50 L 1440 160 L 0 160 Z"
                 fill="url(#clxWaveMid)"
               />
               <path
-                d="M 0 58 C 200 46, 375 90, 560 116 C 710 137, 855 130, 1005 98 C 1160 66, 1300 42, 1440 54"
+                d="M 0 46 C 195 36, 365 92, 540 118 C 695 140, 845 134, 1015 102 C 1165 72, 1305 40, 1440 50"
                 fill="none"
                 stroke="#fde68a"
                 strokeOpacity="0.34"
@@ -638,11 +638,11 @@ export const LoginPage: React.FC = () => {
                 vectorEffect="non-scaling-stroke"
               />
               <path
-                d="M 0 74 C 195 62, 370 108, 575 132 C 725 148, 865 140, 1015 110 C 1170 79, 1305 56, 1440 68 L 1440 190 L 0 190 Z"
+                d="M 0 60 C 190 50, 360 108, 555 132 C 710 150, 860 144, 1025 112 C 1175 82, 1310 52, 1440 62 L 1440 160 L 0 160 Z"
                 fill="url(#clxWaveDeep)"
               />
               <path
-                d="M 0 74 C 195 62, 370 108, 575 132 C 725 148, 865 140, 1015 110 C 1170 79, 1305 56, 1440 68"
+                d="M 0 60 C 190 50, 360 108, 555 132 C 710 150, 860 144, 1025 112 C 1175 82, 1310 52, 1440 62"
                 fill="none"
                 stroke="url(#clxWaveGoldStroke)"
                 strokeWidth="2.1"
@@ -730,15 +730,24 @@ export const LoginPage: React.FC = () => {
                 </svg>
 
                 <div className="clx-card-head">
-                  <button
-                    type="button"
-                    className="dml-secondary-logo-btn"
-                    onClick={toggleLoginDesign}
-                    aria-label="K.S.R. College of Engineering logo — switch back to primary login design"
-                    title="Switch back to primary login design"
-                  >
-                    <img src="/ksrce-logo.png" alt="" />
-                  </button>
+                  <div className="dml-logo-switch-wrap">
+                    <button
+                      type="button"
+                      className="dml-secondary-logo-btn"
+                      onClick={toggleLoginDesign}
+                      aria-label="K.S.R. College of Engineering logo — switch back to primary login design"
+                      aria-describedby="dml-secondary-logo-tooltip"
+                    >
+                      <img src="/ksrce-logo.png" alt="" />
+                    </button>
+                    <span
+                      id="dml-secondary-logo-tooltip"
+                      className="dml-logo-tooltip"
+                      role="tooltip"
+                    >
+                      Switch back to primary login design
+                    </span>
+                  </div>
                   <span className="clx-card-college">K.S.R. COLLEGE OF ENGINEERING</span>
                   <span className="clx-card-autonomous">(AUTONOMOUS)</span>
                   <span className="clx-card-address">Tiruchengode – 637 215, Namakkal (Dt.)</span>

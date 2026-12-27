@@ -115,6 +115,11 @@ describe('LoginPage logo-click two-design switch', () => {
     assert.match(source, /clx-bottom-wave/);
     assert.match(source, /EMPOWERING FUTURE ENGINEERS/);
     assert.match(css, /\.clx-bottom-wave\s*\{/);
+    assert.match(source, /aria-describedby="dml-secondary-logo-tooltip"/);
+    assert.match(source, /id="dml-secondary-logo-tooltip"[\s\S]*?role="tooltip"/);
+    assert.match(css, /\.dml-logo-tooltip\s*\{[\s\S]*?right:\s*calc\(100%\s*\+\s*12px\)/);
+    assert.match(css, /@media\s*\(hover:\s*none\),\s*\(pointer:\s*coarse\)\s*\{\s*\.dml-logo-tooltip\s*\{\s*display:\s*none;/);
+    assert.match(css, /\.clx-feature-card\s*\{[\s\S]*?justify-content:\s*flex-start;/);
   });
 
   it('persists JWT in localStorage only when Remember Me is true and isolates unchecked sessions to sessionStorage', () => {
