@@ -48,7 +48,7 @@ const router = Router();
 
 router.use(authenticate);
 
-// ---- Placement Readiness Control (ADMIN, PRINCIPAL, HOD) ----
+// ---- Placement Readiness Control (View: ADMIN, DIRECTOR, PRINCIPAL, HOD; Manage: ADMIN, DIRECTOR, HOD) ----
 router.get(
   '/control/meta',
   authorize(ROLES.ADMIN, ROLES.PRINCIPAL, ROLES.HOD),
@@ -61,31 +61,31 @@ router.get(
 );
 router.post(
   '/control/tasks',
-  authorize(ROLES.ADMIN, ROLES.PRINCIPAL, ROLES.HOD),
+  authorize(ROLES.ADMIN, ROLES.HOD),
   createControlTask
 );
 router.patch(
   '/control/tasks/reorder',
-  authorize(ROLES.ADMIN, ROLES.PRINCIPAL, ROLES.HOD),
+  authorize(ROLES.ADMIN, ROLES.HOD),
   reorderControlTasks
 );
 router.put(
   '/control/tasks/:taskId',
-  authorize(ROLES.ADMIN, ROLES.PRINCIPAL, ROLES.HOD),
+  authorize(ROLES.ADMIN, ROLES.HOD),
   updateControlTask
 );
 router.patch(
   '/control/tasks/:taskId/status',
-  authorize(ROLES.ADMIN, ROLES.PRINCIPAL, ROLES.HOD),
+  authorize(ROLES.ADMIN, ROLES.HOD),
   toggleControlTaskStatus
 );
 router.delete(
   '/control/tasks/:taskId',
-  authorize(ROLES.ADMIN, ROLES.PRINCIPAL, ROLES.HOD),
+  authorize(ROLES.ADMIN, ROLES.HOD),
   deleteControlTask
 );
 
-// ---- Verification Queue & Evidence Streaming (ADMIN, PRINCIPAL, HOD + scoped file view) ----
+// ---- Verification Queue & Evidence Streaming (View: ADMIN, DIRECTOR, PRINCIPAL, HOD; Review: ADMIN, DIRECTOR, HOD) ----
 router.get(
   '/verification/submissions',
   authorize(ROLES.ADMIN, ROLES.PRINCIPAL, ROLES.HOD),
@@ -93,7 +93,7 @@ router.get(
 );
 router.patch(
   '/verification/submissions/:studentId/:taskId',
-  authorize(ROLES.ADMIN, ROLES.PRINCIPAL, ROLES.HOD),
+  authorize(ROLES.ADMIN, ROLES.HOD),
   reviewVerificationSubmission
 );
 router.get(

@@ -108,6 +108,7 @@
     "test:guest": "tsx src/tests/guest-portal.test.ts",
     "test:security-hardening": "tsx src/tests/security-hardening.test.ts",
     "test:security-audit": "tsx src/tests/security-audit-2026.test.ts",
+    "test:security-remediation": "tsx src/tests/security-audit-remediation-2026.test.ts",
     "test:production-config": "tsx src/tests/production-config.test.ts",
     "test:security-config": "tsx src/tests/security-config.test.ts",
     "test:api-rate-limit": "tsx src/tests/api-rate-limit.test.ts",
@@ -154,7 +155,7 @@
   "devDependencies": {
     "@types/bcryptjs": "^2.4.6",
     "@types/cors": "^2.8.17",
-    "@types/express": "^5.0.0",
+    "@types/express": "^4.17.21",
     "@types/jsonwebtoken": "^9.0.8",
     "@types/multer": "^2.2.0",
     "@types/node": "^22.13.4",
@@ -164,5 +165,21 @@
     "sqlite3": "^6.0.1",
     "tsx": "^4.19.3",
     "typescript": "^5.7.3"
+  },
+  "overrides": {
+    "@types/express": "^4.17.21",
+    "@types/express-serve-static-core": "^4.19.9",
+    "dompurify": "^3.5.2",
+    "uuid": "^11.1.1",
+    "ws": "^8.23.4",
+    "unzipper": "^0.12.5",
+    "qs": "^6.17.2",
+    "tar": "^8.2.3",
+    "jsonwebtoken": {
+      "semver": "^7.8.6"
+    },
+    "sharp": {
+      "semver": "^7.8.6"
+    }
   }
 }

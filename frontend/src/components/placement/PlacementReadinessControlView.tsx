@@ -234,7 +234,12 @@ export const PlacementReadinessControlView: React.FC = () => {
     return Array.from(set).sort();
   }, [meta?.categories, availableCategories]);
 
-  const canManageAllDepts = meta?.capabilities?.canManageAllDepartments ?? user?.role !== 'HOD';
+  const isReadOnlyRole = meta?.capabilities?.isReadOnly ?? user?.role === 'PRINCIPAL';
+  const canManageTasks = meta?.capabilities?.canManageTasks ?? !isReadOnlyRole;
+  const canVerifySubmissions = meta?.capabilities?.canVerifySubmissions ?? !isReadOnlyRole;
+  const canManageAllDepts =
+    meta?.capabilities?.canManageAllDepartments ??
+    (user?.role === 'ADMIN' || user?.role === 'DIRECTOR');
   const defaultHodDeptId = meta?.departments?.[0]?.id || '';
 
   const openCreateModal = () => {
@@ -484,15 +489,17 @@ export const PlacementReadinessControlView: React.FC = () => {
               />
               Refresh
             </button>
-            <button
-              type="button"
-              className="btn btn-primary btn-sm"
-              onClick={openCreateModal}
-              disabled={!canManageAllDepts && (!meta || meta.departments.length === 0)}
-            >
-              <Plus size={15} aria-hidden="true" />
-              Add New Task
-            </button>
+            {canManageTasks && (
+              <button
+                type="button"
+                className="btn btn-primary btn-sm"
+                onClick={openCreateModal}
+                disabled={!canManageAllDepts && (!meta || meta.departments.length === 0)}
+              >
+                <Plus size={15} aria-hidden="true" />
+                Add New Task
+              </button>
+            )}
           </div>
         }
       />
@@ -1105,7 +1112,8 @@ export const PlacementReadinessControlView: React.FC = () => {
                               }`}
                               onClick={() => setInspectSubmission(toInspectTarget(sub))}
                             >
-                              {sub.verificationStatus === 'PENDING_VERIFICATION'
+                              {canVerifySubmissions &&
+                              sub.verificationStatus === 'PENDING_VERIFICATION'
                                 ? 'Inspect & Verify'
                                 : 'View Evidence'}
                             </button>
@@ -1477,7 +1485,7 @@ export const PlacementReadinessControlView: React.FC = () => {
       <PlacementEvidencePreviewModal
         target={inspectSubmission}
         onClose={() => setInspectSubmission(null)}
-        canReview={true}
+        canReview={canVerifySubmissions}
         onReviewed={async () => {
           await Promise.all([loadData(), loadVerificationData()]);
         }}

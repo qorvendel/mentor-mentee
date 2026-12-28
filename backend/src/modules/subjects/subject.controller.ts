@@ -881,8 +881,8 @@ export async function updateSubject(req: AuthRequest, res: Response): Promise<an
         return sendError(res, 'Your account is not linked to a department. HOD access requires one.', 403);
       }
       const currentDepts = subjectDepartments(current);
-      if (!currentDepts.some((d) => authorizedDeptIds.includes(d))) {
-        return sendError(res, 'You are not authorized to edit this subject.', 403);
+      if (!currentDepts.every((d) => authorizedDeptIds.includes(d))) {
+        return sendError(res, 'You are not authorized to edit this subject across all its mapped departments.', 403);
       }
     }
 
@@ -980,8 +980,8 @@ export async function setSubjectStatus(req: AuthRequest, res: Response): Promise
         return sendError(res, 'Your account is not linked to a department. HOD access requires one.', 403);
       }
       const currentDepts = subjectDepartments(current);
-      if (!currentDepts.some((d) => authorizedDeptIds.includes(d))) {
-        return sendError(res, 'You are not authorized to modify this subject.', 403);
+      if (!currentDepts.every((d) => authorizedDeptIds.includes(d))) {
+        return sendError(res, 'You are not authorized to modify this subject across all its mapped departments.', 403);
       }
     }
 
@@ -1037,8 +1037,8 @@ export async function deleteSubject(req: AuthRequest, res: Response): Promise<an
         return sendError(res, 'Your account is not linked to a department. HOD access requires one.', 403);
       }
       const currentDepts = subjectDepartments(current);
-      if (!currentDepts.some((d) => authorizedDeptIds.includes(d))) {
-        return sendError(res, 'You are not authorized to delete this subject.', 403);
+      if (!currentDepts.every((d) => authorizedDeptIds.includes(d))) {
+        return sendError(res, 'You are not authorized to delete this subject across all its mapped departments.', 403);
       }
     }
 

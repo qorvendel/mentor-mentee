@@ -101,7 +101,8 @@ async function buildStudentFilter(
     extra.isActive = isActive === 'true' || isActive === '1';
   }
   if (query.search && String(query.search).trim() !== '') {
-    const regex = new RegExp(String(query.search).trim(), 'i');
+    const escapedSearch = String(query.search).trim().slice(0, 100).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const regex = new RegExp(escapedSearch, 'i');
     extra.$or = [{ fullName: regex }, { registerNumber: regex }, { email: regex }];
   }
   return buildRecordScopeFilter(scope, extra);

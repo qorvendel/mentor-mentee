@@ -169,7 +169,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     invalidateApiCache();
     setApiUserKey('');
     const res = await api.auth.guestLogin();
-    return applyAuthResult(res, 'Guest login failed.');
+    // Guest sessions are temporary and never persisted to localStorage.
+    return applyAuthResult(res, 'Guest login failed.', false);
   };
 
   const logout = async () => {
@@ -209,6 +210,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     invalidateApiCache();
     const res = await api.auth.updateProfile(profileData);
     if (res.success && res.data) {
+      if ((res.data as any).token) {
+        const rotatedToken = String((res.data as any).token);
+        setAuthToken(rotatedToken);
+        setTokenState(rotatedToken);
+      }
       const userData = (res.data as any).user || res.data;
       const normalized = normalizeUser(userData as User)!;
       setUser(normalized);

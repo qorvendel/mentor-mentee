@@ -375,23 +375,29 @@ export async function updateHod(req: AuthRequest, res: Response) {
     }
 
     const previousDepartmentId = toIdString(user.department);
-    let departmentChanged = false;
+    let revokeSessions = false;
     if (fullName !== undefined) user.fullName = String(fullName).trim();
-    if (mail !== undefined) user.email = mail;
+    if (mail !== undefined && mail !== String(user.email || '').toLowerCase()) {
+      user.email = mail;
+      revokeSessions = true;
+    }
     if (deptDoc && toIdString(deptDoc._id) !== previousDepartmentId) {
       user.department = deptDoc._id;
       // The department is baked into the signed token and drives every HOD
       // query. Revoke existing tokens so a moved HOD cannot keep acting on the
       // former department until the token expires.
-      departmentChanged = true;
+      revokeSessions = true;
     }
-    if (isActive !== undefined) user.isActive = isActive;
+    if (isActive !== undefined && (user.isActive !== false) !== isActive) {
+      user.isActive = isActive;
+      revokeSessions = true;
+    }
     // Role and department are the two things that define a HOD; neither the
     // request body nor any caller can change the role here.
     user.role = 'HOD';
 
     await user.save();
-    if (departmentChanged) await invalidateAllSessions(String(user._id));
+    if (revokeSessions) await invalidateAllSessions(String(user._id));
 
     await logAudit({
       userId: req.user!.id,
@@ -461,6 +467,7 @@ export async function setHodStatus(req: AuthRequest, res: Response) {
 
     user.isActive = isActive;
     await user.save();
+    await invalidateAllSessions(String(user._id));
 
     await logAudit({
       userId: req.user!.id,

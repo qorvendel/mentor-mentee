@@ -225,7 +225,7 @@ export async function importStudentsHandler(req: AuthRequest, res: Response) {
     return sendSuccess(res, result, 'Student bulk import executed successfully.');
   } catch (err: any) {
     console.error('importStudentsHandler error:', err);
-    return sendError(res, err.message || 'Failed to execute student bulk import.', 500);
+    return sendError(res, 'Failed to execute student bulk import.', 500);
   }
 }
 
@@ -260,7 +260,7 @@ export async function importFacultyHandler(req: AuthRequest, res: Response) {
     return sendSuccess(res, result, 'Faculty bulk import executed successfully.');
   } catch (err: any) {
     console.error('importFacultyHandler error:', err);
-    return sendError(res, err.message || 'Failed to execute faculty bulk import.', 500);
+    return sendError(res, 'Failed to execute faculty bulk import.', 500);
   }
 }
 
@@ -299,14 +299,15 @@ export async function downloadErrorReportHandler(req: AuthRequest, res: Response
   }
 
   try {
-    const buffer = await generateErrorReport(invalidRows, type === 'FACULTY' ? 'FACULTY' : 'STUDENTS');
+    const normalizedType = type === 'FACULTY' ? 'FACULTY' : 'STUDENTS';
+    const buffer = await generateErrorReport(invalidRows, normalizedType);
     res.setHeader(
       'Content-Type',
       'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
     );
     res.setHeader(
       'Content-Disposition',
-      `attachment; filename="KSRCE_Bulk_Upload_${type}_Invalid_Records_Report.xlsx"`
+      `attachment; filename="KSRCE_Bulk_Upload_${normalizedType}_Invalid_Records_Report.xlsx"`
     );
     return res.send(buffer);
   } catch (err: any) {

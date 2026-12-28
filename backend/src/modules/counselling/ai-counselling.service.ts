@@ -243,7 +243,7 @@ Output only the JSON object. Do not enclose in markdown code fences.`;
       req.end();
     } else {
       // Default to Google Gemini API
-      const geminiUrl = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`;
+      const geminiUrl = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
       const payload = JSON.stringify({
         contents: [{ parts: [{ text: systemPrompt }] }],
         generationConfig: {
@@ -260,6 +260,7 @@ Output only the JSON object. Do not enclose in markdown code fences.`;
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
+            'x-goog-api-key': apiKey,
             'Content-Length': Buffer.byteLength(payload),
           },
           timeout: 6000,

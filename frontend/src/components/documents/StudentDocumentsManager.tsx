@@ -6,6 +6,7 @@ import { Modal } from '../common/Modal';
 import { EmptyState } from '../common/EmptyState';
 import { PageHeader } from '../common/PageHeader';
 import { RecordStatusBadge, readPermissions } from '../../lib/recordStatus';
+import { isExactPdfMime, isSafePreviewMime } from '../../utils/safeUrl';
 import {
   FileText,
   Upload,
@@ -131,10 +132,12 @@ export const StudentDocumentsManager: React.FC<StudentDocumentsManagerProps> = (
     setPreviewLoading(true);
     try {
       const { blob, mimeType } = await api.documents.fetchViewBlob(doc.documentId || doc.id);
+      if (!isSafePreviewMime(mimeType)) {
+        setPreviewError('This file type cannot be previewed inline. Use the download button instead.');
+        return;
+      }
       const objectUrl = window.URL.createObjectURL(blob);
-      setPreviewIsPdf(
-        mimeType.includes('pdf') || (doc.fileName || '').toLowerCase().endsWith('.pdf')
-      );
+      setPreviewIsPdf(isExactPdfMime(mimeType));
       setPreviewUrl(objectUrl);
     } catch (err: any) {
       setPreviewError(

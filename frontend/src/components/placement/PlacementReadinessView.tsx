@@ -8,6 +8,7 @@ import {
   type PlacementVerificationStatus,
 } from '../../api/client';
 import { useToast } from '../../context/ToastContext';
+import { safeHref } from '../../utils/safeUrl';
 import { useAuth } from '../../context/AuthContext';
 import { PageHeader } from '../common/PageHeader';
 import { EmptyState } from '../common/EmptyState';
@@ -775,10 +776,10 @@ const DynamicTasksSection: React.FC<{
                           >
                             <FileText size={12} aria-hidden="true" /> {it.fileName || 'PDF Evidence'}
                           </button>
-                        ) : it.url ? (
+                        ) : safeHref(it.url) ? (
                           <a
                             key={it.itemId}
-                            href={it.url}
+                            href={safeHref(it.url)}
                             target="_blank"
                             rel="noopener noreferrer"
                             className="btn btn-ghost btn-xs"

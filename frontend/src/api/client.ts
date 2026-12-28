@@ -2484,6 +2484,9 @@ export interface PlacementControlMetaResponse {
   verificationStatuses: Array<{ value: PlacementVerificationStatus; label: string }>;
   capabilities: {
     canManageAllDepartments: boolean;
+    canManageTasks?: boolean;
+    canVerifySubmissions?: boolean;
+    isReadOnly?: boolean;
     authorizedDepartmentIds: string[];
     role: string;
   };
@@ -4946,13 +4949,14 @@ export const api = {
      */
     fetchViewBlob: async (documentId: string): Promise<{ blob: Blob; mimeType: string; fileName: string }> => {
       const token = getAuthToken();
-      const res = await fetch(`${API_BASE}/documents/${documentId}/file`, {
+      const safeDocId = encodeURIComponent(documentId);
+      const res = await fetch(`${API_BASE}/documents/${safeDocId}/file`, {
         headers: token ? { Authorization: `Bearer ${token}` } : {},
       });
       if (!res.ok) {
         if (res.status === 401 && token) handleUnauthorized();
         const body = await res.json().catch(() => null);
-        throw new ApiError(res.status, body?.message || 'You are not authorised to view this document.', `/documents/${documentId}/file`);
+        throw new ApiError(res.status, body?.message || 'You are not authorised to view this document.', `/documents/${safeDocId}/file`);
       }
       return {
         blob: await res.blob(),
@@ -4964,13 +4968,14 @@ export const api = {
     /** Separate, explicit download action (never used for inline preview). */
     download: async (documentId: string, fallbackName?: string) => {
       const token = getAuthToken();
-      const res = await fetch(`${API_BASE}/documents/${documentId}/download`, {
+      const safeDocId = encodeURIComponent(documentId);
+      const res = await fetch(`${API_BASE}/documents/${safeDocId}/download`, {
         headers: token ? { Authorization: `Bearer ${token}` } : {},
       });
       if (!res.ok) {
         if (res.status === 401 && token) handleUnauthorized();
         const body = await res.json().catch(() => null);
-        throw new ApiError(res.status, body?.message || 'Download failed.', `/documents/${documentId}/download`);
+        throw new ApiError(res.status, body?.message || 'Download failed.', `/documents/${safeDocId}/download`);
       }
       const fileName = extractFilename(res.headers.get('content-disposition')) || fallbackName || 'document';
       const url = window.URL.createObjectURL(await res.blob());
@@ -5607,7 +5612,7 @@ return { success: true, filename: fileName };
     ) => {
       const token = getAuthToken();
       const modeQuery = mode === 'full' ? '' : `?mode=${encodeURIComponent(mode)}`;
-      const res = await fetch(`${API_BASE}/pdf/student/${studentId}${modeQuery}`, {
+      const res = await fetch(`${API_BASE}/pdf/student/${encodeURIComponent(studentId)}${modeQuery}`, {
         headers: token ? { Authorization: `Bearer ${token}` } : {},
       });
       if (!res.ok) {

@@ -62,10 +62,39 @@ import {
   validateUploadedPdfFile,
 } from './placement-readiness-evidence.util.js';
 
-const CONTROL_ROLES = new Set<string>([ROLES.ADMIN, ROLES.PRINCIPAL, ROLES.DIRECTOR, ROLES.HOD]);
+const CONTROL_READ_ROLES = new Set<string>([ROLES.ADMIN, ROLES.PRINCIPAL, ROLES.DIRECTOR, ROLES.HOD]);
+const CONTROL_WRITE_ROLES = new Set<string>([ROLES.ADMIN, ROLES.DIRECTOR, ROLES.HOD]);
 
-function isControlRole(role: unknown): role is string {
-  return typeof role === 'string' && CONTROL_ROLES.has(role);
+function isControlReadRole(role: unknown): role is string {
+  return typeof role === 'string' && CONTROL_READ_ROLES.has(role);
+}
+
+function isControlWriteRole(role: unknown): role is string {
+  return typeof role === 'string' && CONTROL_WRITE_ROLES.has(role);
+}
+
+function requireControlWriteUser(
+  user: AuthRequest['user'],
+  res: Response,
+  genericMessage: string
+): NonNullable<AuthRequest['user']> | null {
+  if (!user) {
+    sendError(res, 'Authentication required.', 401);
+    return null;
+  }
+  if (user.role === ROLES.PRINCIPAL) {
+    sendError(
+      res,
+      'Access denied: the Principal role is strictly read-only and may not modify placement readiness tasks or verify submissions.',
+      403
+    );
+    return null;
+  }
+  if (!isControlWriteRole(user.role)) {
+    sendError(res, genericMessage, 403);
+    return null;
+  }
+  return user;
 }
 
 async function resolveDepartmentChoice(params: {
@@ -144,7 +173,15 @@ async function resolveDepartmentChoice(params: {
     };
   }
 
-  // ADMIN & PRINCIPAL: allow either ALL departments or any valid specific department.
+  if (params.role !== ROLES.ADMIN && params.role !== ROLES.DIRECTOR) {
+    return {
+      ok: false,
+      status: 403,
+      message: 'Access denied: you are not authorized to choose global placement readiness scope.',
+    };
+  }
+
+  // ADMIN & DIRECTOR: allow either ALL departments or any valid specific department.
   if (scopeStr === 'ALL' || deptUpper === 'ALL' || (!rawDept && scopeStr !== 'DEPARTMENT')) {
     return {
       ok: true,
@@ -188,7 +225,7 @@ function parseStrictBoolean(value: unknown, fallback: boolean, field: string): {
 export async function getControlMeta(req: AuthRequest, res: Response) {
   const user = req.user;
   if (!user) return sendError(res, 'Authentication required.', 401);
-  if (!isControlRole(user.role)) {
+  if (!isControlReadRole(user.role)) {
     return sendError(res, 'Access denied: Placement Readiness Control is limited to Admin, Principal, and HOD.', 403);
   }
 
@@ -233,8 +270,10 @@ export async function getControlMeta(req: AuthRequest, res: Response) {
         label: PLACEMENT_VERIFICATION_STATUS_LABEL[value],
       })),
       capabilities: {
-        canManageAllDepartments:
-          user.role === ROLES.ADMIN || user.role === ROLES.PRINCIPAL || user.role === ROLES.DIRECTOR,
+        canManageAllDepartments: user.role === ROLES.ADMIN || user.role === ROLES.DIRECTOR,
+        canManageTasks: CONTROL_WRITE_ROLES.has(user.role),
+        canVerifySubmissions: CONTROL_WRITE_ROLES.has(user.role),
+        isReadOnly: user.role === ROLES.PRINCIPAL,
         authorizedDepartmentIds: authorizedDeptIds,
         role: user.role,
       },
@@ -252,7 +291,7 @@ export async function getControlMeta(req: AuthRequest, res: Response) {
 export async function listControlTasks(req: AuthRequest, res: Response) {
   const user = req.user;
   if (!user) return sendError(res, 'Authentication required.', 401);
-  if (!isControlRole(user.role)) {
+  if (!isControlReadRole(user.role)) {
     return sendError(res, 'Access denied: Placement Readiness Control is limited to Admin, Principal, and HOD.', 403);
   }
 
@@ -318,11 +357,12 @@ export async function listControlTasks(req: AuthRequest, res: Response) {
  * ========================================================================== */
 
 export async function createControlTask(req: AuthRequest, res: Response) {
-  const user = req.user;
-  if (!user) return sendError(res, 'Authentication required.', 401);
-  if (!isControlRole(user.role)) {
-    return sendError(res, 'Access denied: only Admin, Principal, or HOD may create placement readiness tasks.', 403);
-  }
+  const user = requireControlWriteUser(
+    req.user,
+    res,
+    'Access denied: only Admin, Director, or HOD may create placement readiness tasks.'
+  );
+  if (!user) return;
 
   try {
     const body = (req.body || {}) as Record<string, any>;
@@ -499,11 +539,12 @@ export async function createControlTask(req: AuthRequest, res: Response) {
  * ========================================================================== */
 
 export async function updateControlTask(req: AuthRequest, res: Response) {
-  const user = req.user;
-  if (!user) return sendError(res, 'Authentication required.', 401);
-  if (!isControlRole(user.role)) {
-    return sendError(res, 'Access denied: only Admin, Principal, or HOD may edit placement readiness tasks.', 403);
-  }
+  const user = requireControlWriteUser(
+    req.user,
+    res,
+    'Access denied: only Admin, Director, or HOD may edit placement readiness tasks.'
+  );
+  if (!user) return;
 
   try {
     const taskId = String((req.params as any)?.taskId || '').trim();
@@ -722,11 +763,8 @@ export async function updateControlTask(req: AuthRequest, res: Response) {
  * ========================================================================== */
 
 export async function toggleControlTaskStatus(req: AuthRequest, res: Response) {
-  const user = req.user;
-  if (!user) return sendError(res, 'Authentication required.', 401);
-  if (!isControlRole(user.role)) {
-    return sendError(res, 'Access denied.', 403);
-  }
+  const user = requireControlWriteUser(req.user, res, 'Access denied.');
+  if (!user) return;
 
   try {
     const taskId = String((req.params as any)?.taskId || '').trim();
@@ -786,9 +824,8 @@ export async function toggleControlTaskStatus(req: AuthRequest, res: Response) {
  * ========================================================================== */
 
 export async function reorderControlTasks(req: AuthRequest, res: Response) {
-  const user = req.user;
-  if (!user) return sendError(res, 'Authentication required.', 401);
-  if (!isControlRole(user.role)) return sendError(res, 'Access denied.', 403);
+  const user = requireControlWriteUser(req.user, res, 'Access denied.');
+  if (!user) return;
 
   try {
     const rawItems = Array.isArray(req.body?.items) ? req.body.items : null;
@@ -859,11 +896,12 @@ export async function reorderControlTasks(req: AuthRequest, res: Response) {
  * ========================================================================== */
 
 export async function deleteControlTask(req: AuthRequest, res: Response) {
-  const user = req.user;
-  if (!user) return sendError(res, 'Authentication required.', 401);
-  if (!isControlRole(user.role)) {
-    return sendError(res, 'Access denied: only Admin, Principal, or HOD may delete placement readiness tasks.', 403);
-  }
+  const user = requireControlWriteUser(
+    req.user,
+    res,
+    'Access denied: only Admin, Director, or HOD may delete placement readiness tasks.'
+  );
+  if (!user) return;
 
   try {
     const taskId = String((req.params as any)?.taskId || '').trim();
@@ -1458,7 +1496,7 @@ export async function submitStudentTaskEvidence(req: AuthRequest, res: Response)
 export async function listVerificationSubmissions(req: AuthRequest, res: Response) {
   const user = req.user;
   if (!user) return sendError(res, 'Authentication required.', 401);
-  if (!isControlRole(user.role)) {
+  if (!isControlReadRole(user.role)) {
     return sendError(
       res,
       'Access denied: only Admin, Principal, or HOD may access Placement Readiness Verification.',
@@ -1537,15 +1575,12 @@ export async function listVerificationSubmissions(req: AuthRequest, res: Respons
 
 /* PATCH /api/placement-readiness/verification/submissions/:studentId/:taskId */
 export async function reviewVerificationSubmission(req: AuthRequest, res: Response) {
-  const user = req.user;
-  if (!user) return sendError(res, 'Authentication required.', 401);
-  if (!isControlRole(user.role)) {
-    return sendError(
-      res,
-      'Access denied: only Admin, Principal, or HOD may verify or reject placement evidence.',
-      403
-    );
-  }
+  const user = requireControlWriteUser(
+    req.user,
+    res,
+    'Access denied: only Admin, Director, or HOD may verify or reject placement evidence.'
+  );
+  if (!user) return;
 
   try {
     const studentIdParam = String((req.params as any)?.studentId || '').trim();
@@ -1801,6 +1836,7 @@ export async function streamEvidenceFile(req: AuthRequest, res: Response) {
       `${wantsDownload ? 'attachment' : 'inline'}; filename="${safeName}"`
     );
     res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox");
     res.setHeader('Cache-Control', 'no-store');
     return res.sendFile(located.path);
   } catch (err: any) {

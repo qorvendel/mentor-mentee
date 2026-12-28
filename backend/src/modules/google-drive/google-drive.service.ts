@@ -497,12 +497,13 @@ function buildMultipartBody(
   mimeType: string
 ): { contentType: string; body: Buffer } {
   const boundary = `ksrce_drive_${crypto.randomBytes(12).toString('hex')}`;
+  const safeMimeType = String(mimeType || 'application/octet-stream').replace(/[\r\n]/g, '').trim() || 'application/octet-stream';
   const headerPart = Buffer.from(
     `--${boundary}\r\n` +
       `Content-Type: application/json; charset=UTF-8\r\n\r\n` +
       `${JSON.stringify(metadata)}\r\n` +
       `--${boundary}\r\n` +
-      `Content-Type: ${mimeType}\r\n\r\n`,
+      `Content-Type: ${safeMimeType}\r\n\r\n`,
     'utf8'
   );
   const footerPart = Buffer.from(`\r\n--${boundary}--\r\n`, 'utf8');

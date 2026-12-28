@@ -8,7 +8,9 @@ const router = Router();
 
 router.use(authenticate);
 
-// View and review endpoints: ADMIN, PRINCIPAL, HOD
+// View and review endpoints:
+//   ADMIN / DIRECTOR / PRINCIPAL -> college-wide SNH read access
+//   HOD                          -> strictly authorized department(s) only (fail closed if unassigned)
 router.get('/dashboard', authorize(ROLES.ADMIN, ROLES.PRINCIPAL, ROLES.HOD), snhController.getDashboard);
 router.get('/mentors', authorize(ROLES.ADMIN, ROLES.PRINCIPAL, ROLES.HOD), snhController.getMentors);
 router.get('/mentors/:mentorId/mentees', authorize(ROLES.ADMIN, ROLES.PRINCIPAL, ROLES.HOD), snhController.getMentorMentees);

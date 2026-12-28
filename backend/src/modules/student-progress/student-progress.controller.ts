@@ -1,6 +1,7 @@
 import { Request, Response } from 'express';
 import fs from 'fs';
 import path from 'path';
+import crypto from 'crypto';
 import multer from 'multer';
 import { AuthRequest } from '../../middleware/auth.middleware.js';
 import { StudentProgress, ProgressCategory, ProgressLevel, ProgressStatus } from '../../models/StudentProgress.model.js';
@@ -48,7 +49,7 @@ const storage = multer.diskStorage({
     const sanitizedName = path
       .basename(file.originalname, ext)
       .replace(/[^a-zA-Z0-9_-]/g, '_');
-    const uniqueSuffix = `${Date.now()}-${Math.round(Math.random() * 1e6)}`;
+    const uniqueSuffix = `${Date.now()}-${crypto.randomBytes(6).toString('hex')}`;
     cb(null, `prog-${uniqueSuffix}-${sanitizedName}${ext}`);
   },
 });
@@ -422,10 +423,25 @@ export async function createStudentProgress(req: AuthRequest, res: Response) {
       description,
     } = req.body;
 
+    // Multer has already written the file to disk by the time this handler runs.
+    // If validation fails before the record is committed, remove the pending
+    // upload so it cannot linger as an orphan.
+    function cleanupPendingUpload(): void {
+      if (req.file) {
+        try {
+          fs.unlinkSync(req.file.path);
+        } catch {
+          /* best effort */
+        }
+      }
+    }
+
     if (!category || !category.trim()) {
+      cleanupPendingUpload();
       return sendError(res, 'Category is required.', 400);
     }
     if (!activityName || !activityName.trim()) {
+      cleanupPendingUpload();
       return sendError(res, 'Activity / Certificate Name is required.', 400);
     }
 
@@ -558,8 +574,22 @@ export async function updateStudentProgress(req: AuthRequest, res: Response) {
   try {
     const { id } = req.params;
 
+    // Multer has already written any uploaded file to disk by the time this
+    // handler runs. Remove it on early validation failures so it cannot
+    // linger as an orphan.
+    function cleanupPendingUpload(): void {
+      if (req.file) {
+        try {
+          fs.unlinkSync(req.file.path);
+        } catch {
+          /* best effort */
+        }
+      }
+    }
+
     const record = await StudentProgress.findById(id);
     if (!record) {
+      cleanupPendingUpload();
       return sendError(res, 'Progress record not found.', 404);
     }
 
@@ -569,18 +599,21 @@ export async function updateStudentProgress(req: AuthRequest, res: Response) {
     const recordStudent = await Student.findById(record.studentId);
     const access = await checkStudentAccess(req.user, recordStudent);
     if (!access.allowed) {
+      cleanupPendingUpload();
       return sendError(res, access.message, access.status);
     }
 
     // A mentor-confirmed record is an official verified entry and is immutable.
     // Enforced here, not just in the UI, so a crafted request cannot reopen it.
     if (isTerminal(record.status)) {
+      cleanupPendingUpload();
       return sendError(res, CONFIRMED_LOCK_MESSAGE, 409);
     }
 
     // PENDING and SUBMITTED are read-only for the student: a save is refused
     // with the reason, not silently accepted.
     if (req.user?.role === ROLES.STUDENT && !canStudentTransition(record.status, RECORD_STATE.APPROVED)) {
+      cleanupPendingUpload();
       return sendError(
         res,
         deriveRecordPermissions(record.status, req.user.role).reason ??

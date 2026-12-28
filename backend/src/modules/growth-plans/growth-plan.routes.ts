@@ -17,15 +17,19 @@ const router = Router();
 router.use(authenticate);
 
 // Public status check for all roles to conditionally render Growth Plan UI
-router.get('/status', async (_req, res) => {
-  try {
-    const setting = await SystemSetting.findOne({ key: 'my_growth_plan_enabled' });
-    const enabled = setting ? setting.value === 'ENABLED' : false;
-    return sendSuccess(res, { enabled });
-  } catch (err: any) {
-    return sendSuccess(res, { enabled: false });
+router.get(
+  '/status',
+  authorize(ROLES.ADMIN, ROLES.PRINCIPAL, ROLES.HOD, ROLES.FACULTY, ROLES.STUDENT),
+  async (_req, res) => {
+    try {
+      const setting = await SystemSetting.findOne({ key: 'my_growth_plan_enabled' });
+      const enabled = setting ? setting.value === 'ENABLED' : false;
+      return sendSuccess(res, { enabled });
+    } catch (err: any) {
+      return sendSuccess(res, { enabled: false });
+    }
   }
-});
+);
 
 // Admin/Director toggle guard: when disabled, blocks all other callers with 403.
 // Directors hold the same operational capabilities as Admin; the Principal stays

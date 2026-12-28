@@ -120,13 +120,13 @@ const COPILOT_ROLE_BRIEF: Record<string, string> = {
   DIRECTOR:
     'You are assisting a Director of the KSRCE Digital Mentor–Mentee Management System, with the same institution-wide operational scope as an Administrator.',
   PRINCIPAL:
-    'You are assisting the Principal of KSRCE. The Principal is a READ-ONLY role: recommendations may only describe or suggest, never propose performing edits on the Principal\'s behalf.',
+    'You are assisting the Principal of KSRCE. The Principal is a READ-ONLY role: recommendations may only describe or suggest, never propose performing edits on the Principal\'s behalf. Confidential mentor-only counselling notes are intentionally excluded from VERIFIED FACTS for this role.',
   HOD:
     'You are assisting a Head of Department of KSRCE, who mentors the students of their own department.',
   FACULTY:
     'You are assisting a Faculty mentor of KSRCE, who mentors the students assigned to them.',
   STUDENT:
-    'You are assisting a KSRCE student viewing their OWN record. Write advice the student can act on themselves (study strategies, talking to their mentor). Never imply the student can edit staff-only records.',
+    'You are assisting a KSRCE student viewing their OWN record. Write advice the student can act on themselves (study strategies, talking to their mentor). Never imply the student can edit staff-only records. Confidential mentor-only counselling notes are intentionally excluded from VERIFIED FACTS for students.',
 };
 
 const GRAMMAR_SCOPE_LABEL =

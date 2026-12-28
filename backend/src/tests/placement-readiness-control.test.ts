@@ -217,7 +217,7 @@ async function main() {
   // ── 2. Dynamic Task Creation beyond 20 + Field Validation + Duplicate Check ─
   let adminGlobalTaskId = '';
   let adminY1TaskId = '';
-  let principalY2TaskId = '';
+  let adminY2TaskId = '';
   let hodCseY3TaskId = '';
   let hodCseUnusedTaskId = '';
 
@@ -272,10 +272,14 @@ async function main() {
     return `task #21 created (${adminGlobalTaskId}), duplicate blocked 409`;
   });
 
-  // ── 3. Principal Full Management Permissions ─────────────────────────────
-  await check('Principal creates First Year and Second Year global tasks across institution', async () => {
+  // ── 3. Admin Institution Tasks + Principal Strict Read-Only Enforcement ──
+  // Policy update (Phase 1 / F-02 remediation): PRINCIPAL is college-wide READ-ONLY.
+  // Admin (and Director) own institutional Y1/Y2 global task mutations; Principal
+  // retains GET visibility across control & verification endpoints while all write
+  // operations (POST, PUT, PATCH status/reorder, DELETE) fail closed with HTTP 403.
+  await check('Admin creates Y1/Y2 global tasks while Principal has read-only GET access and 403 on mutations', async () => {
     const y1Res = await http('POST', '/api/placement-readiness/control/tasks', {
-      token: principalToken,
+      token: adminToken,
       body: {
         title: 'First Year Orientation & Career Roadmap',
         description: 'Attend induction career briefing and outline 4-year learning milestones.',
@@ -288,7 +292,7 @@ async function main() {
       },
     });
     const y2Res = await http('POST', '/api/placement-readiness/control/tasks', {
-      token: principalToken,
+      token: adminToken,
       body: {
         title: 'Second Year Data Structures Foundation',
         description: 'Complete foundational arrays, linked lists, trees, and sorting modules.',
@@ -302,15 +306,70 @@ async function main() {
     });
     assert(y1Res.status === 201 && y2Res.status === 201, `y1=${y1Res.status}, y2=${y2Res.status}`);
     adminY1TaskId = y1Res.body.data.task.id;
-    principalY2TaskId = y2Res.body.data.task.id;
+    adminY2TaskId = y2Res.body.data.task.id;
 
-    // Principal edit & status toggle
-    const editRes = await http('PUT', `/api/placement-readiness/control/tasks/${principalY2TaskId}`, {
-      token: principalToken,
+    // Admin edit succeeds
+    const editRes = await http('PUT', `/api/placement-readiness/control/tasks/${adminY2TaskId}`, {
+      token: adminToken,
       body: { description: 'Complete foundational DSA and problem-solving worksheets.' },
     });
-    assert(editRes.status === 200, `principal edit status=${editRes.status}`);
-    return `Principal created Y1 (${adminY1TaskId}), Y2 (${principalY2TaskId}) and edited Y2 task`;
+    assert(editRes.status === 200, `admin edit status=${editRes.status}`);
+
+    // Principal GET /control/meta & /control/tasks succeed with read-only capabilities
+    const pMeta = await http('GET', '/api/placement-readiness/control/meta', { token: principalToken });
+    const pTasks = await http('GET', '/api/placement-readiness/control/tasks', { token: principalToken });
+    assert(pMeta.status === 200 && pTasks.status === 200, `principal GET=${pMeta.status}/${pTasks.status}`);
+    const caps = pMeta.body?.data?.capabilities || {};
+    assert(
+      caps.canManageTasks === false &&
+        caps.canVerifySubmissions === false &&
+        caps.isReadOnly === true &&
+        caps.canManageAllDepartments === false,
+      `unexpected principal capabilities: ${JSON.stringify(caps)}`
+    );
+    assert(
+      Array.isArray(pTasks.body?.data?.tasks) &&
+        pTasks.body.data.tasks.length > 0 &&
+        pTasks.body.data.tasks.every((t: any) => t.canManage === false),
+      'principal GET /control/tasks must serialize canManage=false'
+    );
+
+    // Principal write attempts MUST fail with 403
+    const pCreate = await http('POST', '/api/placement-readiness/control/tasks', {
+      token: principalToken,
+      body: {
+        title: 'Unauthorized Principal Global Task',
+        description: 'Must be refused for read-only Principal.',
+        academicYear: 'FIRST_YEAR',
+        departmentScope: 'ALL',
+        category: 'Career & Research',
+      },
+    });
+    const pEdit = await http('PUT', `/api/placement-readiness/control/tasks/${adminY2TaskId}`, {
+      token: principalToken,
+      body: { description: 'Principal unauthorized edit.' },
+    });
+    const pToggle = await http('PATCH', `/api/placement-readiness/control/tasks/${adminY2TaskId}/status`, {
+      token: principalToken,
+      body: { isActive: false },
+    });
+    const pReorder = await http('PATCH', '/api/placement-readiness/control/tasks/reorder', {
+      token: principalToken,
+      body: { items: [{ taskId: adminY2TaskId, displayOrder: 99 }] },
+    });
+    const pDelete = await http('DELETE', `/api/placement-readiness/control/tasks/${adminY2TaskId}`, {
+      token: principalToken,
+    });
+    assert(
+      pCreate.status === 403 &&
+        pEdit.status === 403 &&
+        pToggle.status === 403 &&
+        pReorder.status === 403 &&
+        pDelete.status === 403,
+      `principal write statuses=${pCreate.status}/${pEdit.status}/${pToggle.status}/${pReorder.status}/${pDelete.status}`
+    );
+
+    return `Admin created Y1 (${adminY1TaskId}), Y2 (${adminY2TaskId}); Principal GET 200 (read-only), all 5 mutations 403`;
   });
 
   // ── 4. HOD Department Scoping & Cross-Department Boundaries ───────────────
@@ -431,10 +490,10 @@ async function main() {
 
     // Year 1 sees global + Y1 only
     assert(ids1.has(adminGlobalTaskId) && ids1.has(adminY1TaskId), 'Y1 missing expected tasks');
-    assert(!ids1.has(principalY2TaskId) && !ids1.has(hodCseY3TaskId), 'Y1 leaked Y2/Y3 tasks');
+    assert(!ids1.has(adminY2TaskId) && !ids1.has(hodCseY3TaskId), 'Y1 leaked Y2/Y3 tasks');
 
     // Year 2 sees global + Y2 only
-    assert(ids2.has(adminGlobalTaskId) && ids2.has(principalY2TaskId), 'Y2 missing expected tasks');
+    assert(ids2.has(adminGlobalTaskId) && ids2.has(adminY2TaskId), 'Y2 missing expected tasks');
     assert(!ids2.has(adminY1TaskId) && !ids2.has(hodCseY3TaskId), 'Y2 leaked Y1/Y3 tasks');
 
     // Year 3 CSE sees CSE Y3 task; Year 3 ECE does NOT see CSE Y3 task
@@ -565,6 +624,8 @@ async function main() {
 
   // ── 11. Concurrency Safety ────────────────────────────────────────────────
   await check('Concurrent duplicate creates & rapid evidence submissions remain atomic without duplicates', async () => {
+    await mkUser('prc.director', 'Dr Director User', 'DIRECTOR', null);
+    const directorToken = await login('prc.director', 'Test@1234');
     const dupRace = await Promise.all([
       http('POST', '/api/placement-readiness/control/tasks', {
         token: adminToken,
@@ -577,7 +638,7 @@ async function main() {
         },
       }),
       http('POST', '/api/placement-readiness/control/tasks', {
-        token: principalToken,
+        token: directorToken,
         body: {
           title: 'Concurrent Race Unique Task',
           description: 'Competing request.',

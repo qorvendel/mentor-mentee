@@ -78,7 +78,7 @@ export function authenticate(req: AuthRequest, res: Response, next: NextFunction
   try {
     // The global password-change gate already verified this same token for most
     // routes; reuse those signed claims instead of verifying it twice.
-    const decoded = req.authClaims || (jwt.verify(token, JWT_SECRET) as AuthUser);
+    const decoded = req.authClaims || (jwt.verify(token, JWT_SECRET, { algorithms: ['HS256'] }) as AuthUser);
     // Enforce server-side revocation/versioning against current user state
     void (async () => {
       try {
@@ -119,7 +119,7 @@ export function optionalAuthenticate(req: AuthRequest, _res: Response, next: Nex
 
   const token = authHeader.split(' ')[1];
   try {
-    const decoded = req.authClaims || (jwt.verify(token, JWT_SECRET) as AuthUser);
+    const decoded = req.authClaims || (jwt.verify(token, JWT_SECRET, { algorithms: ['HS256'] }) as AuthUser);
     void (async () => {
       try {
         if (await isSessionRevoked(decoded)) {
@@ -185,7 +185,7 @@ export function enforcePasswordChange(req: AuthRequest, res: Response, next: Nex
 
   const token = authHeader.split(' ')[1];
   try {
-    const decoded = jwt.verify(token, JWT_SECRET) as AuthUser;
+    const decoded = jwt.verify(token, JWT_SECRET, { algorithms: ['HS256'] }) as AuthUser;
     req.authClaims = decoded;
     if (decoded.mustChangePassword === true) {
       return sendError(
@@ -225,7 +225,7 @@ export function enforceGuestReadOnly(req: AuthRequest, res: Response, next: Next
 
   const token = authHeader.split(' ')[1];
   try {
-    const decoded = req.authClaims || (jwt.verify(token, JWT_SECRET) as AuthUser);
+    const decoded = req.authClaims || (jwt.verify(token, JWT_SECRET, { algorithms: ['HS256'] }) as AuthUser);
     req.authClaims = decoded;
     if (decoded.role !== 'GUEST') return next();
   } catch {

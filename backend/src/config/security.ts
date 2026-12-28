@@ -122,13 +122,13 @@ export function buildCorsOptions(
 
 /**
  * Token lifetime from `JWT_EXPIRES_IN` (documented as `7d`). The previous code
- * hardcoded `30d`, so the documented setting silently did nothing. Keeping
- * `30d` as the fallback preserves existing session length unless an operator
- * explicitly configures a shorter one.
+ * hardcoded `30d`, so the documented setting silently did nothing. The default
+ * is now `7d`; operators should configure `JWT_EXPIRES_IN` explicitly for their
+ * deployment. Values longer than 7d are discouraged.
  */
 export function resolveJwtExpiresIn(raw: string | undefined | null): SignOptions['expiresIn'] {
   const value = String(raw || '').trim();
-  return (value || '30d') as SignOptions['expiresIn'];
+  return (value || '7d') as SignOptions['expiresIn'];
 }
 
 /**

@@ -265,7 +265,10 @@ export async function getInstitutionalMarksOverview(req: AuthRequest, res: Respo
     const filter: Record<string, any> = {};
     const { departmentId, semester, subjectCode, search } = req.query as Record<string, string>;
 
-    if (req.user?.role === ROLES.HOD && req.user.departmentId) {
+    if (req.user?.role === ROLES.HOD) {
+      if (!req.user.departmentId || !isValidId(req.user.departmentId)) {
+        return sendError(res, 'Access denied: no authorized department is linked to your HOD account.', 403);
+      }
       filter.department = toLocalId(req.user.departmentId);
     } else if (departmentId && isValidId(departmentId)) {
       filter.department = toLocalId(departmentId);

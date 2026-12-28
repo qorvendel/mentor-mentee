@@ -513,10 +513,34 @@ async function main() {
     );
     assert(histV1Stream.status === 200, `historical PDF stream=${histV1Stream.status}`);
 
-    // Principal approves resubmitted Resume; Admin approves LinkedIn
-    const appResume = await http('PATCH', `/api/placement-readiness/verification/submissions/${sCse.id}/${resumeTask.id}`, {
+    // Principal may view submissions & evidence files (200), but cannot approve/reject (403).
+    // Admin retains institutional approval authority.
+    const principalQueue = await http('GET', `/api/placement-readiness/verification/submissions?status=PENDING_VERIFICATION`, {
       token: principalToken,
-      body: { decision: 'APPROVE', remarks: 'Resume approved by Principal.' },
+    });
+    const principalViewFile = await http(
+      'GET',
+      `/api/placement-readiness/evidence/${sCse.id}/${resumeTask.id}/file/${rejectedV1PdfItemId}`,
+      { token: principalToken }
+    );
+    assert(principalQueue.status === 200 && principalViewFile.status === 200, `principal view=${principalQueue.status}/${principalViewFile.status}`);
+
+    const principalApproveAttempt = await http('PATCH', `/api/placement-readiness/verification/submissions/${sCse.id}/${resumeTask.id}`, {
+      token: principalToken,
+      body: { decision: 'APPROVE', remarks: 'Must be refused for read-only Principal.' },
+    });
+    const principalRejectAttempt = await http('PATCH', `/api/placement-readiness/verification/submissions/${sCse.id}/${resumeTask.id}`, {
+      token: principalToken,
+      body: { decision: 'REJECT', remarks: 'Must be refused for read-only Principal.' },
+    });
+    assert(
+      principalApproveAttempt.status === 403 && principalRejectAttempt.status === 403,
+      `principal verify attempts=${principalApproveAttempt.status}/${principalRejectAttempt.status}`
+    );
+
+    const appResume = await http('PATCH', `/api/placement-readiness/verification/submissions/${sCse.id}/${resumeTask.id}`, {
+      token: adminToken,
+      body: { decision: 'APPROVE', remarks: 'Resume approved by Admin.' },
     });
     const appLinkedin = await http('PATCH', `/api/placement-readiness/verification/submissions/${sCse.id}/${linkedinTask.id}`, {
       token: adminToken,

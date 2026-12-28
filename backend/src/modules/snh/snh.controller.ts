@@ -4,14 +4,24 @@ import { sendSuccess, sendError } from '../../utils/response.js';
 import { sendUniversalExport, type UniversalExportTable } from '../../utils/universal-export.util.js';
 import * as snhService from './snh.service.js';
 
+function handleSnhReadError(res: Response, err: any, fallbackMessage: string) {
+  if (err instanceof snhService.SnhAccessError) {
+    return sendError(res, err.message, err.statusCode);
+  }
+  return sendError(res, fallbackMessage, 500);
+}
+
 /** GET /api/snh/dashboard */
 export async function getDashboard(req: AuthRequest, res: Response) {
   try {
-    const data = await snhService.getSnhDashboardStats();
+    const scope = await snhService.resolveSnhReadScope(req.user, {
+      department: typeof req.query?.department === 'string' ? req.query.department : undefined,
+    });
+    const data = await snhService.getSnhDashboardStats(scope.scopedDeptIds);
     return sendSuccess(res, data, 'SNH dashboard statistics retrieved successfully.');
   } catch (err: any) {
     console.error('getSnhDashboard error:', err);
-    return sendError(res, err.message || 'Failed to fetch SNH dashboard data.', 500);
+    return handleSnhReadError(res, err, 'Failed to fetch SNH dashboard data.');
   }
 }
 
@@ -19,15 +29,17 @@ export async function getDashboard(req: AuthRequest, res: Response) {
 export async function getMentors(req: AuthRequest, res: Response) {
   try {
     const { search, department, capacityStatus } = req.query as Record<string, string>;
+    const scope = await snhService.resolveSnhReadScope(req.user, { department });
     const mentors = await snhService.getSnhMentors({
       search,
       department,
       capacityStatus: capacityStatus as any,
+      scopedDeptIds: scope.scopedDeptIds,
     });
     return sendSuccess(res, { mentors, total: mentors.length }, 'SNH mentors retrieved.');
   } catch (err: any) {
     console.error('getSnhMentors error:', err);
-    return sendError(res, err.message || 'Failed to fetch SNH mentors.', 500);
+    return handleSnhReadError(res, err, 'Failed to fetch SNH mentors.');
   }
 }
 
@@ -36,11 +48,12 @@ export async function getMentorMentees(req: AuthRequest, res: Response) {
   try {
     const mentorId = req.params.mentorId as string;
     const { search = '' } = req.query as Record<string, string>;
-    const data = await snhService.getSnhMentorMentees(mentorId, search);
+    const scope = await snhService.resolveSnhReadScope(req.user);
+    const data = await snhService.getSnhMentorMentees(mentorId, search, scope.scopedDeptIds);
     return sendSuccess(res, data, 'Mentor mentees retrieved.');
   } catch (err: any) {
     console.error('getSnhMentorMentees error:', err);
-    return sendError(res, err.message || 'Failed to fetch mentor mentees.', 404);
+    return handleSnhReadError(res, err, 'Failed to fetch mentor mentees.');
   }
 }
 
@@ -51,17 +64,19 @@ export async function getStudents(req: AuthRequest, res: Response) {
       string,
       string
     >;
+    const scope = await snhService.resolveSnhReadScope(req.user, { department });
     const data = await snhService.getSnhStudents({
       search,
       department,
       assignmentStatus: assignmentStatus as any,
       page: parseInt(page, 10),
       limit: parseInt(limit, 10),
+      scopedDeptIds: scope.scopedDeptIds,
     });
     return sendSuccess(res, data, 'SNH students retrieved.');
   } catch (err: any) {
     console.error('getSnhStudents error:', err);
-    return sendError(res, err.message || 'Failed to fetch SNH students.', 500);
+    return handleSnhReadError(res, err, 'Failed to fetch SNH students.');
   }
 }
 
@@ -153,6 +168,7 @@ export async function getRecords(req: AuthRequest, res: Response) {
       string,
       string
     >;
+    const scope = await snhService.resolveSnhReadScope(req.user, { department, mentorId });
     const data = await snhService.getSnhRecords({
       search,
       department,
@@ -160,11 +176,12 @@ export async function getRecords(req: AuthRequest, res: Response) {
       mentorId,
       page: parseInt(page, 10),
       limit: parseInt(limit, 10),
+      scopedDeptIds: scope.scopedDeptIds,
     });
     return sendSuccess(res, data, 'SNH records retrieved.');
   } catch (err: any) {
     console.error('getSnhRecords error:', err);
-    return sendError(res, err.message || 'Failed to fetch SNH records.', 500);
+    return handleSnhReadError(res, err, 'Failed to fetch SNH records.');
   }
 }
 
@@ -172,11 +189,12 @@ export async function getRecords(req: AuthRequest, res: Response) {
 export async function getRecordById(req: AuthRequest, res: Response) {
   try {
     const assignmentId = req.params.id as string;
-    const data = await snhService.getSnhRecordById(assignmentId);
+    const scope = await snhService.resolveSnhReadScope(req.user);
+    const data = await snhService.getSnhRecordById(assignmentId, scope.scopedDeptIds);
     return sendSuccess(res, data, 'SNH record details retrieved.');
   } catch (err: any) {
     console.error('getSnhRecordById error:', err);
-    return sendError(res, err.message || 'Failed to fetch SNH record details.', 404);
+    return handleSnhReadError(res, err, 'Failed to fetch SNH record details.');
   }
 }
 
@@ -193,6 +211,7 @@ export async function exportSnhRecords(req: AuthRequest, res: Response) {
       return sendError(res, 'format must be one of: xlsx, csv, pdf.', 400);
     }
 
+    const scope = await snhService.resolveSnhReadScope(req.user, { department, mentorId });
     const data = await snhService.getSnhRecords({
       search,
       department,
@@ -200,6 +219,7 @@ export async function exportSnhRecords(req: AuthRequest, res: Response) {
       mentorId,
       page: 1,
       limit: 10000,
+      scopedDeptIds: scope.scopedDeptIds,
     });
 
     const rows = (data.records || []).map((r: any) => [
@@ -230,10 +250,12 @@ export async function exportSnhRecords(req: AuthRequest, res: Response) {
       'Notes',
     ];
 
+    const scopeSuffix =
+      scope.scopedDeptCodes.length > 0 ? ` (${scope.scopedDeptCodes.join(', ')})` : '';
     const table: UniversalExportTable = {
       title: 'SNH Cross-Department Mentor Allocations',
       subtitle: 'Science & Humanities First-Year Mentoring Management Master',
-      scopeLabel: 'SNH Allocations',
+      scopeLabel: `SNH Allocations${scopeSuffix}`,
       scopeDescription: `${rows.length} allocation record(s)`,
       columns: headers,
       rows,
@@ -243,6 +265,6 @@ export async function exportSnhRecords(req: AuthRequest, res: Response) {
     return await sendUniversalExport(res, table, validFormat as any, 'SNH_Mentor_Allocations');
   } catch (err: any) {
     console.error('exportSnhRecords error:', err);
-    return sendError(res, err.message || 'Failed to export SNH records.', 500);
+    return handleSnhReadError(res, err, 'Failed to export SNH records.');
   }
 }

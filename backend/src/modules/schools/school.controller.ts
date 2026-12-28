@@ -3,6 +3,10 @@ import { School, Student } from '../../models/index.js';
 import { sendSuccess, sendError } from '../../utils/response.js';
 import { AuthRequest } from '../../middleware/auth.middleware.js';
 
+function escapeRegexLiteral(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
 /**
  * GET /api/schools
  * Search & filter schools with pagination
@@ -33,15 +37,15 @@ export async function getSchools(req: Request, res: Response) {
     }
 
     if (district && typeof district === 'string' && district.trim()) {
-      query.district = { $regex: new RegExp(`^${district.trim()}$`, 'i') };
+      query.district = { $regex: new RegExp(`^${escapeRegexLiteral(district.trim().slice(0, 100))}$`, 'i') };
     }
 
     if (city && typeof city === 'string' && city.trim()) {
-      query.city = { $regex: new RegExp(`^${city.trim()}$`, 'i') };
+      query.city = { $regex: new RegExp(`^${escapeRegexLiteral(city.trim().slice(0, 100))}$`, 'i') };
     }
 
     if (schoolType && typeof schoolType === 'string' && schoolType.trim()) {
-      query.schoolType = { $regex: new RegExp(`^${schoolType.trim()}$`, 'i') };
+      query.schoolType = { $regex: new RegExp(`^${escapeRegexLiteral(schoolType.trim().slice(0, 100))}$`, 'i') };
     }
 
     // Search across schoolName, city, district, displayName, or schoolCode
@@ -79,7 +83,8 @@ export async function getSchools(req: Request, res: Response) {
       },
     }, 'Schools retrieved successfully');
   } catch (err: any) {
-    return sendError(res, `Failed to retrieve schools: ${err.message}`, 500);
+    console.error('getSchools error:', err);
+    return sendError(res, 'Failed to retrieve schools.', 500);
   }
 }
 
@@ -93,7 +98,8 @@ export async function getDistricts(_req: Request, res: Response) {
     districts.sort();
     return sendSuccess(res, districts, 'Districts retrieved successfully');
   } catch (err: any) {
-    return sendError(res, `Failed to retrieve districts: ${err.message}`, 500);
+    console.error('getDistricts error:', err);
+    return sendError(res, 'Failed to retrieve districts.', 500);
   }
 }
 
@@ -117,7 +123,8 @@ export async function getSchoolStats(_req: Request, res: Response) {
       districtCount: districts.length,
     }, 'School statistics retrieved successfully');
   } catch (err: any) {
-    return sendError(res, `Failed to retrieve school stats: ${err.message}`, 500);
+    console.error('getSchoolStats error:', err);
+    return sendError(res, 'Failed to retrieve school stats.', 500);
   }
 }
 
@@ -134,7 +141,8 @@ export async function getSchoolById(req: Request, res: Response) {
     }
     return sendSuccess(res, school, 'School retrieved successfully');
   } catch (err: any) {
-    return sendError(res, `Failed to retrieve school: ${err.message}`, 500);
+    console.error('getSchoolById error:', err);
+    return sendError(res, 'Failed to retrieve school.', 500);
   }
 }
 
@@ -180,7 +188,8 @@ export async function createSchool(req: AuthRequest, res: Response) {
 
     return sendSuccess(res, school, 'School created successfully', 201);
   } catch (err: any) {
-    return sendError(res, `Failed to create school: ${err.message}`, 500);
+    console.error('createSchool error:', err);
+    return sendError(res, 'Failed to create school.', 500);
   }
 }
 
@@ -213,7 +222,8 @@ export async function updateSchool(req: AuthRequest, res: Response) {
 
     return sendSuccess(res, school, 'School updated successfully');
   } catch (err: any) {
-    return sendError(res, `Failed to update school: ${err.message}`, 500);
+    console.error('updateSchool error:', err);
+    return sendError(res, 'Failed to update school.', 500);
   }
 }
 
@@ -238,7 +248,8 @@ export async function toggleSchoolStatus(req: AuthRequest, res: Response) {
       `School ${school.isActive ? 'activated' : 'disabled'} successfully`
     );
   } catch (err: any) {
-    return sendError(res, `Failed to toggle school status: ${err.message}`, 500);
+    console.error('toggleSchoolStatus error:', err);
+    return sendError(res, 'Failed to toggle school status.', 500);
   }
 }
 
@@ -276,6 +287,7 @@ export async function deleteSchool(req: AuthRequest, res: Response) {
     await School.findByIdAndDelete(id);
     return sendSuccess(res, { id: id as string }, 'School deleted successfully');
   } catch (err: any) {
-    return sendError(res, `Failed to delete school: ${err.message}`, 500);
+    console.error('deleteSchool error:', err);
+    return sendError(res, 'Failed to delete school.', 500);
   }
 }

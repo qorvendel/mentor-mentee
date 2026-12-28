@@ -25,6 +25,8 @@ import {
   isActiveMentorOf,
   resolveFacultyIdForUser,
   toIdString,
+  COUNSELLING_RECORD_SAFE_FIELDS,
+  canViewConfidentialCounsellingNarratives,
 } from '../../utils/access.util.js';
 import { isValidAcademicYear } from '../../utils/academicYear.util.js';
 import {
@@ -286,7 +288,11 @@ async function scopeFieldsForStudentRecord(student: any, date: unknown) {
 }
 
 /** Shared row mapping for the per-student and the scoped list surface. */
-async function formatCounsellingRecord(c: any) {
+async function formatCounsellingRecord(
+  c: any,
+  options: { includeNarratives?: boolean } = {}
+) {
+  const includeNarratives = options.includeNarratives === true;
   const mentor = c.mentor || c.mentorId || {};
   const mentorUser = mentor.user || {};
   const discussionWith: DiscussionWith[] = normaliseRefsAsParticipants(c.discussionWith);
@@ -321,7 +327,9 @@ async function formatCounsellingRecord(c: any) {
     evidence_count: evidence.length,
     evidenceCount: evidence.length,
     evidence_group_id: c.evidenceGroupId || null,
-    concern_reason: c.concernReason || '',
+    ...(includeNarratives
+      ? {
+          concern_reason: c.concernReason || '',
     concernReason: c.concernReason || '',
     discussion_observation: c.discussionObservation || c.challengeObserved || '',
     discussionObservation: c.discussionObservation || c.challengeObserved || '',
@@ -334,12 +342,21 @@ async function formatCounsellingRecord(c: any) {
     corrective_action: c.correctiveAction || c.actionPlan || '',
     correctiveAction: c.correctiveAction || c.actionPlan || '',
     expected_improvement: c.expectedImprovement || '',
-    expectedImprovement: c.expectedImprovement || '',
+          expectedImprovement: c.expectedImprovement || '',
+        }
+      : {}),
     ai_generated: 0,
     aiGenerated: false,
-    student_feedback: c.studentFeedback || '',
+    ...(includeNarratives
+      ? {
+          student_feedback: c.studentFeedback || '',
     mentor_remarks: c.mentorRemarks || '',
-    mentorRemarks: c.mentorRemarks || '',
+          mentorRemarks: c.mentorRemarks || '',
+        }
+      : {
+          restricted: true,
+          restrictedReason: 'Confidential mentoring narratives are restricted for your role.',
+        }),
     follow_up_date: c.followUpDate || '',
     followUpDate: c.followUpDate || '',
     status: c.status || 'Completed',
@@ -560,16 +577,21 @@ export async function getAllCounsellingRecords(req: AuthRequest, res: Response) 
       filter = { ...rest, $and: and };
     }
 
+    const includeNarratives = canViewConfidentialCounsellingNarratives(req.user?.role);
     const total = await CounsellingRecord.countDocuments(filter);
-    const records = await CounsellingRecord.find(filter)
+    const recordQuery = CounsellingRecord.find(filter)
       .populate({ path: 'mentor', populate: { path: 'user' } })
       .populate({ path: 'mentorId', populate: { path: 'user' } })
       .sort({ sessionDate: -1, date: -1, createdAt: -1 })
       .skip((pageNum - 1) * limitNum)
       .limit(limitNum);
+    if (!includeNarratives) {
+      recordQuery.select(COUNSELLING_RECORD_SAFE_FIELDS);
+    }
+    const records = await recordQuery;
 
     return sendSuccess(res, {
-      records: await Promise.all(records.map((c: any) => formatCounsellingRecord(c))),
+      records: await Promise.all(records.map((c: any) => formatCounsellingRecord(c, { includeNarratives }))),
       total,
       page: pageNum,
       limit: limitNum,
@@ -601,14 +623,19 @@ export async function getCounsellingRecords(req: AuthRequest, res: Response) {
       return sendError(res, access.message, access.status);
     }
 
-    const records = await CounsellingRecord.find({
+    const includeNarratives = canViewConfidentialCounsellingNarratives(req.user?.role);
+    const recordQuery = CounsellingRecord.find({
       $or: [{ student: student._id }, { studentId: student._id }],
     })
       .populate({ path: 'mentor', populate: { path: 'user' } })
       .populate({ path: 'mentorId', populate: { path: 'user' } })
       .sort({ sessionDate: -1, date: -1, createdAt: -1 });
+    if (!includeNarratives) {
+      recordQuery.select(COUNSELLING_RECORD_SAFE_FIELDS);
+    }
+    const records = await recordQuery;
 
-    const formatted = await Promise.all(records.map((c: any) => formatCounsellingRecord(c)));
+    const formatted = await Promise.all(records.map((c: any) => formatCounsellingRecord(c, { includeNarratives })));
 
     return sendSuccess(res, formatted);
   } catch (err: any) {
@@ -641,6 +668,13 @@ export async function getAiCounsellingSuggestion(req: AuthRequest, res: Response
       if (!student) {
         student = await Student.findOne({ registerNumber: studentId });
       }
+      if (!student) {
+        return sendError(res, 'Student record not found.', 404);
+      }
+      const access = await checkStudentAccess(req.user, student);
+      if (!access.allowed) {
+        return sendError(res, access.message, access.status);
+      }
     }
 
     const suggestion = await generateCounsellingSuggestion({
@@ -664,7 +698,7 @@ export async function getAiCounsellingSuggestion(req: AuthRequest, res: Response
     );
   } catch (err: any) {
     console.error('getAiCounsellingSuggestion error:', err);
-    return sendError(res, 'Failed to generate AI counselling suggestion: ' + err.message, 500);
+    return sendError(res, 'Failed to generate AI counselling suggestion.', 500);
   }
 }
 
@@ -855,7 +889,7 @@ export async function createCounsellingRecord(req: AuthRequest, res: Response) {
   } catch (err: any) {
     console.error('createCounsellingRecord error:', err);
     if (err instanceof EvidenceValidationError) return sendEvidenceError(res, err);
-    return sendError(res, 'Failed to save mentoring record: ' + err.message, 500);
+    return sendError(res, 'Failed to save mentoring record.', 500);
   }
 }
 
@@ -1415,6 +1449,7 @@ export async function getEvidenceFile(req: AuthRequest, res: Response) {
     res.setHeader('Content-Type', (evidence.fileType as string) || 'image/jpeg');
     res.setHeader('Cache-Control', 'private, no-store');
     res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox");
     const fileName = String(evidence.fileName || `${evidenceId}.jpg`);
     res.setHeader(
       'Content-Disposition',

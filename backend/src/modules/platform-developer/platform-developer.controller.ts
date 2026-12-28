@@ -1,11 +1,13 @@
 import { Request, Response } from 'express';
 import bcrypt from 'bcryptjs';
+import { randomUUID } from 'crypto';
 import { User } from '../../models/index.js';
 import { sendSuccess, sendError } from '../../utils/response.js';
 import { AuthRequest } from '../../middleware/auth.middleware.js';
 import { logAudit } from '../../middleware/audit.middleware.js';
 import { ROLES } from '../../config/constants.js';
 import { resolveJwtExpiresIn } from '../../config/security.js';
+import { invalidateAllSessions } from '../../services/session-security.service.js';
 import jwt from 'jsonwebtoken';
 import { JWT_SECRET } from '../../middleware/auth.middleware.js';
 
@@ -55,6 +57,7 @@ export async function provisionDeveloper(req: Request, res: Response) {
       existing.passwordHash = passwordHash;
       existing.mustChangePassword = false;
       await existing.save();
+      await invalidateAllSessions(String(existing._id));
 
       await logAudit({
         userId: existing._id.toString(),
@@ -215,6 +218,12 @@ export async function changeDeveloperPassword(req: AuthRequest, res: Response) {
     user.mustChangePassword = false;
     await user.save();
 
+    const nextVersion = await invalidateAllSessions(String(user._id));
+    if (nextVersion === null) {
+      return sendError(res, 'User record not found.', 404);
+    }
+    user.tokenVersion = nextVersion;
+
     const tokenPayload = {
       id: user._id.toString(),
       username: user.username,
@@ -222,10 +231,12 @@ export async function changeDeveloperPassword(req: AuthRequest, res: Response) {
       email: user.email,
       fullName: user.fullName,
       mustChangePassword: false,
-      tokenVersion: typeof user.tokenVersion === 'number' ? user.tokenVersion : 0,
+      tokenVersion: nextVersion,
+      jti: randomUUID(),
     };
 
     const token = jwt.sign(tokenPayload, JWT_SECRET, {
+      algorithm: 'HS256',
       expiresIn: resolveJwtExpiresIn(process.env.JWT_EXPIRES_IN),
     });
 

@@ -24,10 +24,13 @@ function legacyCsvText(value: unknown): string {
 export async function getDepartmentReport(req: AuthRequest, res: Response) {
   try {
     const filter: any = {};
-    if (req.user?.role === ROLES.HOD && req.user.departmentId) {
-      if (isValidId(req.user.departmentId)) {
-        filter._id = req.user.departmentId;
+    let hodDeptStudentIds: any[] | null = null;
+    if (req.user?.role === ROLES.HOD) {
+      if (!req.user.departmentId || !isValidId(req.user.departmentId)) {
+        return sendError(res, 'Access denied: no authorized department is linked to your HOD account.', 403);
       }
+      filter._id = req.user.departmentId;
+      hodDeptStudentIds = await Student.find({ department: req.user.departmentId }).distinct('_id');
     }
 
     const depts = await Department.find(filter).sort({ code: 1 });
@@ -69,8 +72,12 @@ export async function getDepartmentReport(req: AuthRequest, res: Response) {
       })
     );
 
-    // Counselling category breakdown
-    const categoryStatsRaw = await CounsellingRecord.aggregate([
+    // Counselling category breakdown (scoped for HOD callers)
+    const categoryPipeline: any[] = [];
+    if (hodDeptStudentIds !== null) {
+      categoryPipeline.push({ $match: { student: { $in: hodDeptStudentIds } } });
+    }
+    categoryPipeline.push(
       {
         $group: {
           _id: '$category',
@@ -83,8 +90,9 @@ export async function getDepartmentReport(req: AuthRequest, res: Response) {
           count: 1,
           _id: 0,
         },
-      },
-    ]);
+      }
+    );
+    const categoryStatsRaw = await CounsellingRecord.aggregate(categoryPipeline);
 
     return sendSuccess(res, {
       departments,
@@ -102,10 +110,11 @@ export async function exportStudents(req: AuthRequest, res: Response) {
     if (!['xlsx', 'csv', 'pdf'].includes(format)) return sendError(res, 'format must be one of: xlsx, csv, pdf.', 400);
     const filter: any = { isActive: true };
 
-    if (req.user?.role === ROLES.HOD && req.user.departmentId) {
-      if (isValidId(req.user.departmentId)) {
-        filter.department = req.user.departmentId;
+    if (req.user?.role === ROLES.HOD) {
+      if (!req.user.departmentId || !isValidId(req.user.departmentId)) {
+        return sendError(res, 'Access denied: no authorized department is linked to your HOD account.', 403);
       }
+      filter.department = req.user.departmentId;
     } else if (req.user?.role === ROLES.FACULTY) {
       const activeAssignments = await MentorAssignment.find({
         mentor: req.user.facultyId || req.user.id,
@@ -266,10 +275,11 @@ export async function exportFaculty(req: AuthRequest, res: Response) {
     const format = String(req.query.format || 'xlsx').trim().toLowerCase();
     if (!['xlsx', 'csv', 'pdf'].includes(format)) return sendError(res, 'format must be one of: xlsx, csv, pdf.', 400);
     const filter: any = {};
-    if (req.user?.role === ROLES.HOD && req.user.departmentId) {
-      if (isValidId(req.user.departmentId)) {
-        filter.department = req.user.departmentId;
+    if (req.user?.role === ROLES.HOD) {
+      if (!req.user.departmentId || !isValidId(req.user.departmentId)) {
+        return sendError(res, 'Access denied: no authorized department is linked to your HOD account.', 403);
       }
+      filter.department = req.user.departmentId;
     } else if (req.query.departmentId && isValidId(String(req.query.departmentId))) {
       filter.department = req.query.departmentId;
     }

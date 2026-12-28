@@ -7,6 +7,7 @@ import {
   type PlacementVerificationStatus,
 } from '../../api/client';
 import { Modal } from '../common/Modal';
+import { isExactPdfMime, safeHref } from '../../utils/safeUrl';
 import {
   CheckCircle2,
   XCircle,
@@ -122,6 +123,10 @@ export const PlacementEvidencePreviewModal: React.FC<PlacementEvidencePreviewMod
         target.taskId,
         item.itemId
       );
+      if (!isExactPdfMime(blob.type)) {
+        setPreviewError('This submitted file is not a valid PDF document and cannot be previewed inline.');
+        return;
+      }
       const url = window.URL.createObjectURL(blob);
       setPreviewBlobUrl(url);
     } catch (err: any) {
@@ -221,9 +226,9 @@ export const PlacementEvidencePreviewModal: React.FC<PlacementEvidencePreviewMod
                   <Download size={13} aria-hidden="true" /> Download
                 </button>
               </>
-            ) : item.url ? (
+            ) : safeHref(item.url) ? (
               <a
-                href={item.url}
+                href={safeHref(item.url)}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="btn btn-secondary btn-xs"
@@ -436,9 +441,9 @@ export const PlacementEvidencePreviewModal: React.FC<PlacementEvidencePreviewMod
                               >
                                 <FileText size={11} aria-hidden="true" /> {it.fileName || 'PDF'}
                               </button>
-                            ) : it.url ? (
+                            ) : safeHref(it.url) ? (
                               <a
-                                href={it.url}
+                                href={safeHref(it.url)}
                                 target="_blank"
                                 rel="noopener noreferrer"
                                 className="btn btn-ghost btn-xs"

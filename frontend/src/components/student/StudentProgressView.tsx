@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { api, type RecordState, type RecordPermissions } from '../../api/client';
 import { useToast } from '../../context/ToastContext';
+import { safeHref } from '../../utils/safeUrl';
 import { Modal } from '../common/Modal';
 import { RecordStatusBadge, readPermissions } from '../../lib/recordStatus';
 import { PageHeader } from '../common/PageHeader';
@@ -524,9 +525,9 @@ export const StudentProgressView: React.FC = () => {
 
                   {/* Actions */}
                   <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
-                    {r.certificateUrl ? (
+                    {safeHref(r.certificateUrl) ? (
                       <a
-                        href={r.certificateUrl}
+                        href={safeHref(r.certificateUrl)}
                         target="_blank"
                         rel="noopener noreferrer"
                         className="btn btn-sm btn-outline"

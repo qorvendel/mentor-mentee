@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from '../../api/client';
 import { mentorLabel } from '../../utils/studentMentor';
+import { isSafePreviewMime } from '../../utils/safeUrl';
 import { useToast } from '../../context/ToastContext';
 import { RecordStatusBadge } from '../../lib/recordStatus';
 import { PageHeader } from '../../components/common/PageHeader';
@@ -48,11 +49,11 @@ interface AdminStudentDocumentsProps {
 }
 
 const IMAGE_MIME =
-  /^image\/(png|jpe?g|gif|webp|bmp|svg\+xml)$/i;
-const PREVIEWABLE_EXT = /\.(pdf|png|jpe?g|gif|webp|bmp|svg)$/i;
+  /^image\/(png|jpe?g|gif|webp|bmp)$/i;
+const PREVIEWABLE_EXT = /\.(pdf|png|jpe?g|gif|webp|bmp)$/i;
 
 function canPreviewMime(mime: string): boolean {
-  return mime.includes('pdf') || IMAGE_MIME.test(mime);
+  return isSafePreviewMime(mime);
 }
 
 function looksPreviewable(doc: any): boolean {

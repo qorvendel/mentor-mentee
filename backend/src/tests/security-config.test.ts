@@ -109,9 +109,9 @@ describe('Security configuration', () => {
     assert.strictEqual(isProduction({} as NodeJS.ProcessEnv), false);
   });
 
-  it('uses JWT_EXPIRES_IN when set and preserves the previous default otherwise', () => {
-    assert.strictEqual(resolveJwtExpiresIn(undefined), '30d');
-    assert.strictEqual(resolveJwtExpiresIn('  '), '30d');
+  it('uses JWT_EXPIRES_IN when set and defaults to 7d otherwise', () => {
+    assert.strictEqual(resolveJwtExpiresIn(undefined), '7d');
+    assert.strictEqual(resolveJwtExpiresIn('  '), '7d');
     assert.strictEqual(resolveJwtExpiresIn('7d'), '7d');
     assert.strictEqual(resolveJwtExpiresIn('12h'), '12h');
   });

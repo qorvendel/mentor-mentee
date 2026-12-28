@@ -31,9 +31,10 @@ import {
 
 const MAX_SELECTION_IDS = 2000;
 
-/** Department scope for the caller, mirroring `getFacultyList`. */
-function facultyScopeFilter(user: AuthRequest['user']): Record<string, any> {
-  if (user?.role === ROLES.HOD && user.departmentId) {
+/** Department scope for the caller, failing closed for departmentless HODs. */
+function facultyScopeFilter(user: AuthRequest['user']): Record<string, any> | null {
+  if (user?.role === ROLES.HOD) {
+    if (!user.departmentId || !isValidId(user.departmentId)) return null;
     return { department: user.departmentId };
   }
   return {};
@@ -72,6 +73,9 @@ function parseIds(body: any): { ids: string[] } | { error: string } {
 export async function getFacultySelectionIds(req: AuthRequest, res: Response) {
   try {
     const filter = facultyScopeFilter(req.user);
+    if (filter === null) {
+      return sendError(res, 'Access denied: no authorized department is linked to your HOD account.', 403);
+    }
     const rows = await Faculty.find(filter);
     const total = rows.length;
     if (total > MAX_SELECTION_IDS) {
@@ -93,6 +97,9 @@ export async function getFacultySelectionIds(req: AuthRequest, res: Response) {
  * scoping, so an out-of-scope id can never be removed.
  */
 export async function bulkDeleteFaculty(req: AuthRequest, res: Response) {
+  if (req.user?.role === ROLES.HOD && (!req.user.departmentId || !isValidId(req.user.departmentId))) {
+    return sendError(res, 'Access denied: no authorized department is linked to your HOD account.', 403);
+  }
   const parsed = parseIds(req.body);
   if ('error' in parsed) {
     return sendError(res, parsed.error, 400);
@@ -116,7 +123,9 @@ export async function bulkDeleteFaculty(req: AuthRequest, res: Response) {
       // HOD may only delete faculty inside its own department.
       if (
         req.user?.role === ROLES.HOD &&
-        toIdString(faculty.department) !== toIdString(req.user.departmentId)
+        (!toIdString(req.user.departmentId) ||
+          !toIdString(faculty.department) ||
+          toIdString(faculty.department) !== toIdString(req.user.departmentId))
       ) {
         failed.push({
           id,
@@ -199,7 +208,9 @@ export async function bulkDownloadFacultyDocuments(req: AuthRequest, res: Respon
     }
     if (
       req.user?.role === ROLES.HOD &&
-      toIdString(faculty.department) !== toIdString(req.user.departmentId)
+      (!toIdString(req.user.departmentId) ||
+        !toIdString(faculty.department) ||
+        toIdString(faculty.department) !== toIdString(req.user.departmentId))
     ) {
       missing.push({
         recordType: 'Faculty',

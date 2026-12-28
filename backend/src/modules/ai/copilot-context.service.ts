@@ -52,6 +52,10 @@ import {
 import type { EarlyWarningAlert, FollowUpLookup } from '../early-warning/early-warning.service.js';
 import { deriveActionState } from '../follow-ups/follow-up.service.js';
 import { derivePlanProgress } from '../growth-plans/growth-plan.service.js';
+import {
+  COUNSELLING_RECORD_SAFE_FIELDS,
+  canViewConfidentialCounsellingNarratives,
+} from '../../utils/access.util.js';
 import type { CopilotCapability } from './copilot.service.js';
 
 /** Per-list cap so one fact string can never blow the prompt window. */
@@ -97,8 +101,16 @@ export interface CopilotStudentContext {
  * Load every read-only slice the copilot may need for ONE already-authorized
  * student. All queries run in parallel; nothing is written anywhere.
  */
-export async function loadCopilotStudentContext(student: any): Promise<CopilotStudentContext> {
+export async function loadCopilotStudentContext(
+  student: any,
+  options: { includeCounsellingNarratives?: boolean } = {}
+): Promise<CopilotStudentContext> {
+  const includeNarratives = options.includeCounsellingNarratives === true;
   const studentRef = student._id;
+  const counsellingQuery = CounsellingRecord.find({ student: studentRef });
+  if (!includeNarratives) {
+    counsellingQuery.select(COUNSELLING_RECORD_SAFE_FIELDS);
+  }
   const [
     marks,
     records,
@@ -116,7 +128,7 @@ export async function loadCopilotStudentContext(student: any): Promise<CopilotSt
       .lean(),
     AcademicRecord.find({ student: studentRef }).lean(),
     EarlyWarningFollowUp.find({ student: studentRef }).lean(),
-    CounsellingRecord.find({ student: studentRef }).lean(),
+    counsellingQuery.lean(),
     Meeting.find({ student: studentRef }).lean(),
     MentorActionItem.find({ student: studentRef }).lean(),
     StudentGoal.find({ student: studentRef }).lean(),
@@ -312,10 +324,21 @@ function sectionWarnings(c: CopilotStudentContext): string[] {
   return facts;
 }
 
-function sectionCounsellingRecords(c: CopilotStudentContext): string[] {
+function sectionCounsellingRecords(
+  c: CopilotStudentContext,
+  includeNarratives: boolean
+): string[] {
   const facts: string[] = [];
   if (c.counselling.length === 0) {
     facts.push('Mentoring records: NONE on file for this student.');
+  } else if (!includeNarratives) {
+    const latest = c.counselling[0];
+    const latestDate = dateOf(latest?.sessionDate) || dateOf(latest?.date) || 'date not recorded';
+    facts.push(
+      `Mentoring records on file: ${c.counselling.length} session(s) (latest session: ${latestDate}).`
+    );
+    facts.push(counsellingDomainsLine(c));
+    facts.push('Confidential mentoring notes: restricted for your role and omitted from analysis.');
   } else {
     facts.push(
       `Mentoring records on file: showing the ${c.counselling.length} most recent.`
@@ -452,9 +475,13 @@ function counsellingDomainsLine(c: CopilotStudentContext): string {
 
 export async function buildCopilotStudentFacts(
   student: any,
-  capability: CopilotCapability
+  capability: CopilotCapability,
+  callerRole?: string
 ): Promise<string[]> {
-  const c = await loadCopilotStudentContext(student);
+  const includeNarratives = canViewConfidentialCounsellingNarratives(callerRole);
+  const c = await loadCopilotStudentContext(student, {
+    includeCounsellingNarratives: includeNarratives,
+  });
   const facts: string[] = [];
 
   switch (capability) {
@@ -467,7 +494,7 @@ export async function buildCopilotStudentFacts(
     case 'COUNSELLING_PREP':
       facts.push(
         ...headerFacts(c),
-        ...sectionCounsellingRecords(c),
+        ...sectionCounsellingRecords(c, includeNarratives),
         ...sectionFollowUps(c),
         warningSummaryLine(c),
         goalSummaryLine(c),
@@ -489,7 +516,7 @@ export async function buildCopilotStudentFacts(
         ...headerFacts(c),
         ...sectionFollowUps(c),
         ...sectionWarnings(c),
-        ...sectionCounsellingRecords(c),
+        ...sectionCounsellingRecords(c, includeNarratives),
         goalSummaryLine(c)
       );
       break;
@@ -497,7 +524,7 @@ export async function buildCopilotStudentFacts(
       facts.push(
         ...headerFacts(c),
         ...sectionAcademic(c),
-        ...sectionCounsellingRecords(c),
+        ...sectionCounsellingRecords(c, includeNarratives),
         ...sectionAchievements(c),
         ...sectionGoals(c),
         ...sectionFollowUps(c),

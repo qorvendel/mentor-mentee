@@ -1,4 +1,6 @@
 import { isProduction } from './security.js';
+import os from 'os';
+import path from 'path';
 
 /**
  * ============================================================================
@@ -102,7 +104,7 @@ export function evaluateProductionConfig(input: ProductionConfigInput): Producti
     } else if (jwtSecret.length < 32) {
       issues.push({
         code: 'JWT_SECRET_WEAK',
-        severity: 'warning',
+        severity: 'fatal',
         envVar: 'JWT_SECRET',
         message:
           'JWT_SECRET is shorter than 32 characters. Use a long random value (e.g. openssl rand -base64 48).',
@@ -154,10 +156,31 @@ export function evaluateProductionConfig(input: ProductionConfigInput): Producti
   }
 
   // --- Storage --------------------------------------------------------------
+  // DATA_DIR / UPLOADS_DIR and scheduled backups are part of the boot gate:
+  // ephemeral storage (e.g. Render Free /tmp) loses all institutional records
+  // and revocation state on redeploy. Detect this in production and surface a
+  // warning so operators can provision a persistent disk or external store.
+  const tmpDir = os.tmpdir();
+  const isEphemeral = [input.dataDir, input.uploadsDir].some((dir) => {
+    if (!dir) return false;
+    const resolved = path.resolve(dir);
+    return resolved === tmpDir || resolved.startsWith(tmpDir + path.sep) || resolved.startsWith('/tmp') || resolved.startsWith('/var/tmp');
+  });
+  if (production && isEphemeral) {
+    issues.push({
+      code: 'EPHEMERAL_STORAGE_PRODUCTION',
+      severity: 'warning',
+      message:
+        'DATA_DIR or UPLOADS_DIR resolves to an ephemeral temporary directory in production. All institutional records, uploads, and token revocation state will be lost on redeploy or host change. Provision a persistent disk (or external storage) and point DATA_DIR / UPLOADS_DIR at it before production use.',
+      envVar: 'DATA_DIR',
+    });
+  }
+
   // DATA_DIR / UPLOADS_DIR and scheduled backups are deliberately not part of
-  // the boot gate. Temporary JSON storage runs on ephemeral hosting (Render's
-  // free plan) with no persistent disk or S3 destination. Operators who need
-  // durable data use the offline backup/restore scripts outside the boot path.
+  // the fatal boot gate. Temporary JSON storage runs on ephemeral hosting
+  // (Render's free plan) with no persistent disk or S3 destination. Operators
+  // who need durable data use the offline backup/restore scripts outside the
+  // boot path.
 
   // --- Auth hardening (warnings only) -------------------------------------
   const trustProxy = String(env.TRUST_PROXY || '').trim();

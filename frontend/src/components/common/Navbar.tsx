@@ -3,6 +3,7 @@ import { useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { useNotifications } from '../../context/NotificationContext';
 import { formatNotificationTime } from '../../utils/notificationTime';
+import { safeHref } from '../../utils/safeUrl';
 import { usePwa } from '../../context/PwaContext';
 import {
   Bell,
@@ -257,9 +258,9 @@ export const Navbar: React.FC<NavbarProps> = ({
 
         <div className="ksrce-brand">
           <a
-            href={collegeWebsite || undefined}
-            target={collegeWebsite ? '_blank' : undefined}
-            rel={collegeWebsite ? 'noopener noreferrer' : undefined}
+            href={safeHref(collegeWebsite)}
+            target={safeHref(collegeWebsite) ? '_blank' : undefined}
+            rel={safeHref(collegeWebsite) ? 'noopener noreferrer' : undefined}
             style={{ textDecoration: 'none', display: 'flex', alignItems: 'center', gap: '0.75rem' }}
           >
             <img

@@ -1,13 +1,55 @@
-import { defineConfig } from 'vite';
+import { defineConfig, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
+function resolveApiConnectOrigin(): string {
+  const raw = String(process.env.VITE_API_URL || '').trim();
+  if (!raw) {
+    return 'http://localhost:* http://127.0.0.1:* https:';
+  }
+  try {
+    const parsed = new URL(/^https?:\/\//i.test(raw) ? raw : `https://${raw}`);
+    return parsed.origin;
+  } catch {
+    return 'https:';
+  }
+}
+
+/** Inject a strict script-src 'self' Content Security Policy into built index.html. */
+function buildTimeCspPlugin(): Plugin {
+  return {
+    name: 'ksrce-build-csp',
+    apply: 'build',
+    transformIndexHtml(html) {
+      const apiOrigin = resolveApiConnectOrigin();
+      const csp = [
+        "default-src 'self'",
+        "script-src 'self'",
+        "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+        "font-src 'self' https://fonts.gstatic.com data:",
+        "img-src 'self' data: blob: https:",
+        `connect-src 'self' ${apiOrigin} https://fonts.googleapis.com https://fonts.gstatic.com`,
+        "frame-src 'self' blob:",
+        "worker-src 'self'",
+        "manifest-src 'self'",
+        "object-src 'none'",
+        "base-uri 'self'",
+        "form-action 'self'",
+      ].join('; ');
+      return html.replace(
+        '<meta charset="UTF-8" />',
+        `<meta charset="UTF-8" />\n    <meta http-equiv="Content-Security-Policy" content="${csp}" />`
+      );
+    },
+  };
+}
+
 export default defineConfig({
   root: __dirname,
-  plugins: [react()],
+  plugins: [react(), buildTimeCspPlugin()],
   build: {
     chunkSizeWarningLimit: 1000,
     rollupOptions: {

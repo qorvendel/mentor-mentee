@@ -133,11 +133,13 @@ export const ProfileSettingsPage: React.FC = () => {
 
     try {
       const payload: any = {
-        fullName: formData.fullName,
         email: formData.email,
         phoneNumber: formData.phoneNumber,
         address: formData.address,
       };
+      if (user?.role !== 'STUDENT') {
+        payload.fullName = formData.fullName;
+      }
 
       if (user?.role === 'STUDENT') {
         payload.dob = formData.dob;
@@ -756,17 +758,31 @@ export const ProfileSettingsPage: React.FC = () => {
                       </label>
                       <input
                         type="text"
-                        required
+                        required={user?.role !== 'STUDENT'}
+                        readOnly={user?.role === 'STUDENT'}
+                        disabled={user?.role === 'STUDENT'}
                         value={formData.fullName}
-                        onChange={(e) => setFormData({ ...formData, fullName: e.target.value })}
+                        onChange={(e) => {
+                          if (user?.role !== 'STUDENT') {
+                            setFormData({ ...formData, fullName: e.target.value });
+                          }
+                        }}
                         style={{
                           width: '100%',
                           padding: '0.65rem 0.85rem',
                           borderRadius: 'var(--radius-md)',
                           border: '1px solid var(--border-color)',
                           fontSize: '0.9rem',
+                          ...(user?.role === 'STUDENT'
+                            ? { background: 'var(--surface-sunken, rgba(0,0,0,0.04))', cursor: 'not-allowed', opacity: 0.85 }
+                            : {}),
                         }}
                       />
+                      {user?.role === 'STUDENT' && (
+                        <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', marginTop: '0.3rem' }}>
+                          Institutional identity fields require an Admin-approved Identity Edit Request.
+                        </div>
+                      )}
                     </div>
 
                     {/* Email */}

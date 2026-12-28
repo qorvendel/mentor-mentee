@@ -121,9 +121,13 @@ export async function updateSemesterRemarks(req: AuthRequest, res: Response) {
 
     // currentStatus === 'NOT_EDITED' — proceed with the one-time edit
 
-    // Atomic write: update remarks and set lock status together
+    // Atomic write: update remarks and set lock status only if still NOT_EDITED
     const updated = await AcademicRecord.findOneAndUpdate(
-      { student: student._id, semesterNumber },
+      {
+        student: student._id,
+        semesterNumber,
+        $or: [{ studentEditStatus: 'NOT_EDITED' }, { studentEditStatus: { $exists: false } }],
+      },
       {
         $set: {
           remarks: remarksValue,
@@ -134,7 +138,11 @@ export async function updateSemesterRemarks(req: AuthRequest, res: Response) {
     );
 
     if (!updated) {
-      return sendError(res, 'Failed to save the semester edit.', 500);
+      return sendError(
+        res,
+        'This semester has already been edited once. Direct editing is locked. Use Request Correction to propose changes.',
+        403
+      );
     }
 
     await logAudit({

@@ -231,7 +231,7 @@ async function finishStudentScoped(
   // ---- 5. Verified facts (server-derived; present even if the AI fails) ---
   let facts: string[];
   try {
-    facts = await buildCopilotStudentFacts(loaded, capability);
+    facts = await buildCopilotStudentFacts(loaded, capability, user.role);
   } catch (err) {
     console.error('ai-copilot fact builder error:', err);
     return sendError(res, 'Failed to derive the verified facts for this request.', 500);

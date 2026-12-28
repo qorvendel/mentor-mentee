@@ -13,6 +13,7 @@
 .runtime-verify/
 .test-data/
 backend/data/
+backend/scratch/
 *.db
 *.db-shm
 *.db-wal

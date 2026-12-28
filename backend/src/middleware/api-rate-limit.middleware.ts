@@ -38,11 +38,12 @@ export function apiRateLimit(req: Request, res: Response, next: NextFunction): v
   // Development and test runners issue far more requests than a real browser;
   // keeping the limiter production-only preserves existing behaviour there.
   if (!isProduction()) return next();
+  const normalizedPath = String(req.path || '/').split('?')[0].toLowerCase().replace(/\/+$/, '') || '/';
   if (
-    req.path === '/health' ||
-    req.path === '/health/mongodb' ||
-    req.path === '/api/health' ||
-    req.path === '/api/health/mongodb'
+    normalizedPath === '/health' ||
+    normalizedPath === '/health/mongodb' ||
+    normalizedPath === '/api/health' ||
+    normalizedPath === '/api/health/mongodb'
   ) {
     return next();
   }

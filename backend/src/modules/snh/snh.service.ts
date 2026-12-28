@@ -24,7 +24,10 @@ import {
   Notification,
 } from '../../models/index.js';
 import { logAudit } from '../../middleware/audit.middleware.js';
+import { AuthUser } from '../../middleware/auth.middleware.js';
+import { ROLES, isLeadershipRole } from '../../config/constants.js';
 import { toIdString } from '../../utils/access.util.js';
+import { resolveAuthorizedDepartmentIds } from '../subjects/subject.controller.js';
 import { isValidId, toLocalId, type LocalId } from '../../services/localId.js';
 import {
   currentAcademicYear,
@@ -32,6 +35,93 @@ import {
 } from '../../utils/academicYear.util.js';
 
 export const SNH_MAX_MENTEES_PER_MENTOR = 20;
+
+export class SnhAccessError extends Error {
+  statusCode: number;
+
+  constructor(statusCode: number, message: string) {
+    super(message);
+    this.name = 'SnhAccessError';
+    this.statusCode = statusCode;
+  }
+}
+
+export interface SnhReadScope {
+  /** Null when caller has college-wide SNH visibility (ADMIN / DIRECTOR / PRINCIPAL). */
+  scopedDeptIds: string[] | null;
+  /** Authorized department codes for scoped exports/labels when HOD. */
+  scopedDeptCodes: string[];
+}
+
+/**
+ * Resolve server-side SNH read/export scope from the authenticated user.
+ * - ADMIN, DIRECTOR, PRINCIPAL: college-wide visibility (`scopedDeptIds = null`).
+ * - HOD: strictly scoped to authorized department(s); fails closed with 403 if none.
+ *        Any `?department=` or `?mentorId=` outside the HOD's department(s) is refused 403.
+ */
+export async function resolveSnhReadScope(
+  user: AuthUser | undefined,
+  options: { department?: string; mentorId?: string } = {}
+): Promise<SnhReadScope> {
+  if (!user) {
+    throw new SnhAccessError(401, 'Authentication required.');
+  }
+
+  if (isLeadershipRole(user.role)) {
+    return { scopedDeptIds: null, scopedDeptCodes: [] };
+  }
+
+  if (user.role !== ROLES.HOD) {
+    throw new SnhAccessError(403, 'Access denied: you are not authorized to access SNH data.');
+  }
+
+  const authorizedDeptIds = await resolveAuthorizedDepartmentIds(user);
+  if (authorizedDeptIds.length === 0) {
+    throw new SnhAccessError(
+      403,
+      'Access denied: no authorized department is linked to your HOD account.'
+    );
+  }
+
+  const reqDept = String(options.department ?? '').trim();
+  let effectiveDeptIds = authorizedDeptIds;
+  if (reqDept !== '') {
+    if (!isValidId(reqDept) || !authorizedDeptIds.includes(reqDept)) {
+      throw new SnhAccessError(
+        403,
+        'Access denied: you are not authorized to access SNH data for another department.'
+      );
+    }
+    effectiveDeptIds = [reqDept];
+  }
+
+  const reqMentorId = String(options.mentorId ?? '').trim();
+  if (reqMentorId !== '') {
+    if (!isValidId(reqMentorId)) {
+      throw new SnhAccessError(400, 'Valid mentor ID is required.');
+    }
+    const mentorDoc: any = await Faculty.findById(reqMentorId).select('department').lean();
+    if (!mentorDoc) {
+      throw new SnhAccessError(404, 'Mentor not found.');
+    }
+    const mentorDeptId = toIdString(mentorDoc.department);
+    if (!mentorDeptId || !authorizedDeptIds.includes(mentorDeptId)) {
+      throw new SnhAccessError(
+        403,
+        'Access denied: you cannot query SNH records for a mentor from another department.'
+      );
+    }
+  }
+
+  const deptDocs: any[] = await Department.find({ _id: { $in: effectiveDeptIds } })
+    .select('code')
+    .lean();
+  const scopedDeptCodes = deptDocs
+    .map((d) => String(d.code || '').trim())
+    .filter(Boolean);
+
+  return { scopedDeptIds: effectiveDeptIds, scopedDeptCodes };
+}
 
 /**
  * Determines whether a student is in Year 1 of the CURRENT academic year.
@@ -50,23 +140,42 @@ export function isFirstYearStudent(student: any): boolean {
 }
 
 /** 1. Dashboard Overview Stats */
-export async function getSnhDashboardStats() {
-  const [allStudents, allFaculties, allDepartments, allAssignments] = await Promise.all([
-    Student.find({ isActive: true }).populate('department', 'code name').populate('batch', 'name startYear'),
-    Faculty.find({ isActive: true }).populate('user', 'fullName email').populate('department', 'code name'),
-    Department.find({}),
-    SnhMentorAssignment.find({ status: 'ACTIVE' }),
-  ]);
+export async function getSnhDashboardStats(scopedDeptIds: string[] | null = null) {
+  const deptSet = scopedDeptIds ? new Set(scopedDeptIds) : null;
+  const studentQuery = deptSet
+    ? { isActive: true, department: scopedDeptIds!.length === 1 ? scopedDeptIds![0] : { $in: scopedDeptIds! } }
+    : { isActive: true };
+  const facultyQuery = deptSet
+    ? { isActive: true, department: scopedDeptIds!.length === 1 ? scopedDeptIds![0] : { $in: scopedDeptIds! } }
+    : { isActive: true };
+  const assignmentQuery: Record<string, any> = deptSet
+    ? {
+        status: 'ACTIVE',
+        $or: [
+          { studentDepartment: { $in: scopedDeptIds! } },
+          { mentorDepartment: { $in: scopedDeptIds! } },
+        ],
+      }
+    : { status: 'ACTIVE' };
 
-  // First-year students across all departments
+  const [allStudents, allFaculties, allDepartments, allActiveAssignments, scopedAssignments] =
+    await Promise.all([
+      Student.find(studentQuery).populate('department', 'code name').populate('batch', 'name startYear'),
+      Faculty.find(facultyQuery).populate('user', 'fullName email').populate('department', 'code name'),
+      Department.find({}),
+      SnhMentorAssignment.find({ status: 'ACTIVE' }),
+      SnhMentorAssignment.find(assignmentQuery),
+    ]);
+
+  // First-year students inside caller's department scope
   const firstYearStudents = (allStudents as any[]).filter(isFirstYearStudent);
   const totalFirstYearStudents = firstYearStudents.length;
 
-  // Map active assignments by student and mentor
+  // Map active assignments by student and total SNH workload per mentor
   const activeByStudent = new Map<string, any>();
   const activeCountByMentor = new Map<string, number>();
 
-  for (const asgn of allAssignments as any[]) {
+  for (const asgn of allActiveAssignments as any[]) {
     const sid = toIdString(asgn.student);
     const mid = toIdString(asgn.mentor);
     if (sid && !activeByStudent.has(sid)) activeByStudent.set(sid, asgn);
@@ -81,7 +190,7 @@ export async function getSnhDashboardStats() {
   }
   const totalUnassigned = Math.max(0, totalFirstYearStudents - totalAssigned);
 
-  // Mentor capacity metrics
+  // Mentor capacity metrics (only mentors inside caller's department scope)
   const totalMentors = (allFaculties as any[]).length;
   let activeMentorsCount = 0;
   let fullMentorsCount = 0;
@@ -102,25 +211,30 @@ export async function getSnhDashboardStats() {
       ? Math.round((totalAssigned / totalFirstYearStudents) * 100)
       : 0;
 
-  // Department breakdown
+  // Department code lookup covers all departments for flow label rendering,
+  // while `deptMap` (returned in `departments`) stays strictly scoped.
+  const deptCodeLookup = new Map<string, string>();
   const deptMap = new Map<string, any>();
   for (const d of allDepartments as any[]) {
     const id = toIdString(d._id);
     if (id) {
-      deptMap.set(id, {
-        departmentId: id,
-        code: d.code || '',
-        name: d.name || '',
-        firstYearStudents: 0,
-        assignedCount: 0,
-        unassignedCount: 0,
-        facultyCount: 0,
-        menteesHostedByFaculty: 0,
-      });
+      deptCodeLookup.set(id, d.code || 'OTH');
+      if (!deptSet || deptSet.has(id)) {
+        deptMap.set(id, {
+          departmentId: id,
+          code: d.code || '',
+          name: d.name || '',
+          firstYearStudents: 0,
+          assignedCount: 0,
+          unassignedCount: 0,
+          facultyCount: 0,
+          menteesHostedByFaculty: 0,
+        });
+      }
     }
   }
 
-  // Count students per department
+  // Count students per scoped department
   for (const stu of firstYearStudents) {
     const did = toIdString(stu.department);
     const sid = toIdString(stu._id);
@@ -135,7 +249,7 @@ export async function getSnhDashboardStats() {
     }
   }
 
-  // Count faculty & hosted SNH mentees per faculty department
+  // Count faculty & hosted SNH mentees per scoped faculty department
   for (const fac of allFaculties as any[]) {
     const did = toIdString(fac.department);
     const mid = toIdString(fac._id);
@@ -147,15 +261,15 @@ export async function getSnhDashboardStats() {
     }
   }
 
-  // Cross-department flow matrix summary
+  // Cross-department flow matrix summary (scoped for HOD)
   const crossDeptFlows: Array<{ fromDept: string; toDept: string; count: number }> = [];
   const flowKeyMap = new Map<string, number>();
 
-  for (const asgn of allAssignments as any[]) {
+  for (const asgn of scopedAssignments as any[]) {
     const sDeptId = toIdString(asgn.studentDepartment);
     const mDeptId = toIdString(asgn.mentorDepartment);
-    const sCode = deptMap.get(sDeptId || '')?.code || 'OTH';
-    const mCode = deptMap.get(mDeptId || '')?.code || 'OTH';
+    const sCode = deptCodeLookup.get(sDeptId || '') || 'OTH';
+    const mCode = deptCodeLookup.get(mDeptId || '') || 'OTH';
     const key = `${sCode}->${mCode}`;
     flowKeyMap.set(key, (flowKeyMap.get(key) || 0) + 1);
   }
@@ -165,8 +279,8 @@ export async function getSnhDashboardStats() {
     crossDeptFlows.push({ fromDept, toDept, count });
   }
 
-  // Recent 10 allocations
-  const recentRecords = await SnhMentorAssignment.find({ status: 'ACTIVE' })
+  // Recent 10 allocations inside caller's department scope
+  const recentRecords = await SnhMentorAssignment.find(assignmentQuery)
     .populate({
       path: 'student',
       select: 'fullName registerNumber department',
@@ -230,11 +344,14 @@ export async function getSnhMentors(options: {
   search?: string;
   department?: string;
   capacityStatus?: 'all' | 'available' | 'full';
+  scopedDeptIds?: string[] | null;
 } = {}) {
-  const { search = '', department = '', capacityStatus = 'all' } = options;
+  const { search = '', department = '', capacityStatus = 'all', scopedDeptIds = null } = options;
 
   const facFilter: any = { isActive: true };
-  if (department && isValidId(department)) {
+  if (scopedDeptIds && scopedDeptIds.length > 0) {
+    facFilter.department = scopedDeptIds.length === 1 ? scopedDeptIds[0] : { $in: scopedDeptIds };
+  } else if (department && isValidId(department)) {
     facFilter.department = department;
   }
 
@@ -299,15 +416,29 @@ export async function getSnhMentors(options: {
 }
 
 /** 3. List Mentees of a specific SNH Mentor */
-export async function getSnhMentorMentees(mentorId: string, search = '') {
+export async function getSnhMentorMentees(
+  mentorId: string,
+  search = '',
+  scopedDeptIds: string[] | null = null
+) {
   if (!mentorId || !isValidId(mentorId)) {
-    throw new Error('Valid mentor ID is required.');
+    throw new SnhAccessError(400, 'Valid mentor ID is required.');
   }
 
   const mentor = await Faculty.findById(mentorId)
     .populate('user', 'fullName email')
     .populate('department', 'code name');
-  if (!mentor) throw new Error('Mentor not found.');
+  if (!mentor) throw new SnhAccessError(404, 'Mentor not found.');
+
+  if (scopedDeptIds && scopedDeptIds.length > 0) {
+    const mentorDeptId = toIdString(mentor.department);
+    if (!mentorDeptId || !scopedDeptIds.includes(mentorDeptId)) {
+      throw new SnhAccessError(
+        403,
+        'Access denied: you can only inspect mentees of mentors in your authorized department.'
+      );
+    }
+  }
 
   const assignments = await SnhMentorAssignment.find({
     mentor: mentor._id,
@@ -377,6 +508,7 @@ export async function getSnhStudents(options: {
   assignmentStatus?: 'all' | 'assigned' | 'unassigned';
   page?: number;
   limit?: number;
+  scopedDeptIds?: string[] | null;
 } = {}) {
   const {
     search = '',
@@ -384,10 +516,13 @@ export async function getSnhStudents(options: {
     assignmentStatus = 'all',
     page = 1,
     limit = 50,
+    scopedDeptIds = null,
   } = options;
 
   const stuFilter: any = { isActive: true };
-  if (department && isValidId(department)) {
+  if (scopedDeptIds && scopedDeptIds.length > 0) {
+    stuFilter.department = scopedDeptIds.length === 1 ? scopedDeptIds[0] : { $in: scopedDeptIds };
+  } else if (department && isValidId(department)) {
     stuFilter.department = department;
   }
 
@@ -827,13 +962,27 @@ export async function getSnhRecords(options: {
   mentorId?: string;
   page?: number;
   limit?: number;
+  scopedDeptIds?: string[] | null;
 } = {}) {
-  const { search = '', department = '', status = '', mentorId = '', page = 1, limit = 50 } = options;
+  const {
+    search = '',
+    department = '',
+    status = '',
+    mentorId = '',
+    page = 1,
+    limit = 50,
+    scopedDeptIds = null,
+  } = options;
 
   const filter: any = {};
   if (status) filter.status = status;
   if (mentorId && isValidId(mentorId)) filter.mentor = mentorId;
-  if (department && isValidId(department)) {
+  if (scopedDeptIds && scopedDeptIds.length > 0) {
+    filter.$or = [
+      { studentDepartment: { $in: scopedDeptIds } },
+      { mentorDepartment: { $in: scopedDeptIds } },
+    ];
+  } else if (department && isValidId(department)) {
     filter.$or = [{ studentDepartment: department }, { mentorDepartment: department }];
   }
 
@@ -919,8 +1068,8 @@ export async function getSnhRecords(options: {
 }
 
 /** 10. Get Single SNH Record */
-export async function getSnhRecordById(id: string) {
-  if (!id || !isValidId(id)) throw new Error('Valid SNH assignment ID required.');
+export async function getSnhRecordById(id: string, scopedDeptIds: string[] | null = null) {
+  if (!id || !isValidId(id)) throw new SnhAccessError(400, 'Valid SNH assignment ID required.');
 
   const r = await SnhMentorAssignment.findById(id)
     .populate({
@@ -933,7 +1082,7 @@ export async function getSnhRecordById(id: string) {
     })
     .populate('assignedBy', 'fullName username role');
 
-  if (!r) throw new Error('SNH record not found.');
+  if (!r) throw new SnhAccessError(404, 'SNH record not found.');
 
   const s: any = r.student || {};
   const sDept: any = s.department || {};
@@ -941,6 +1090,19 @@ export async function getSnhRecordById(id: string) {
   const mUser: any = m.user || {};
   const mDept: any = m.department || {};
   const assignedBy: any = r.assignedBy || {};
+
+  if (scopedDeptIds && scopedDeptIds.length > 0) {
+    const stuDeptId = toIdString(r.studentDepartment) || toIdString(sDept._id);
+    const menDeptId = toIdString(r.mentorDepartment) || toIdString(mDept._id);
+    const inStudentDept = Boolean(stuDeptId && scopedDeptIds.includes(stuDeptId));
+    const inMentorDept = Boolean(menDeptId && scopedDeptIds.includes(menDeptId));
+    if (!inStudentDept && !inMentorDept) {
+      throw new SnhAccessError(
+        403,
+        'Access denied: you are not authorized to view SNH records for another department.'
+      );
+    }
+  }
 
   return {
     id: toIdString(r._id),

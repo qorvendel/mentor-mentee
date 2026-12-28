@@ -7,6 +7,7 @@ import {
   type CertificateHistoryResponse,
 } from '../../api/client';
 import { useAuth } from '../../context/AuthContext';
+import { safeHref } from '../../utils/safeUrl';
 import { PageHeader } from '../common/PageHeader';
 import { StudentPicker } from '../common/StudentPicker';import { EmptyState } from '../common/EmptyState';
 import {
@@ -229,13 +230,13 @@ const CertificateCard: React.FC<{
     )}
 
     <div className="cc-card-actions">
-      {cert.fileAvailable && cert.fileUrlView && (
-        <a className="btn btn-secondary btn-sm" href={cert.fileUrlView} target="_blank" rel="noreferrer">
+      {cert.fileAvailable && safeHref(cert.fileUrlView) && (
+        <a className="btn btn-secondary btn-sm" href={safeHref(cert.fileUrlView)} target="_blank" rel="noreferrer">
           <ExternalLink size={14} /> View file
         </a>
       )}
-      {cert.fileAvailable && cert.fileUrlDownload && (
-        <a className="btn btn-ghost btn-sm" href={cert.fileUrlDownload} download>
+      {cert.fileAvailable && safeHref(cert.fileUrlDownload) && (
+        <a className="btn btn-ghost btn-sm" href={safeHref(cert.fileUrlDownload)} download>
           <Download size={14} /> Download
         </a>
       )}

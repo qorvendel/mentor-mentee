@@ -88,7 +88,7 @@ export async function enforceMaintenance(
   const token = bearerToken(req);
   if (token) {
     try {
-      const decoded = jwt.verify(token, JWT_SECRET) as { role?: string };
+      const decoded = jwt.verify(token, JWT_SECRET, { algorithms: ['HS256'] }) as { role?: string };
       if (decoded.role === ROLES.ADMIN) {
         return next();
       }

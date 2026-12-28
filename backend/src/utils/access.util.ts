@@ -26,6 +26,33 @@ export interface AccessDecision {
 
 const ALLOW: Readonly<AccessDecision> = { allowed: true, status: 200, message: '' };
 
+/**
+ * Positive projection for `CounsellingRecord` queries when the caller's role is
+ * not permitted to read confidential mentor-only counselling narratives.
+ * Never selecting narrative fields ensures they cannot leak downstream.
+ */
+export const COUNSELLING_RECORD_SAFE_FIELDS =
+  '_id student studentId departmentId departmentCode academicYear mentor mentorId ' +
+  'date sessionDate categories category discussionWith recordKind evidence evidenceGroupId ' +
+  'followUpDate status studentAcknowledgementStatus mentorSignatureStatus createdAt updatedAt';
+
+/**
+ * Canonical privacy rule for confidential mentor-only counselling narratives
+ * (`challengeObserved`, `correctiveAction`, `mentorRemarks`, `concernReason`,
+ * `discussionObservation`, `actionPlan`, `expectedImprovement`, `studentFeedback`,
+ * `skillNeedingImprovement`).
+ * `STUDENT` (including self) and `PRINCIPAL` (read-only oversight) MUST NOT
+ * receive confidential mentoring narratives.
+ */
+export function canViewConfidentialCounsellingNarratives(role?: string | null): boolean {
+  return (
+    role === ROLES.ADMIN ||
+    role === ROLES.DIRECTOR ||
+    role === ROLES.HOD ||
+    role === ROLES.FACULTY
+  );
+}
+
 function deny(status: number, message: string): AccessDecision {
   return { allowed: false, status, message };
 }

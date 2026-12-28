@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
+import { safeHref } from '../../utils/safeUrl';
 import {
   AlertTriangle,
   ExternalLink,
@@ -89,9 +90,9 @@ export const ContactUsPage: React.FC = () => {
             <div style={{ display: 'flex', alignItems: 'center', gap: '0.55rem' }}>
               <Globe size={17} color="#1554D1" style={{ flexShrink: 0 }} />
               <a
-                href={data.institution.websiteUrl}
-                target="_blank"
-                rel="noopener noreferrer"
+                href={safeHref(data.institution.websiteUrl)}
+                target={safeHref(data.institution.websiteUrl) ? '_blank' : undefined}
+                rel={safeHref(data.institution.websiteUrl) ? 'noopener noreferrer' : undefined}
                 style={{ color: '#1554D1', fontWeight: 700 }}
               >
                 {data.institution.websiteLabel}
@@ -101,9 +102,9 @@ export const ContactUsPage: React.FC = () => {
 
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.6rem', marginTop: '1.15rem' }}>
             <a
-              href={data.institution.websiteUrl}
-              target="_blank"
-              rel="noopener noreferrer"
+              href={safeHref(data.institution.websiteUrl)}
+              target={safeHref(data.institution.websiteUrl) ? '_blank' : undefined}
+              rel={safeHref(data.institution.websiteUrl) ? 'noopener noreferrer' : undefined}
               className="gp-btn-primary"
             >
               <ExternalLink size={15} />
@@ -184,9 +185,9 @@ export const ContactUsPage: React.FC = () => {
               ))}
               <div>
                 <a
-                  href={data.institution.websiteUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
+                  href={safeHref(data.institution.websiteUrl)}
+                  target={safeHref(data.institution.websiteUrl) ? '_blank' : undefined}
+                  rel={safeHref(data.institution.websiteUrl) ? 'noopener noreferrer' : undefined}
                   className="gp-btn-primary"
                 >
                   <ExternalLink size={15} />

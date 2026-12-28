@@ -391,8 +391,11 @@ function getPath(record: any, path: string): any {
   return current;
 }
 
+const FORBIDDEN_PATH_PARTS = new Set(['__proto__', 'constructor', 'prototype']);
+
 function setPath(record: any, path: string, value: any): void {
   const parts = path.split('.');
+  if (parts.some((part) => FORBIDDEN_PATH_PARTS.has(part))) return;
   let cursor = record;
   for (let index = 0; index < parts.length - 1; index++) {
     const part = parts[index];

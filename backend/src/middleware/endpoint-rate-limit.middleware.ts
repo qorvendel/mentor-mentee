@@ -127,7 +127,13 @@ const EXPORT_PATH = /\/(?:exports?|pdf|template)(?:\/|$)/;
 
 /** Map an API request (path relative to the `/api` mount) to a policy. */
 export function classifyRequest(req: { method: string; path?: string }): PolicyName | null {
-  const path = String(req.path || '/').split('?')[0];
+  const rawPath = String(req.path || '/')
+    .split('?')[0]
+    .toLowerCase()
+    // Collapse repeated slashes so /api/auth//login maps to /api/auth/login
+    .replace(/\/{2,}/g, '/')
+    .replace(/\/+$/, '');
+  const path = rawPath || '/';
   const method = String(req.method || 'GET').toUpperCase();
 
   // Health must always answer so uptime monitors see the true store state.
@@ -147,17 +153,24 @@ export function classifyRequest(req: { method: string; path?: string }): PolicyN
   if (/\/reset-password\/?$/.test(path)) return 'passwordReset';
   if (path.startsWith('/auth/')) return 'auth';
 
-  // Directory/search endpoints return bulk student data.
-  if (method === 'GET' && STUDENT_SEARCH_PATH.test(path)) return 'studentSearch';
+  // Directory/search endpoints return bulk student data. Express dispatches
+  // HTTP HEAD to .get() handlers, so HEAD must share the stricter budget.
+  if (
+    (method === 'GET' || method === 'HEAD') &&
+    STUDENT_SEARCH_PATH.test(path)
+  )
+    return 'studentSearch';
 
   // Expensive generated documents come before the generic file-download rule.
-  if (method === 'GET' && EXPORT_PATH.test(path)) return 'export';
+  // HEAD must share the export/download budget so a HEAD flood cannot
+  // downgrade to the 400/min general policy.
+  if ((method === 'GET' || method === 'HEAD') && EXPORT_PATH.test(path)) return 'export';
 
-  if (method !== 'GET' && UPLOAD_PATH.test(path)) {
+  if (method !== 'GET' && method !== 'HEAD' && UPLOAD_PATH.test(path)) {
     return /bulk/.test(path) ? 'bulkUpload' : 'upload';
   }
 
-  if (method === 'GET' && DOWNLOAD_PATH.test(path)) return 'download';
+  if ((method === 'GET' || method === 'HEAD') && DOWNLOAD_PATH.test(path)) return 'download';
 
   // Formal counselling record writes and their evidence/action state machines.
   if (
@@ -168,6 +181,23 @@ export function classifyRequest(req: { method: string; path?: string }): PolicyN
   ) {
     return 'counsellingWrite';
   }
+
+  // Expensive multipart upload surfaces that must keep the tight upload budget.
+  // /student/progress (mounted at /api/student/progress and /api/students/progress)
+  // accepts certificate/image uploads, as does attendance import.
+  if (method !== 'GET' && /\/progress(?:\/|$)/.test(path)) return 'upload';
+
+  if (
+    method !== 'GET' &&
+    /^\/hod\/class-management\/attendance\/import(?:\/|$)/.test(path)
+  )
+    return 'upload';
+
+  // Bulk error reports carry Excel/CSV generation cost.
+  if (method !== 'GET' && /\/error-report(?:\/|$)/.test(path)) return 'bulkUpload';
+
+  // Developer password change must stay under the password-change budget.
+  if (/^\/platform-developer\/change-password(?:\/|$)/.test(path)) return 'passwordChange';
 
   return 'general';
 }

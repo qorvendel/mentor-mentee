@@ -17,6 +17,7 @@ import {
 import { sendSuccess, sendError } from '../../utils/response.js';
 import { AuthRequest } from '../../middleware/auth.middleware.js';
 import { logAudit } from '../../middleware/audit.middleware.js';
+import { invalidateAllSessions } from '../../services/session-security.service.js';
 import { NOTIFICATION_TYPES, ROLES } from '../../config/constants.js';
 import { isValidId, toLocalId } from '../../services/localId.js';
 import {
@@ -56,7 +57,7 @@ import {
   getClassAttendanceRecords as fetchClassAttendanceRecords,
   getClassAttendanceMonths as fetchClassAttendanceMonths,
 } from './monthly-attendance.service.js';
-import { sendUniversalExport, type UniversalExportTable } from '../../utils/universal-export.util.js';
+import { sendUniversalExport, sanitizeFileName, type UniversalExportTable } from '../../utils/universal-export.util.js';
 import {
   academicYearForNewRecord,
   withRecordScope,
@@ -844,6 +845,18 @@ export async function createHodFaculty(req: AuthRequest, res: Response): Promise
   }
 }
 
+function parseStrictActiveBoolean(val: unknown): { ok: true; value: boolean } | { ok: false } {
+  if (typeof val === 'boolean') return { ok: true, value: val };
+  if (val === 1) return { ok: true, value: true };
+  if (val === 0) return { ok: true, value: false };
+  if (typeof val === 'string') {
+    const clean = val.trim().toLowerCase();
+    if (clean === 'true' || clean === '1') return { ok: true, value: true };
+    if (clean === 'false' || clean === '0') return { ok: true, value: false };
+  }
+  return { ok: false };
+}
+
 export async function updateHodFaculty(req: AuthRequest, res: Response): Promise<any> {
   const { fullName, email, designation, cabinLocation, phoneNumber, isActive } = req.body || {};
 
@@ -857,23 +870,45 @@ export async function updateHodFaculty(req: AuthRequest, res: Response): Promise
     if (!faculty) return sendError(res, 'Faculty member not found in your department.', 404);
 
     const userId = idOf(faculty.user);
-    const user: any = await User.findById(userId);
+    const user: any = userId ? await User.findById(userId) : null;
+    if (!user) return sendError(res, 'Linked user account not found.', 404);
 
+    let parsedActive: boolean | undefined;
+    if (isActive !== undefined) {
+      const check = parseStrictActiveBoolean(isActive);
+      if (!check.ok) return sendError(res, 'isActive must be a boolean.', 400);
+      parsedActive = check.value;
+    }
+
+    let revokeSessions = false;
     if (fullName !== undefined) user.fullName = String(fullName).trim();
     if (email !== undefined) {
       const mail = String(email).trim().toLowerCase();
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(mail)) {
+        return sendError(res, 'Please provide a valid email address.', 400);
+      }
       const clash = await User.findOne({ email: mail, _id: { $ne: user._id } });
       if (clash) return sendError(res, 'Email already registered.', 409);
-      user.email = mail;
+      if (mail !== String(user.email || '').toLowerCase()) {
+        user.email = mail;
+        revokeSessions = true;
+      }
     }
-    if (isActive !== undefined) user.isActive = Boolean(isActive);
+    if (parsedActive !== undefined) {
+      if ((user.isActive !== false) !== parsedActive) revokeSessions = true;
+      user.isActive = parsedActive;
+    }
     await user.save();
 
     if (designation !== undefined) faculty.designation = String(designation).trim();
     if (cabinLocation !== undefined) faculty.cabinLocation = String(cabinLocation).trim();
     if (phoneNumber !== undefined) faculty.phoneNumber = String(phoneNumber).trim();
-    if (isActive !== undefined) faculty.isActive = Boolean(isActive);
+    if (parsedActive !== undefined) faculty.isActive = parsedActive;
     await faculty.save();
+
+    if (revokeSessions) {
+      await invalidateAllSessions(String(user._id));
+    }
 
     await logAudit({
       userId: req.user!.id,
@@ -1053,21 +1088,52 @@ export async function updateHodStudent(req: AuthRequest, res: Response): Promise
     if (!student) return sendError(res, 'Student not found in your department.', 404);
 
     const userId = idOf(student.user);
-    const user: any = await User.findById(userId);
+    const user: any = userId ? await User.findById(userId) : null;
+
+    let parsedActive: boolean | undefined;
+    if (isActive !== undefined) {
+      const check = parseStrictActiveBoolean(isActive);
+      if (!check.ok) return sendError(res, 'isActive must be a boolean.', 400);
+      parsedActive = check.value;
+    }
+
+    let cleanMail: string | undefined;
+    if (email !== undefined) {
+      cleanMail = String(email).trim().toLowerCase();
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanMail)) {
+        return sendError(res, 'Please provide a valid email address.', 400);
+      }
+      if (user) {
+        const clash = await User.findOne({ email: cleanMail, _id: { $ne: user._id } });
+        if (clash) return sendError(res, 'Email already registered.', 409);
+      }
+    }
+
+    let revokeSessions = false;
     if (user) {
       if (fullName !== undefined) user.fullName = String(fullName).trim();
-      if (email !== undefined) user.email = String(email).trim().toLowerCase();
-      if (isActive !== undefined) user.isActive = Boolean(isActive);
+      if (cleanMail !== undefined && cleanMail !== String(user.email || '').toLowerCase()) {
+        user.email = cleanMail;
+        revokeSessions = true;
+      }
+      if (parsedActive !== undefined) {
+        if ((user.isActive !== false) !== parsedActive) revokeSessions = true;
+        user.isActive = parsedActive;
+      }
       await user.save();
     }
 
     if (fullName !== undefined) student.fullName = String(fullName).trim();
-    if (email !== undefined) student.email = String(email).trim().toLowerCase();
+    if (cleanMail !== undefined) student.email = cleanMail;
     if (year !== undefined) student.year = Number(year) || undefined;
     if (section !== undefined) student.section = String(section).trim();
     if (mobileNumber !== undefined) student.mobileNumber = String(mobileNumber).trim();
-    if (isActive !== undefined) student.isActive = Boolean(isActive);
+    if (parsedActive !== undefined) student.isActive = parsedActive;
     await student.save();
+
+    if (revokeSessions && user) {
+      await invalidateAllSessions(String(user._id));
+    }
 
     await logAudit({
       userId: req.user!.id,
@@ -2178,8 +2244,9 @@ export async function downloadMarksTemplate(req: AuthRequest, res: Response): Pr
       { key: 'endSem', width: 18 },
     ];
 
+    const templateFileName = `Marks_Template_${sanitizeFileName(String(academicYear))}_Y${sanitizeFileName(String(year))}_${sanitizeFileName(section)}_${sanitizeFileName(subjectCode)}.xlsx`;
     res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
-    res.setHeader('Content-Disposition', `attachment; filename="Marks_Template_${academicYear}_Y${year}_${section}_${subjectCode}.xlsx"`);
+    res.setHeader('Content-Disposition', `attachment; filename="${templateFileName}"`);
     
     await workbook.xlsx.write(res);
     res.end();
@@ -2356,8 +2423,9 @@ export async function downloadMarksTemplateEnhanced(req: AuthRequest, res: Respo
       departmentId: scope.departmentId,
     });
 
+    const templateFileName = `Marks_Template_${sanitizeFileName(String(academicYear))}_Y${sanitizeFileName(String(year))}_${sanitizeFileName(section)}_${sanitizeFileName(subjectCode)}_${sanitizeFileName(assessmentType)}.xlsx`;
     res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
-    res.setHeader('Content-Disposition', `attachment; filename="Marks_Template_${academicYear}_Y${year}_${section}_${subjectCode}_${assessmentType}.xlsx"`);
+    res.setHeader('Content-Disposition', `attachment; filename="${templateFileName}"`);
     return res.send(buffer);
   } catch (err: any) {
     console.error('downloadMarksTemplateEnhanced error:', err);
@@ -2497,11 +2565,11 @@ export async function exportMarksReport(req: AuthRequest, res: Response): Promis
       return resolved.known && resolved.year === year;
     });
 
-    const filenameParts = ['Marks_Export', academicYear];
-    if (year) filenameParts.push(`Y${year}`);
-    if (section) filenameParts.push(section);
-    if (subjectCode) filenameParts.push(subjectCode);
-    if (semesterNumber) filenameParts.push(`Sem${semesterNumber}`);
+    const filenameParts = ['Marks_Export', sanitizeFileName(academicYear)];
+    if (year) filenameParts.push(`Y${sanitizeFileName(String(year))}`);
+    if (section) filenameParts.push(sanitizeFileName(section));
+    if (subjectCode) filenameParts.push(sanitizeFileName(subjectCode));
+    if (semesterNumber) filenameParts.push(`Sem${sanitizeFileName(String(semesterNumber))}`);
     filenameParts.push(new Date().toISOString().slice(0, 10));
 
     if (students.length === 0) {
@@ -2634,14 +2702,14 @@ export async function downloadAttendanceTemplate(req: AuthRequest, res: Response
     }
 
     const buffer = await generateAttendanceTemplate(scope.departmentId, year, section, academicYear, month);
-    const filename = `Attendance_Template_Y${year}_Sec${section}_${month ? month.replace(/\s+/g, '_') : 'Monthly'}.xlsx`;
+    const filename = `Attendance_Template_Y${sanitizeFileName(String(year))}_Sec${sanitizeFileName(section)}_${sanitizeFileName(month || 'Monthly')}.xlsx`;
 
     res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
     res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
     return res.send(buffer);
   } catch (err: any) {
     console.error('downloadAttendanceTemplate error:', err);
-    return sendError(res, 'Failed to download attendance template: ' + (err.message || ''), 500);
+    return sendError(res, 'Failed to download attendance template.', 500);
   }
 }
 
@@ -2696,7 +2764,7 @@ export async function downloadClassAttendanceExport(req: AuthRequest, res: Respo
     return await sendUniversalExport(res, table, format, baseName);
   } catch (err: any) {
     console.error('downloadClassAttendanceExport error:', err);
-    return sendError(res, 'Failed to export attendance: ' + (err.message || ''), 500);
+    return sendError(res, 'Failed to export attendance.', 500);
   }
 }
 

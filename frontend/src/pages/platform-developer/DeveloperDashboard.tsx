@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { safeHref } from '../../utils/safeUrl';
 import {
   AlertCircle,
   ArrowRight,
@@ -774,6 +775,7 @@ export const DeveloperDashboard: React.FC<DeveloperDashboardProps> = ({
       const res = await api.platformDeveloper.changePassword(pwForm);
       if (res.success && res.data?.token) {
         setAuthToken(res.data.token);
+        void refreshUser?.();
         await refreshUser();
         setPwForm({ currentPassword: '', newPassword: '', confirmPassword: '' });
         toast.success('Platform Developer password updated successfully.');
@@ -839,9 +841,9 @@ export const DeveloperDashboard: React.FC<DeveloperDashboardProps> = ({
 
   const renderPreviewFrame = (mode: 'light' | 'dark') => {
     const isDark = mode === 'dark';
-    const frameBg = isDark ? '#0F172A' : themeDraft.backgroundColor;
-    const frameSurface = isDark ? '#1E293B' : themeDraft.surfaceColor;
-    const frameText = isDark ? '#F8FAFC' : themeDraft.textColor;
+    const frameBg = isDark ? '#0F172A' : (isValidHex(themeDraft.backgroundColor) ? themeDraft.backgroundColor : DEFAULT_THEME.backgroundColor);
+    const frameSurface = isDark ? '#1E293B' : (isValidHex(themeDraft.surfaceColor) ? themeDraft.surfaceColor : DEFAULT_THEME.surfaceColor);
+    const frameText = isDark ? '#F8FAFC' : (isValidHex(themeDraft.textColor) ? themeDraft.textColor : DEFAULT_THEME.textColor);
     const frameMuted = isDark ? '#94A3B8' : '#64748B';
     const framePrimary = isValidHex(themeDraft.primaryColor) ? themeDraft.primaryColor : DEFAULT_THEME.primaryColor;
     const frameSecondary = isValidHex(themeDraft.secondaryColor) ? themeDraft.secondaryColor : DEFAULT_THEME.secondaryColor;
@@ -2170,8 +2172,8 @@ export const DeveloperDashboard: React.FC<DeveloperDashboardProps> = ({
           <div className="qdv-dl-item">
             <dt className="qdv-dl-label">Website</dt>
             <dd className="qdv-dl-value">
-              {config.collegeWebsite ? (
-                <a href={config.collegeWebsite} target="_blank" rel="noopener noreferrer" style={{ color: 'var(--primary)' }}>
+              {safeHref(config.collegeWebsite) ? (
+                <a href={safeHref(config.collegeWebsite)} target="_blank" rel="noopener noreferrer" style={{ color: 'var(--primary)' }}>
                   {config.collegeWebsite}
                 </a>
               ) : (

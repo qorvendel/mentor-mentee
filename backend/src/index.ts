@@ -125,7 +125,7 @@ app.use(express.urlencoded({ extended: true, limit: '15mb' }));
 // ---------------------------------------------------------------------------
 // Private file reads still get a download budget before authentication so an
 // anonymous flood of upload URLs cannot bypass the API limiter.
-app.get('/uploads/*', createPolicyLimiter('download'), authenticate, (req, res, next) => {
+app.get('/uploads/*', createPolicyLimiter('download'), enforceMaintenance, enforcePasswordChange, authenticate, (req, res, next) => {
   const params = req.params as Record<string, string | undefined>;
   const wildcard = params['0'] ?? params['splat'];
   if (wildcard) (req.params as any)[0] = wildcard;

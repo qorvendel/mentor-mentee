@@ -36,9 +36,13 @@ router.use(authenticate);
 
 // Feature status for every authenticated role. Reads the same JSON-backed
 // SystemSetting row as the admin toggle; a missing row fails closed.
-router.get('/status', async (_req, res) => {
-  return sendSuccess(res, { enabled: await isFiveDomainMentoringEnabled() });
-});
+router.get(
+  '/status',
+  authorize(ROLES.ADMIN, ROLES.PRINCIPAL, ROLES.HOD, ROLES.FACULTY, ROLES.STUDENT),
+  async (_req, res) => {
+    return sendSuccess(res, { enabled: await isFiveDomainMentoringEnabled() });
+  }
+);
 
 // 1. Separate AI Bot for Mentors (Q&A Advisory - Does NOT save or alter records)
 router.post(

@@ -46,17 +46,16 @@ process.env.ADMIN_USERNAME = 'admin';
 process.env.ADMIN_EMAIL = 'admin@ksrce.test';
 process.env.ADMIN_PASSWORD = 'Admin@12345';
 process.env.ADMIN_DEPT = 'Administration';
-// The shipped Principal defaults are deliberately left unset so the bootstrap
-// fallbacks are what is actually exercised.
-delete process.env.PRINCIPAL_USERNAME;
-delete process.env.PRINCIPAL_EMAIL;
-delete process.env.PRINCIPAL_PASSWORD;
+// Principal account requires an operator-supplied password (no hardcoded fallback).
+process.env.PRINCIPAL_USERNAME = 'Principal';
+process.env.PRINCIPAL_EMAIL = 'Principal@ksrce.ac.in';
+process.env.PRINCIPAL_PASSWORD = 'PrincipalTest!Password#00';
 
 const BASE = `http://127.0.0.1:${PORT}`;
 
 const PRINCIPAL_USERNAME = 'Principal';
 const PRINCIPAL_EMAIL = 'Principal@ksrce.ac.in';
-const INITIAL_PASSWORD = 'Ksrce@1234';
+const INITIAL_PASSWORD = 'PrincipalTest!Password#00';
 const NEW_PASSWORD = 'NewPrincipal@123';
 
 const checks: Array<{ name: string; ok: boolean }> = [];

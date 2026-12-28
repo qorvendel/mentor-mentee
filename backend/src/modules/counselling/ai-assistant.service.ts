@@ -411,7 +411,7 @@ Instructions:
       req.write(payload);
       req.end();
     } else {
-      const geminiUrl = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`;
+      const geminiUrl = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
       const payload = JSON.stringify({
         contents: [{ parts: [{ text: prompt }] }],
         generationConfig: { temperature: 0.4 },
@@ -425,6 +425,7 @@ Instructions:
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
+            'x-goog-api-key': apiKey,
             'Content-Length': Buffer.byteLength(payload),
           },
           timeout: 7000,
@@ -499,7 +500,7 @@ Rules:
       req.write(payload);
       req.end();
     } else {
-      const geminiUrl = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`;
+      const geminiUrl = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
       const payload = JSON.stringify({
         contents: [{ parts: [{ text: prompt }] }],
         generationConfig: { temperature: 0.1 },
@@ -513,6 +514,7 @@ Rules:
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
+            'x-goog-api-key': apiKey,
             'Content-Length': Buffer.byteLength(payload),
           },
           timeout: 6000,

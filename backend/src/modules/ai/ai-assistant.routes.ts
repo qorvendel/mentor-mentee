@@ -40,7 +40,7 @@ import { runCopilot } from './copilot.controller.js';
  */
 const router = Router();
 
-router.use(authenticate);
+router.use(authenticate, authorize(ROLES.ADMIN, ROLES.PRINCIPAL, ROLES.HOD, ROLES.FACULTY, ROLES.STUDENT));
 
 router.get('/status', getAiStatus);
 router.post('/conversations', startConversation);

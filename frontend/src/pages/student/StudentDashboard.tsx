@@ -1847,9 +1847,9 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({ currentTab, 
                       <tr key={c.id}>
                         <td style={{ fontWeight: 600 }}>{c.session_date}</td>
                         <td><span className="badge badge-info">{c.category}</span></td>
-                        <td>{c.challenge_observed}</td>
-                        <td>{c.corrective_action}</td>
-                        <td>{c.student_feedback || 'Acknowledged'}</td>
+                        <td>{c.restricted ? 'Confidential mentor notes restricted' : (c.challenge_observed || '—')}</td>
+                        <td>{c.restricted ? 'Confidential mentor notes restricted' : (c.corrective_action || '—')}</td>
+                        <td>{c.restricted ? 'Restricted' : (c.student_feedback || 'Acknowledged')}</td>
                       </tr>
                     ))}
                   </tbody>

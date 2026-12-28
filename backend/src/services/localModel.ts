@@ -92,8 +92,11 @@ export function hasPath(doc: any, path: string): boolean {
   return collectPathValues(doc, path).length > 0;
 }
 
+const FORBIDDEN_PATH_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+
 function setPath(doc: any, path: string, value: any): void {
   const parts = path.split('.');
+  if (parts.some((p) => FORBIDDEN_PATH_KEYS.has(p))) return;
   let cursor = doc;
   for (let i = 0; i < parts.length - 1; i++) {
     const key = parts[i];
@@ -105,6 +108,7 @@ function setPath(doc: any, path: string, value: any): void {
 
 function unsetPath(doc: any, path: string): void {
   const parts = path.split('.');
+  if (parts.some((p) => FORBIDDEN_PATH_KEYS.has(p))) return;
   let cursor: any = doc;
   for (let i = 0; i < parts.length - 1; i++) {
     if (!isPlainObject(cursor[parts[i]])) return;

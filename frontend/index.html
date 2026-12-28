@@ -2,41 +2,7 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <script>
-      // Apply the persisted appearance before the first paint so dark-theme
-      // users never see a flash of the light palette. This mirrors
-      // ThemeContext — keep the keys and attribute names in sync.
-      (function () {
-        try {
-          var THEMES = ['light', 'dark', 'system', 'midnight', 'emerald', 'purple', 'neutral'];
-          var storedTheme = localStorage.getItem('ksrce_theme_mode');
-          var theme = THEMES.indexOf(storedTheme) >= 0 ? storedTheme : 'system';
-          var prefersDark =
-            window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
-          var resolved = theme === 'system' ? (prefersDark ? 'dark' : 'light') : theme;
-          var mode = resolved === 'light' ? 'light' : 'dark';
-
-          var density = localStorage.getItem('ksrce_density_mode');
-          density = density === 'compact' ? 'compact' : 'comfortable';
-
-          var fontSize = localStorage.getItem('ksrce_font_size');
-          fontSize = ['normal', 'medium', 'large'].indexOf(fontSize) >= 0 ? fontSize : 'normal';
-
-          var reduceAnimations = localStorage.getItem('ksrce_reduce_animations') === 'true';
-
-          var root = document.documentElement;
-          root.setAttribute('data-theme', resolved);
-          root.setAttribute('data-theme-mode', mode);
-          root.setAttribute('data-density', density);
-          root.setAttribute('data-font-size', fontSize);
-          root.setAttribute('data-reduce-animations', reduceAnimations ? 'true' : 'false');
-          root.style.colorScheme = mode;
-          if (mode === 'dark') root.classList.add('dark');
-        } catch (e) {
-          /* private mode / blocked storage: CSS defaults still apply */
-        }
-      })();
-    </script>
+    <script src="/bootstrap/theme-init.js"></script>
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <link rel="icon" type="image/png" sizes="192x192" href="/pwa-192x192.png" />
     <link rel="manifest" href="/manifest.json" />
@@ -52,78 +18,10 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=Cinzel:wght@600;700&display=swap" rel="stylesheet">
-    <script>
-      // Capture beforeinstallprompt immediately on page load so React never misses it
-      window.deferredPrompt = null;
-      window.addEventListener('beforeinstallprompt', function(e) {
-        e.preventDefault();
-        window.deferredPrompt = e;
-        window.dispatchEvent(new CustomEvent('pwa-prompt-ready'));
-        console.log('✓ KSRCE PWA beforeinstallprompt captured early in window.');
-      });
-      window.addEventListener('appinstalled', function() {
-        window.deferredPrompt = null;
-        window.dispatchEvent(new CustomEvent('pwa-installed'));
-        console.log('✓ KSRCE PWA appinstalled captured.');
-      });
-    </script>
+    <script src="/bootstrap/pwa-init.js"></script>
   </head>
   <body>
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
-    <script>
-      // PWA registration.
-      //
-      // IMPORTANT: this is a classic (non-module) script, so it must NOT use
-      // `import.meta` — that is a syntax error here and silently prevents the
-      // whole block from running. Development detection therefore uses the
-      // runtime location only (the Vite dev server defaults to :3000).
-      (function () {
-        if (!('serviceWorker' in navigator)) return;
-
-        var host = location.hostname;
-        var isLocalDev =
-          host === 'localhost' ||
-          host === '127.0.0.1' ||
-          host === '[::1]' ||
-          host === '::1' ||
-          location.port === '3000' ||
-          location.port === '5173';
-
-        window.addEventListener('load', function () {
-          if (isLocalDev) {
-            // A production/PWA cache must never control the Vite dev server:
-            // it would serve stale JS/CSS and make HMR look broken. Remove the
-            // worker and every cache for this origin, then load from network.
-            navigator.serviceWorker.getRegistrations()
-              .then(function (registrations) {
-                return Promise.all(registrations.map(function (registration) {
-                  return registration.unregister();
-                }));
-              })
-              .then(function () {
-                if (window.caches && caches.keys) {
-                  return caches.keys().then(function (keys) {
-                    return Promise.all(keys.map(function (key) {
-                      return caches.delete(key);
-                    }));
-                  });
-                }
-              })
-              .catch(function () { /* unsupported / private mode */ });
-            return;
-          }
-
-          navigator.serviceWorker.register('/sw.js').then(
-            function (registration) {
-              console.log('✓ KSRCE PWA Service Worker registered with scope: ', registration.scope);
-            },
-            function (err) {
-              console.log('KSRCE PWA Service Worker registration failed: ', err);
-            }
-          );
-        });
-      })();
-    </script>
   </body>
 </html>

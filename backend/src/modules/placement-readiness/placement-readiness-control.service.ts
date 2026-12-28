@@ -165,7 +165,7 @@ export function canUserManageTask(
   authorizedDeptIds: string[],
   task: any
 ): boolean {
-  if (role === ROLES.ADMIN || role === ROLES.PRINCIPAL || role === ROLES.DIRECTOR) return true;
+  if (role === ROLES.ADMIN || role === ROLES.DIRECTOR) return true;
   if (role !== ROLES.HOD) return false;
   if (!task || task.departmentScope !== 'DEPARTMENT') return false;
   const taskDeptId = toId(task.department);

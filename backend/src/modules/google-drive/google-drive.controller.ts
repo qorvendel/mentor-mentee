@@ -1,5 +1,6 @@
 import path from 'path';
 import fs from 'fs';
+import crypto from 'crypto';
 import multer from 'multer';
 import type { NextFunction, Request, Response } from 'express';
 import { AuthRequest } from '../../middleware/auth.middleware.js';
@@ -46,12 +47,22 @@ const storage = multer.diskStorage({
     }
   },
   filename: (_req, file, cb) => {
-    const ext = path.extname(file.originalname).toLowerCase().slice(0, 10);
+    const rawExt = path.extname(file.originalname).toLowerCase().slice(0, 10);
+    const allowedExts = new Set(['.pdf', '.jpg', '.jpeg', '.png', '.txt', '.json']);
+    const mimeExtMap: Record<string, string> = {
+      'application/pdf': '.pdf',
+      'image/jpeg': '.jpg',
+      'image/jpg': '.jpg',
+      'image/png': '.png',
+      'text/plain': '.txt',
+      'application/json': '.json',
+    };
+    const ext = allowedExts.has(rawExt) ? rawExt : (mimeExtMap[file.mimetype] || '.bin');
     const sanitizedName = path
-      .basename(file.originalname, ext)
+      .basename(file.originalname, rawExt)
       .replace(/[^a-zA-Z0-9_-]/g, '_')
       .slice(0, 60);
-    const uniqueSuffix = `${Date.now()}-${Math.round(Math.random() * 1e6)}`;
+    const uniqueSuffix = `${Date.now()}-${crypto.randomBytes(6).toString('hex')}`;
     cb(null, `drive-${uniqueSuffix}-${sanitizedName}${ext}`);
   },
 });
@@ -316,7 +327,22 @@ export async function disconnectIntegration(req: AuthRequest, res: Response) {
 
 export async function uploadFile(req: AuthRequest, res: Response) {
   const config = ensureLocalDevOrFail(res);
-  if (!config) return;
+  if (!config) {
+    // Multer may have already written the file to disk; remove it so a
+    // rejected Drive upload cannot leave an orphan behind.
+    if (req.file) {
+      try {
+        fs.unlinkSync(req.file.path);
+      } catch {
+        /* best effort */
+      }
+    }
+    return;
+  }
+
+  // Declared outside try so the catch block can clean up a freshly written
+  // local file if the Drive upload fails entirely.
+  let targetPath: string | null = null;
 
   try {
     const requestedFolderId =
@@ -328,7 +354,6 @@ export async function uploadFile(req: AuthRequest, res: Response) {
         ? req.body.fileName.trim()
         : undefined;
 
-    let targetPath: string | null = null;
     let fileUrl: string | undefined;
     let documentId: string | undefined;
     let fileName = requestedName;
@@ -339,6 +364,18 @@ export async function uploadFile(req: AuthRequest, res: Response) {
       fileName = fileName || req.file.originalname;
       mimeType = req.file.mimetype || guessMimeType(req.file.path);
       fileUrl = `/uploads/${DRIVE_LOCAL_SUBDIR}/${req.file.filename}`;
+
+      // Magic-byte verification: trust the bytes on disk, not the client-claimed
+      // MIME type. Reject detectable file types that are not in the allowlist.
+      const sniffed = sniffStoredFileType(targetPath);
+      if (sniffed && !ALLOWED_UPLOAD_MIMES.has(sniffed)) {
+        try {
+          fs.unlinkSync(targetPath);
+        } catch {
+          /* best effort */
+        }
+        return sendError(res, 'Uploaded file contents are not an allowed file type.', 400);
+      }
     } else if (req.body?.documentId) {
       const docId = String(req.body.documentId).trim();
       if (!isValidId(docId)) {
@@ -434,6 +471,15 @@ export async function uploadFile(req: AuthRequest, res: Response) {
       202
     );
   } catch (err) {
+    // The Drive upload threw entirely: the local file was never queued, so
+    // remove it to avoid an orphan.
+    if (targetPath) {
+      try {
+        fs.unlinkSync(targetPath);
+      } catch {
+        /* best effort */
+      }
+    }
     return sendError(res, sanitizeGoogleDriveError(err, config), 400);
   }
 }

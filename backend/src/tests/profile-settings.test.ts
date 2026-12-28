@@ -199,11 +199,27 @@ async function run(): Promise<void> {
   check('student login succeeds (200)', studentLogin.status === 200);
   const studentToken = studentLogin.body?.data?.token;
 
-  // Student updates personal information
-  const studentProfileUpdate = await http('PUT', '/api/auth/profile', {
+  // Attempt to modify institutional identity / restricted fields from PUT /api/auth/profile MUST be rejected (403)
+  const studentIdentityBypass = await http('PUT', '/api/auth/profile', {
     token: studentToken,
     body: {
       fullName: 'Arun Kumar Senthil',
+      registerNumber: 'HACKED999',
+      department: '600000000000000000000000',
+    },
+  });
+  check('student fullName/identity modification rejected (403)', studentIdentityBypass.status === 403);
+
+  const studentUnknownField = await http('PUT', '/api/auth/profile', {
+    token: studentToken,
+    body: { unknownInjectedKey: 'bad' },
+  });
+  check('student unknown/mass-assignment field rejected (400)', studentUnknownField.status === 400);
+
+  // Student updates ONLY permitted personal & contact information
+  const studentProfileUpdate = await http('PUT', '/api/auth/profile', {
+    token: studentToken,
+    body: {
       mobileNumber: '9123456789',
       dob: '2004-06-20',
       bloodGroup: 'A1+',
@@ -213,20 +229,18 @@ async function run(): Promise<void> {
         fatherName: 'Senthil Nathan',
         fatherContact: '9842100000',
       },
-      // Attempting to modify read-only institution fields:
-      registerNumber: 'HACKED999',
-      department: '600000000000000000000000',
     },
   });
-  check('student profile update succeeds (200)', studentProfileUpdate.status === 200);
-  check('student fullName updated', studentProfileUpdate.body?.data?.fullName === 'Arun Kumar Senthil');
+  check('student personal profile update succeeds (200)', studentProfileUpdate.status === 200);
+  check('student fullName remains institution-controlled', studentProfileUpdate.body?.data?.fullName === 'Arun Kumar S');
 
-  // Verify Student model in DB has updated personal fields
+  // Verify Student model in DB has updated personal fields & untouched identity fields
   const updatedStuDoc = await Student.findOne({ user: studentUser._id });
   check('student dob updated in DB', updatedStuDoc?.dob === '2004-06-20');
   check('student bloodGroup updated to A1+ in DB', updatedStuDoc?.bloodGroup === 'A1+');
   check('student residentialType updated to HOSTELLER in DB', updatedStuDoc?.residentialType === 'HOSTELLER');
   check('student parent fatherName updated in DB', updatedStuDoc?.parent?.fatherName === 'Senthil Nathan');
+  check('institution field fullName NOT changed by student', updatedStuDoc?.fullName === 'Arun Kumar S');
   check('institution field registerNumber NOT changed by student', updatedStuDoc?.registerNumber === '731522IT001');
 
   // Duplicate email check

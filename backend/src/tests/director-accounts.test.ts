@@ -38,9 +38,9 @@ process.env.ADMIN_USERNAME = 'admin';
 process.env.ADMIN_EMAIL = 'admin@ksrce.test';
 process.env.ADMIN_PASSWORD = 'Admin@12345';
 process.env.ADMIN_DEPT = 'Administration';
-delete process.env.PRINCIPAL_USERNAME;
-delete process.env.PRINCIPAL_EMAIL;
-delete process.env.PRINCIPAL_PASSWORD;
+process.env.PRINCIPAL_USERNAME = 'Principal';
+process.env.PRINCIPAL_EMAIL = 'Principal@ksrce.ac.in';
+process.env.PRINCIPAL_PASSWORD = 'PrincipalTest!Password#00';
 
 const BASE = `http://127.0.0.1:${PORT}`;
 const ADMIN_PASSWORD = 'Admin@12345';
@@ -48,6 +48,7 @@ const FIRST_EMAIL = 'director.one@ksrce.test';
 const SECOND_EMAIL = 'director.two@ksrce.test';
 const FIRST_PASSWORD = 'FirstDirector@123';
 const SECOND_PASSWORD = 'SecondDirector@123';
+const PRINCIPAL_PASSWORD = 'PrincipalTest!Password#00';
 const BCRYPT_RE = /^\$2[aby]\$\d{2}\$/;
 
 function isStrongTemporaryPassword(value: string | undefined): boolean {
@@ -265,11 +266,11 @@ async function run(): Promise<void> {
 
   // The shipped Principal is provisioned flagged for a first-login change; the
   // flag blocks every protected surface, so clear it before testing its role.
-  const principalLogin = await login('Principal', 'Ksrce@1234');
+  const principalLogin = await login('Principal', PRINCIPAL_PASSWORD);
   check('existing Principal: login still works', principalLogin.status === 200 && Boolean(principalLogin.token));
   const principalChange = await changePassword(
     principalLogin.token!,
-    'Ksrce@1234',
+    PRINCIPAL_PASSWORD,
     'PrincipalDirector@123'
   );
   check('existing Principal: mandatory password change succeeds', principalChange.status === 200);

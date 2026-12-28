@@ -184,7 +184,7 @@ export async function createIdentityEditRequest(req: AuthRequest, res: Response)
     );
   } catch (err: any) {
     console.error('createIdentityEditRequest error:', err);
-    return sendError(res, 'Failed to submit identity edit request: ' + err.message, 500);
+    return sendError(res, 'Failed to submit identity edit request.', 500);
   }
 }
 
@@ -378,6 +378,6 @@ export async function reviewIdentityEditRequest(req: AuthRequest, res: Response)
     }
   } catch (err: any) {
     console.error('reviewIdentityEditRequest error:', err);
-    return sendError(res, 'Failed to process identity edit request review: ' + err.message, 500);
+    return sendError(res, 'Failed to process identity edit request review.', 500);
   }
 }

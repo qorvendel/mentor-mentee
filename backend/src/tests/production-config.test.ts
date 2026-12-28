@@ -40,7 +40,7 @@ describe('Production configuration guard', () => {
     assert.ok(result.fatal.some((i) => i.code === 'JWT_SECRET_MISSING'));
   });
 
-  it('warns (but does not block) on a short JWT_SECRET', () => {
+  it('fails closed on a short JWT_SECRET in production', () => {
     const result = evaluateProductionConfig({
       env: baseEnv({ JWT_SECRET: 'short', CLIENT_URL: 'https://app.example' }),
       dataDir: '/var/app/data',
@@ -48,8 +48,8 @@ describe('Production configuration guard', () => {
       production: true,
       existsSync: exists([]),
     });
-    assert.strictEqual(result.blocked, false);
-    assert.ok(result.warnings.some((i) => i.code === 'JWT_SECRET_WEAK'));
+    assert.strictEqual(result.blocked, true);
+    assert.ok(result.fatal.some((i) => i.code === 'JWT_SECRET_WEAK'));
   });
 
   it('fails closed when CLIENT_URL is missing in production', () => {

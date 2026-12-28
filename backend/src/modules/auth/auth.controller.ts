@@ -79,6 +79,7 @@ async function issueSessionForUser(user: any, req: Request, res: Response) {
   const tokenPayload = await buildTokenPayload(user);
 
   const token = jwt.sign(tokenPayload, JWT_SECRET, {
+    algorithm: 'HS256',
     expiresIn: resolveJwtExpiresIn(process.env.JWT_EXPIRES_IN),
   });
 
@@ -317,6 +318,7 @@ export async function changePassword(req: AuthRequest, res: Response) {
     // Issue a fresh token whose claim reflects the cleared flag and new version.
     const tokenPayload = await buildTokenPayload(user);
     const token = jwt.sign(tokenPayload, JWT_SECRET, {
+      algorithm: 'HS256',
       expiresIn: resolveJwtExpiresIn(process.env.JWT_EXPIRES_IN),
     });
 
@@ -331,9 +333,97 @@ export async function updateProfile(req: AuthRequest, res: Response) {
   if (!req.user) {
     return sendError(res, 'Unauthenticated user.', 401);
   }
+  if (req.user.role === ROLES.GUEST) {
+    return sendError(res, 'Guest accounts are read-only and cannot modify profile settings.', 403);
+  }
 
   const userId = req.user.id;
-  const updates = req.body || {};
+  const rawBody = req.body;
+  if (!rawBody || typeof rawBody !== 'object' || Array.isArray(rawBody)) {
+    return sendError(res, 'Invalid profile update payload.', 400);
+  }
+  const updates = rawBody as Record<string, any>;
+
+  const keys = Object.keys(updates);
+  const forbiddenKeys = new Set([
+    'role',
+    'isActive',
+    'tokenVersion',
+    'mustChangePassword',
+    '_id',
+    'id',
+    'user',
+    'passwordHash',
+    'department',
+    'departmentId',
+    'departmentIds',
+    'facultyId',
+    'studentId',
+    'jti',
+    '__proto__',
+    'constructor',
+    'prototype',
+  ]);
+  const blockedForbidden = keys.filter((k) => forbiddenKeys.has(k));
+  if (blockedForbidden.length > 0) {
+    return sendError(
+      res,
+      `Access denied: protected account attributes (${blockedForbidden.join(', ')}) cannot be modified here.`,
+      403
+    );
+  }
+
+  if (req.user.role === ROLES.STUDENT) {
+    const studentRestrictedKeys = new Set([
+      'fullName',
+      'full_name',
+      'registerNumber',
+      'register_number',
+      'batch',
+      'batchId',
+      'batch_id',
+      'cgpa',
+      'sgpa',
+      'arrears',
+      'arrearCount',
+      'profileCompleted',
+      'cabinLocation',
+    ]);
+    const attemptedRestricted = keys.filter((k) => studentRestrictedKeys.has(k));
+    if (attemptedRestricted.length > 0) {
+      return sendError(
+        res,
+        `Access denied: students cannot modify institutional identity or academic attributes (${attemptedRestricted.join(', ')}) from this endpoint. Submit an Identity Edit Request for Administrator approval.`,
+        403
+      );
+    }
+  }
+
+  const allowedKeys =
+    req.user.role === ROLES.STUDENT
+      ? new Set([
+          'email',
+          'phoneNumber',
+          'mobileNumber',
+          'address',
+          'dob',
+          'bloodGroup',
+          'residentialType',
+          'parent',
+        ])
+      : new Set([
+          'fullName',
+          'email',
+          'phoneNumber',
+          'mobileNumber',
+          'address',
+          ...(req.user.role === ROLES.FACULTY || req.user.role === ROLES.HOD ? ['cabinLocation'] : []),
+        ]);
+
+  const unknownKeys = keys.filter((k) => !allowedKeys.has(k));
+  if (unknownKeys.length > 0) {
+    return sendError(res, `Unexpected field(s) in profile update: ${unknownKeys.join(', ')}.`, 400);
+  }
 
   try {
     const user = await User.findById(userId);
@@ -341,38 +431,107 @@ export async function updateProfile(req: AuthRequest, res: Response) {
       return sendError(res, 'User record not found.', 404);
     }
 
-    // Server-side field permission enforcement
-    // 1. Full Name
-    if (updates.fullName !== undefined) {
-      if (typeof updates.fullName !== 'string' || !updates.fullName.trim()) {
-        return sendError(res, 'Full name cannot be empty.', 400);
+    // Double-check persisted role (belt-and-suspenders alongside req.user.role)
+    if (user.role === ROLES.STUDENT && (updates.fullName !== undefined || updates.full_name !== undefined)) {
+      return sendError(
+        res,
+        'Access denied: students cannot modify fullName directly. Submit an Identity Edit Request for Administrator approval.',
+        403
+      );
+    }
+
+    // 1. Full Name (non-student roles only)
+    if (user.role !== ROLES.STUDENT && updates.fullName !== undefined) {
+      if (typeof updates.fullName !== 'string' || !updates.fullName.trim() || updates.fullName.trim().length > 120) {
+        return sendError(res, 'Full name must be between 1 and 120 characters.', 400);
       }
       user.fullName = updates.fullName.trim();
     }
 
-    // 2. Email (must be valid and unique if changed)
-    if (updates.email !== undefined && updates.email.trim().toLowerCase() !== user.email.toLowerCase()) {
-      const cleanEmail = updates.email.trim().toLowerCase();
-      const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-      if (!emailRegex.test(cleanEmail)) {
+    // 2. Email (must be valid string and unique if changed)
+    let emailChanged = false;
+    if (updates.email !== undefined) {
+      if (typeof updates.email !== 'string') {
         return sendError(res, 'Please provide a valid email address.', 400);
       }
-      const existing = await User.findOne({ email: cleanEmail, _id: { $ne: user._id } });
-      if (existing) {
-        return sendError(res, 'Email is already in use by another account.', 400);
+      const cleanEmail = updates.email.trim().toLowerCase();
+      const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+      if (!emailRegex.test(cleanEmail) || cleanEmail.length > 160) {
+        return sendError(res, 'Please provide a valid email address.', 400);
       }
-      user.email = cleanEmail;
+      if (cleanEmail !== String(user.email || '').toLowerCase()) {
+        const existing = await User.findOne({ email: cleanEmail, _id: { $ne: user._id } });
+        if (existing) {
+          return sendError(res, 'Email is already in use by another account.', 400);
+        }
+        user.email = cleanEmail;
+        emailChanged = true;
+      }
     }
 
     // 3. Phone / Mobile Number
     if (updates.phoneNumber !== undefined || updates.mobileNumber !== undefined) {
-      const phone = (updates.phoneNumber ?? updates.mobileNumber)?.toString().trim() || '';
+      const rawPhone = updates.phoneNumber ?? updates.mobileNumber;
+      if (rawPhone !== null && typeof rawPhone !== 'string' && typeof rawPhone !== 'number') {
+        return sendError(res, 'Invalid phone number format.', 400);
+      }
+      const phone = String(rawPhone ?? '').trim();
+      if (phone.length > 24 || (phone.length > 0 && !/^[0-9+\-\s()]{7,24}$/.test(phone))) {
+        return sendError(res, 'Invalid phone number format.', 400);
+      }
       user.phoneNumber = phone;
     }
 
     // 4. Address
     if (updates.address !== undefined) {
-      user.address = updates.address?.toString().trim() || '';
+      if (updates.address !== null && typeof updates.address !== 'string') {
+        return sendError(res, 'Invalid address format.', 400);
+      }
+      const addr = String(updates.address ?? '').trim();
+      if (addr.length > 500) {
+        return sendError(res, 'Address cannot exceed 500 characters.', 400);
+      }
+      user.address = addr;
+    }
+
+    // Validate student-specific fields before mutating
+    if (user.role === 'STUDENT') {
+      if (updates.dob !== undefined && (typeof updates.dob !== 'string' || updates.dob.trim().length > 32)) {
+        return sendError(res, 'Invalid date of birth format.', 400);
+      }
+      if (updates.bloodGroup !== undefined && (typeof updates.bloodGroup !== 'string' || updates.bloodGroup.trim().length > 32)) {
+        return sendError(res, 'Invalid blood group value.', 400);
+      }
+      if (updates.residentialType !== undefined && !['DAY_SCHOLAR', 'HOSTELLER'].includes(updates.residentialType)) {
+        return sendError(res, 'Residential type must be DAY_SCHOLAR or HOSTELLER.', 400);
+      }
+      if (updates.parent !== undefined) {
+        if (!updates.parent || typeof updates.parent !== 'object' || Array.isArray(updates.parent)) {
+          return sendError(res, 'Invalid parent details format.', 400);
+        }
+        const allowedParentKeys = new Set([
+          'fatherName',
+          'fatherContact',
+          'fatherOccupation',
+          'motherName',
+          'motherContact',
+          'motherOccupation',
+        ]);
+        const badParentKeys = Object.keys(updates.parent).filter((k) => !allowedParentKeys.has(k));
+        if (badParentKeys.length > 0) {
+          return sendError(res, `Unexpected parent field(s): ${badParentKeys.join(', ')}.`, 400);
+        }
+        for (const k of Object.keys(updates.parent)) {
+          const val = updates.parent[k];
+          if (val !== undefined && val !== null && (typeof val !== 'string' || val.trim().length > 120)) {
+            return sendError(res, `Invalid value for parent.${k}.`, 400);
+          }
+        }
+      }
+    } else if ((user.role === 'FACULTY' || user.role === 'HOD') && updates.cabinLocation !== undefined) {
+      if (typeof updates.cabinLocation !== 'string' || updates.cabinLocation.trim().length > 120) {
+        return sendError(res, 'Cabin location must be at most 120 characters.', 400);
+      }
     }
 
     // Role-specific sync:
@@ -380,8 +539,7 @@ export async function updateProfile(req: AuthRequest, res: Response) {
     if (user.role === 'STUDENT') {
       const stu = await Student.findOne({ user: user._id }).populate('department batch');
       if (stu) {
-        if (updates.fullName) stu.fullName = user.fullName;
-        if (updates.email) stu.email = user.email;
+        if (emailChanged) stu.email = user.email;
         if (updates.phoneNumber !== undefined || updates.mobileNumber !== undefined) {
           stu.mobileNumber = user.phoneNumber;
         }
@@ -389,24 +547,22 @@ export async function updateProfile(req: AuthRequest, res: Response) {
           stu.address = user.address;
         }
         if (updates.dob !== undefined) {
-          stu.dob = updates.dob.toString().trim();
+          stu.dob = updates.dob.trim();
         }
         if (updates.bloodGroup !== undefined) {
-          stu.bloodGroup = updates.bloodGroup.toString().trim();
+          stu.bloodGroup = updates.bloodGroup.trim();
         }
         if (updates.residentialType !== undefined) {
-          if (['DAY_SCHOLAR', 'HOSTELLER'].includes(updates.residentialType)) {
-            stu.residentialType = updates.residentialType;
-          }
+          stu.residentialType = updates.residentialType;
         }
         if (updates.parent && typeof updates.parent === 'object') {
           stu.parent = {
-            fatherName: updates.parent.fatherName !== undefined ? updates.parent.fatherName.toString().trim() : (stu.parent?.fatherName || ''),
-            fatherContact: updates.parent.fatherContact !== undefined ? updates.parent.fatherContact.toString().trim() : (stu.parent?.fatherContact || ''),
-            fatherOccupation: updates.parent.fatherOccupation !== undefined ? updates.parent.fatherOccupation.toString().trim() : (stu.parent?.fatherOccupation || ''),
-            motherName: updates.parent.motherName !== undefined ? updates.parent.motherName.toString().trim() : (stu.parent?.motherName || ''),
-            motherContact: updates.parent.motherContact !== undefined ? updates.parent.motherContact.toString().trim() : (stu.parent?.motherContact || ''),
-            motherOccupation: updates.parent.motherOccupation !== undefined ? updates.parent.motherOccupation.toString().trim() : (stu.parent?.motherOccupation || ''),
+            fatherName: updates.parent.fatherName !== undefined ? updates.parent.fatherName.trim() : (stu.parent?.fatherName || ''),
+            fatherContact: updates.parent.fatherContact !== undefined ? updates.parent.fatherContact.trim() : (stu.parent?.fatherContact || ''),
+            fatherOccupation: updates.parent.fatherOccupation !== undefined ? updates.parent.fatherOccupation.trim() : (stu.parent?.fatherOccupation || ''),
+            motherName: updates.parent.motherName !== undefined ? updates.parent.motherName.trim() : (stu.parent?.motherName || ''),
+            motherContact: updates.parent.motherContact !== undefined ? updates.parent.motherContact.trim() : (stu.parent?.motherContact || ''),
+            motherOccupation: updates.parent.motherOccupation !== undefined ? updates.parent.motherOccupation.trim() : (stu.parent?.motherOccupation || ''),
           };
         }
         await stu.save();
@@ -425,7 +581,7 @@ export async function updateProfile(req: AuthRequest, res: Response) {
           fac.phoneNumber = user.phoneNumber;
         }
         if (updates.cabinLocation !== undefined) {
-          fac.cabinLocation = updates.cabinLocation.toString().trim();
+          fac.cabinLocation = updates.cabinLocation.trim();
         }
         await fac.save();
         extraDetails.faculty = fac;
@@ -435,12 +591,25 @@ export async function updateProfile(req: AuthRequest, res: Response) {
 
     await user.save();
 
+    let rotatedToken: string | undefined;
+    if (emailChanged) {
+      const nextVersion = await invalidateAllSessions(String(user._id));
+      if (nextVersion !== null) {
+        user.tokenVersion = nextVersion;
+      }
+      const tokenPayload = await buildTokenPayload(user);
+      rotatedToken = jwt.sign(tokenPayload, JWT_SECRET, {
+        algorithm: 'HS256',
+        expiresIn: resolveJwtExpiresIn(process.env.JWT_EXPIRES_IN),
+      });
+    }
+
     await logAudit({
       userId: user._id.toString(),
       action: 'UPDATE_PROFILE',
       entity: 'USER',
       entityId: user._id.toString(),
-      details: { role: user.role, fieldsUpdated: Object.keys(updates) },
+      details: { role: user.role, fieldsUpdated: keys },
       req,
     });
 
@@ -450,6 +619,7 @@ export async function updateProfile(req: AuthRequest, res: Response) {
     return sendSuccess(
       res,
       {
+        ...(rotatedToken ? { token: rotatedToken } : {}),
         id: user._id.toString(),
         username: user.username,
         role: user.role,

@@ -744,7 +744,7 @@ export async function createSaturdayCommonMeeting(req: AuthRequest, res: Respons
     );
   } catch (err: any) {
     console.error('createSaturdayCommonMeeting error:', err);
-    return sendError(res, 'Failed to save Saturday common meeting: ' + (err?.message || 'Unknown error'), 500);
+    return sendError(res, 'Failed to save Saturday common meeting.', 500);
   }
 }
 
@@ -765,21 +765,38 @@ export async function getSaturdayHistory(req: AuthRequest, res: Response) {
     } else if (req.query.mentorId) {
       const requestedMentorId = String(req.query.mentorId);
       if (req.user?.role === ROLES.HOD) {
+        if (!req.user.departmentId || !isValidId(req.user.departmentId)) {
+          return sendError(res, 'Access denied: no authorized department is linked to your HOD account.', 403);
+        }
         // A HOD may only read Saturday history for mentors in their own
         // department. Faculty callers above always stay token-scoped and ignore
         // this parameter; Admin/Principal remain broad.
         const targetFaculty = isValidId(requestedMentorId)
           ? await Faculty.findById(requestedMentorId)
           : await Faculty.findOne({ employeeId: requestedMentorId });
+        if (!targetFaculty) {
+          return sendError(res, 'Mentor not found.', 404);
+        }
         if (
-          targetFaculty &&
-          (!req.user.departmentId ||
-            toIdString(targetFaculty.department) !== req.user.departmentId)
+          !toIdString(targetFaculty.department) ||
+          toIdString(targetFaculty.department) !== req.user.departmentId
         ) {
           return sendError(res, 'Access denied: this mentor belongs to another department.', 403);
         }
+        filter.mentor = targetFaculty._id;
+      } else {
+        filter.mentor = toLocalId(requestedMentorId);
       }
-      filter.mentor = toLocalId(requestedMentorId);
+    } else if (req.user?.role === ROLES.HOD) {
+      if (!req.user.departmentId || !isValidId(req.user.departmentId)) {
+        return sendError(res, 'Access denied: no authorized department is linked to your HOD account.', 403);
+      }
+      const deptFaculty = await Faculty.find({ department: toLocalId(req.user.departmentId) }).select('_id').lean();
+      const deptFacultyIds = (deptFaculty as any[]).map((f) => f._id).filter(Boolean);
+      if (deptFacultyIds.length === 0) {
+        return sendSuccess(res, []);
+      }
+      filter.mentor = { $in: deptFacultyIds };
     }
 
     const meetings = await SaturdayMeeting.find(filter)

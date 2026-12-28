@@ -58,6 +58,105 @@ export async function getCollegeConfig(_req: Request, res: Response) {
   }
 }
 
+const ALLOWED_CONFIG_FIELDS = [
+  'collegeName',
+  'collegeShortName',
+  'collegeAddress',
+  'collegeWebsite',
+  'universityAffiliation',
+  'contactEmail',
+  'contactPhone',
+  'browserTitle',
+  'faviconUrl',
+  'logoUrl',
+  'theme',
+] as const;
+
+const THEME_COLOR_FIELDS = [
+  'primaryColor',
+  'secondaryColor',
+  'accentColor',
+  'backgroundColor',
+  'surfaceColor',
+  'textColor',
+] as const;
+
+function sanitizeConfigUrl(value: unknown, field: string): { ok: true; value: string | null } | { ok: false; error: string } {
+  if (value === null || value === '') return { ok: true, value: null };
+  if (typeof value !== 'string') return { ok: false, error: `${field} must be a valid URL string.` };
+  const trimmed = value.trim();
+  if (!trimmed) return { ok: true, value: null };
+  if (trimmed.length > 500 || /[\u0000-\u001F\u007F]/.test(trimmed)) {
+    return { ok: false, error: `${field} contains invalid characters or exceeds maximum length.` };
+  }
+  // Allow strict same-origin relative paths (reject protocol-relative `//` and backslash `/\`).
+  if (trimmed.startsWith('/')) {
+    if (trimmed.startsWith('//') || trimmed.includes('\\')) {
+      return { ok: false, error: `${field} relative path is invalid.` };
+    }
+    return { ok: true, value: trimmed };
+  }
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
+      return { ok: false, error: `${field} must use http://, https://, or a relative path.` };
+    }
+    return { ok: true, value: parsed.toString() };
+  } catch {
+    return { ok: false, error: `${field} must be a valid http://, https://, or relative URL.` };
+  }
+}
+
+function validateAndSanitizeConfigUpdates(updates: any): { ok: true; sanitized: Record<string, any> } | { ok: false; error: string } {
+  if (!updates || typeof updates !== 'object' || Array.isArray(updates)) {
+    return { ok: false, error: 'Configuration payload must be a JSON object.' };
+  }
+  const sanitized: Record<string, any> = {};
+
+  for (const field of ALLOWED_CONFIG_FIELDS) {
+    if (updates[field] === undefined) continue;
+    const raw = updates[field];
+
+    if (field === 'collegeWebsite' || field === 'faviconUrl' || field === 'logoUrl') {
+      const check = sanitizeConfigUrl(raw, field);
+      if (!check.ok) return check;
+      sanitized[field] = check.value;
+      continue;
+    }
+
+    if (field === 'theme') {
+      if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+        return { ok: false, error: 'theme must be an object containing valid hex colors.' };
+      }
+      const nextTheme: Record<string, string> = {};
+      for (const colorKey of THEME_COLOR_FIELDS) {
+        if (raw[colorKey] === undefined) continue;
+        if (!isValidHexColor(raw[colorKey])) {
+          return { ok: false, error: `theme.${colorKey} must be a valid hex color (e.g. #0B2545).` };
+        }
+        nextTheme[colorKey] = raw[colorKey];
+      }
+      sanitized.theme = nextTheme;
+      continue;
+    }
+
+    if (raw === null) {
+      sanitized[field] = null;
+      continue;
+    }
+    if (typeof raw !== 'string') {
+      return { ok: false, error: `${field} must be a string.` };
+    }
+    const trimmed = raw.trim();
+    if (trimmed.length > 500) {
+      return { ok: false, error: `${field} must not exceed 500 characters.` };
+    }
+    sanitized[field] = trimmed;
+  }
+
+  return { ok: true, sanitized };
+}
+
 /**
  * Update college configuration (Platform Developer only).
  * Supports partial updates. Only PLATFORM_DEVELOPER may modify branding.
@@ -67,7 +166,11 @@ export async function updateCollegeConfig(req: AuthRequest, res: Response) {
     return sendError(res, 'Platform Developer access required.', 403);
   }
 
-  const updates = req.body || {};
+  const parsed = validateAndSanitizeConfigUpdates(req.body);
+  if (!parsed.ok) {
+    return sendError(res, parsed.error, 400);
+  }
+  const sanitized = parsed.sanitized;
 
   try {
     let config = await CollegeConfig.findOne({ isActive: true });
@@ -75,30 +178,24 @@ export async function updateCollegeConfig(req: AuthRequest, res: Response) {
     if (!config) {
       config = await CollegeConfig.create({
         ...KSRCE_DEFAULT_CONFIG,
-        ...updates,
+        ...sanitized,
+        theme: {
+          ...KSRCE_DEFAULT_CONFIG.theme,
+          ...(sanitized.theme || {}),
+        },
         isActive: true,
         updatedBy: req.user.id,
       });
     } else {
-      // Whitelist updatable fields to prevent unauthorized field changes.
-      const allowedFields = [
-        'collegeName',
-        'collegeShortName',
-        'collegeAddress',
-        'collegeWebsite',
-        'universityAffiliation',
-        'contactEmail',
-        'contactPhone',
-        'browserTitle',
-        'faviconUrl',
-        'logoUrl',
-        'theme',
-        'isActive',
-      ];
-
-      for (const field of allowedFields) {
-        if (updates[field] !== undefined) {
-          (config as any)[field] = updates[field];
+      for (const [field, value] of Object.entries(sanitized)) {
+        if (field === 'theme') {
+          config.theme = {
+            ...KSRCE_DEFAULT_CONFIG.theme,
+            ...(config.theme || {}),
+            ...value,
+          };
+        } else {
+          (config as any)[field] = value;
         }
       }
 
@@ -113,7 +210,7 @@ export async function updateCollegeConfig(req: AuthRequest, res: Response) {
       entityId: config._id.toString(),
       details: {
         collegeShortName: config.collegeShortName,
-        updatedFields: Object.keys(updates),
+        updatedFields: Object.keys(sanitized),
       },
       req,
     });

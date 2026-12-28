@@ -28,6 +28,11 @@ import { RECORD_STATE } from '../../utils/record-permission.util.js';
 import { isValidId, toLocalId, type LocalId } from '../../services/localId.js';
 import { toIdString } from '../../utils/access.util.js';
 import { resolveTemporaryPassword } from '../../utils/temporary-password.util.js';
+import { invalidateAllSessions } from '../../services/session-security.service.js';
+
+function escapeRegexLiteral(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
 import {
   parseRecordScopeQuery,
   scopeErrorMessage,
@@ -517,7 +522,11 @@ export async function toggleFacultyStatus(req: AuthRequest, res: Response) {
     faculty.isActive = newStatus;
     await faculty.save();
 
-    await User.findByIdAndUpdate(faculty.user, { isActive: newStatus });
+    const facultyUserId = toIdString(faculty.user);
+    if (facultyUserId) {
+      await User.findByIdAndUpdate(facultyUserId, { isActive: newStatus });
+      await invalidateAllSessions(facultyUserId);
+    }
 
     await logAudit({
       userId: req.user!.id,
@@ -681,6 +690,7 @@ export async function reassignFacultyDepartment(req: AuthRequest, res: Response)
       if (userDoc) {
         userDoc.department = newDept._id;
         await userDoc.save();
+        await invalidateAllSessions(String(userDoc._id));
       }
     }
 
@@ -923,8 +933,8 @@ export async function getMenteesByMentor(req: AuthRequest, res: Response) {
     // Without this, the shared callback passes the OTHER department's
     // mentor id to a HOD and returns that mentor's full mentee record
     // (including CGPA, arrears and counselling counts).
-    if (req.user?.role === ROLES.HOD && req.user.departmentId) {
-      if (toIdString(faculty.department) !== req.user.departmentId) {
+    if (req.user?.role === ROLES.HOD) {
+      if (!req.user.departmentId || !toIdString(faculty.department) || toIdString(faculty.department) !== req.user.departmentId) {
         return sendError(res, 'Mentor not found', 404);
       }
     }
@@ -950,7 +960,7 @@ export async function getMenteesByMentor(req: AuthRequest, res: Response) {
 
     const baseFilter: any = { _id: { $in: studentIds } };
     if (search.trim()) {
-      const rx = new RegExp(search.trim(), 'i');
+      const rx = new RegExp(escapeRegexLiteral(search.trim().slice(0, 100)), 'i');
       baseFilter.$or = [{ fullName: rx }, { registerNumber: rx }];
     }
     // Mentor drill-down is assignment-derived: HOD/Admin allowed to view this mentor
@@ -1082,7 +1092,7 @@ export async function getStudentsForAssignment(req: AuthRequest, res: Response) 
 
     const filter: any = { isActive: true };
     if (search.trim()) {
-      const rx = new RegExp(search.trim(), 'i');
+      const rx = new RegExp(escapeRegexLiteral(search.trim().slice(0, 100)), 'i');
       filter.$or = [{ fullName: rx }, { registerNumber: rx }];
     }
     if (batch) filter.batch = batch;

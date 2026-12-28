@@ -20,7 +20,14 @@ import { AuthRequest } from '../../middleware/auth.middleware.js';
 import { logAudit } from '../../middleware/audit.middleware.js';
 import { ROLES, isLeadershipRole } from '../../config/constants.js';
 import { calculateArrearStatistics, hasPotentialArrearRecords, parseSubjectCodes } from '../../utils/arrears.util.js';
-import { buildScopedStudentFilter, checkStudentAccess, isActiveMentorOf, toIdString } from '../../utils/access.util.js';
+import {
+  COUNSELLING_RECORD_SAFE_FIELDS,
+  buildScopedStudentFilter,
+  canViewConfidentialCounsellingNarratives,
+  checkStudentAccess,
+  isActiveMentorOf,
+  toIdString,
+} from '../../utils/access.util.js';
 import {
   ScopeQueryError,
   accessibleStudentIds,
@@ -489,6 +496,12 @@ export async function getStudentById(req: AuthRequest, res: Response) {
     // Same definition the directory uses — see profile-completion.util.ts.
     const profileCompletion = calculateProfileCompletion(student);
 
+    const canViewNarratives = canViewConfidentialCounsellingNarratives(req.user?.role);
+    const counsellingQuery = CounsellingRecord.find({ student: student._id }).sort({ sessionDate: -1 });
+    if (!canViewNarratives) {
+      counsellingQuery.select(COUNSELLING_RECORD_SAFE_FIELDS);
+    }
+
     // Fetch related records in parallel
     const [semesters, activeAsg, allAsgs, meetings, counsellingRecords, monthlyProgress] =
       await Promise.all([
@@ -505,7 +518,7 @@ export async function getStudentById(req: AuthRequest, res: Response) {
           })
           .populate('assignedBy', 'fullName'),
         Meeting.find({ student: student._id }).sort({ meetingDate: -1, createdAt: -1 }),
-        CounsellingRecord.find({ student: student._id }).sort({ sessionDate: -1 }),
+        counsellingQuery,
         MonthlyProgress.find({ student: student._id }).sort({ createdAt: -1 }),
       ]);
 
@@ -595,27 +608,42 @@ export async function getStudentById(req: AuthRequest, res: Response) {
     };
 
     const formattedCounselling = await Promise.all(
-      counsellingRecords.map(async (c: any) => ({
-        id: c._id.toString(),
-        session_date: c.sessionDate,
-        category: c.category,
-        categories: Array.isArray(c.categories) ? c.categories : [],
-        challenge_observed: c.challengeObserved,
-        corrective_action: c.correctiveAction,
-        student_feedback: c.studentFeedback,
-        mentor_remarks: c.mentorRemarks,
-        // Who the mentor held this discussion with. Reported exactly as stored;
-        // an older record that predates the field reads "Not recorded".
-        discussion_with: Array.isArray(c.discussionWith) ? c.discussionWith : [],
-        discussionWith: Array.isArray(c.discussionWith) ? c.discussionWith : [],
-        discussion_with_label: discussionLabel(c.discussionWith),
-        record_kind: c.recordKind || 'INDIVIDUAL',
-        recordKind: c.recordKind || 'INDIVIDUAL',
-        evidence: await buildEvidenceViews(
-          normaliseEvidenceRefs(c.evidence).map((ref: any) => ref.evidenceId)
-        ),
-        evidence_count: normaliseEvidenceRefs(c.evidence).length,
-      }))
+      counsellingRecords.map(async (c: any) => {
+        const base = {
+          id: c._id.toString(),
+          session_date: c.sessionDate,
+          category: c.category,
+          categories: Array.isArray(c.categories) ? c.categories : [],
+          // Who the mentor held this discussion with. Reported exactly as stored;
+          // an older record that predates the field reads "Not recorded".
+          discussion_with: Array.isArray(c.discussionWith) ? c.discussionWith : [],
+          discussionWith: Array.isArray(c.discussionWith) ? c.discussionWith : [],
+          discussion_with_label: discussionLabel(c.discussionWith),
+          record_kind: c.recordKind || 'INDIVIDUAL',
+          recordKind: c.recordKind || 'INDIVIDUAL',
+          evidence: await buildEvidenceViews(
+            normaliseEvidenceRefs(c.evidence).map((ref: any) => ref.evidenceId)
+          ),
+          evidence_count: normaliseEvidenceRefs(c.evidence).length,
+        };
+
+        if (!canViewNarratives) {
+          return {
+            ...base,
+            restricted: true,
+            restrictedReason: 'Confidential mentoring narratives are restricted for your role.',
+          };
+        }
+
+        return {
+          ...base,
+          challenge_observed: c.challengeObserved,
+          corrective_action: c.correctiveAction,
+          student_feedback: c.studentFeedback,
+          mentor_remarks: c.mentorRemarks,
+          restricted: false,
+        };
+      })
     );
 
     const formattedProgress = monthlyProgress.map((p) => ({
@@ -850,7 +878,7 @@ export async function createStudent(req: AuthRequest, res: Response) {
     );
   } catch (err: any) {
     console.error('createStudent error:', err);
-    return sendError(res, 'Failed to create student account: ' + err.message, 500);
+    return sendError(res, 'Failed to create student account.', 500);
   }
 }
 
@@ -1334,7 +1362,11 @@ export async function toggleStudentStatus(req: AuthRequest, res: Response) {
     student.isActive = newStatus;
     await student.save();
 
-    await User.findByIdAndUpdate(student.user, { isActive: newStatus });
+    const studentUserId = toIdString(student.user);
+    if (studentUserId) {
+      await User.findByIdAndUpdate(studentUserId, { isActive: newStatus });
+      await invalidateAllSessions(studentUserId);
+    }
 
     await logAudit({
       userId: req.user!.id,
@@ -1473,6 +1505,11 @@ export async function updateStudent(req: AuthRequest, res: Response) {
     }
 
     // ---- ALL VALID: apply ---------------------------------------------------
+    const linkedUserId = toIdString(student.user);
+    const linkedUserBefore: any = linkedUserId ? await User.findById(linkedUserId).lean() : null;
+    let shouldInvalidateSessions = false;
+    let passwordAlreadyInvalidated = false;
+
     if (dob) student.dob = dob;
     if (bloodGroup !== undefined) {
       const parsed = parseBloodGroup(bloodGroup);
@@ -1483,7 +1520,11 @@ export async function updateStudent(req: AuthRequest, res: Response) {
       student.mobileNumber = mobileResult.value as string;
     }
     if (email !== undefined) {
-      student.email = emailResult.value as string;
+      const nextEmail = emailResult.value as string;
+      student.email = nextEmail;
+      if (linkedUserBefore && nextEmail && String(linkedUserBefore.email || '').toLowerCase() !== nextEmail.toLowerCase()) {
+        shouldInvalidateSessions = true;
+      }
       // Keep the mirrored User record identical (single source of truth).
       await User.findByIdAndUpdate(student.user, { email: student.email || undefined });
     }
@@ -1551,6 +1592,9 @@ export async function updateStudent(req: AuthRequest, res: Response) {
       if (req.body.registerNumber || req.body.register_number) {
         const newReg = (req.body.registerNumber || req.body.register_number).trim().toUpperCase();
         student.registerNumber = newReg;
+        if (linkedUserBefore && String(linkedUserBefore.username || '').toUpperCase() !== newReg) {
+          shouldInvalidateSessions = true;
+        }
         await User.findByIdAndUpdate(student.user, { username: newReg });
       }
       if (req.body.departmentId) {
@@ -1559,6 +1603,12 @@ export async function updateStudent(req: AuthRequest, res: Response) {
           dept = await Department.findOne({ code: String(req.body.departmentId).trim().toUpperCase() });
         }
         student.department = dept?._id || req.body.departmentId;
+        if (linkedUserId && toIdString(linkedUserBefore?.department) !== toIdString(student.department)) {
+          shouldInvalidateSessions = true;
+        }
+        if (linkedUserId) {
+          await User.findByIdAndUpdate(linkedUserId, { department: student.department });
+        }
         Object.assign(student, withRecordScope({}, dept, req.body.academicYear));
       } else if (req.body.academicYear !== undefined) {
         Object.assign(student, withRecordScope({}, student.department, req.body.academicYear));
@@ -1567,7 +1617,15 @@ export async function updateStudent(req: AuthRequest, res: Response) {
         student.batch = req.body.batchId;
       }
       if (req.body.isActive !== undefined) {
-        const activeBool = req.body.isActive === true || req.body.isActive === 1 || req.body.isActive === '1';
+        const rawActive = String(req.body.isActive).trim().toLowerCase();
+        const activeBool =
+          req.body.isActive === true ||
+          req.body.isActive === 1 ||
+          rawActive === '1' ||
+          rawActive === 'true';
+        if (linkedUserBefore && (linkedUserBefore.isActive !== false) !== activeBool) {
+          shouldInvalidateSessions = true;
+        }
         student.isActive = activeBool;
         await User.findByIdAndUpdate(student.user, { isActive: activeBool });
       }
@@ -1578,6 +1636,7 @@ export async function updateStudent(req: AuthRequest, res: Response) {
         await User.findByIdAndUpdate(userId, { passwordHash });
         // Admin-supplied credential change: every old session is stale.
         await invalidateAllSessions(userId);
+        passwordAlreadyInvalidated = true;
       }
     } else if (fullName && req.user?.role !== ROLES.STUDENT) {
       student.fullName = fullName;
@@ -1585,6 +1644,9 @@ export async function updateStudent(req: AuthRequest, res: Response) {
     }
 
     await student.save();
+    if (shouldInvalidateSessions && !passwordAlreadyInvalidated && linkedUserId) {
+      await invalidateAllSessions(linkedUserId);
+    }
 
     // Automatically update the existing Student Details Form PDF (replaces in place)
     try {
@@ -2027,7 +2089,7 @@ export async function clearArrear(req: AuthRequest, res: Response) {
   const id = req.params.id as string;
   const { subjectCode, clearedInSemester, originalSemester, remarks, clearedDate, attempt } = req.body;
 
-  if (!subjectCode || !clearedInSemester || originalSemester === undefined || originalSemester === null) {
+  if (typeof subjectCode !== 'string' || !subjectCode.trim() || !clearedInSemester || originalSemester === undefined || originalSemester === null) {
     return sendError(res, 'Subject Code, Original Semester, and Cleared In Semester number are mandatory.', 400);
   }
 
@@ -2062,6 +2124,11 @@ export async function clearArrear(req: AuthRequest, res: Response) {
     const student = await findStudentByIdOrReg(id);
     if (!student) {
       return sendError(res, 'Student profile not found.', 404);
+    }
+
+    const access = await checkStudentAccess(req.user, student);
+    if (!access.allowed) {
+      return sendError(res, access.message, access.status);
     }
 
     const clearanceEntry = {
@@ -2252,6 +2319,11 @@ export async function deleteStudent(req: AuthRequest, res: Response) {
     const student = await findStudentByIdOrReg(id);
     if (!student) {
       return sendError(res, 'Student profile not found.', 404);
+    }
+
+    const access = await checkStudentAccess(req.user, student);
+    if (!access.allowed) {
+      return sendError(res, access.message, access.status);
     }
 
     const { studentId, registerNumber: regNo, fullName } = await cascadeDeleteStudent(student);

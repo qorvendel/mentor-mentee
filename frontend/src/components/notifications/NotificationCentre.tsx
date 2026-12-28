@@ -4,6 +4,7 @@ import { useToast } from '../../context/ToastContext';
 import { useNotifications } from '../../context/NotificationContext';
 import { EmptyState } from '../common/EmptyState';
 import { formatNotificationTime } from '../../utils/notificationTime';
+import { safeSameOriginActionHref } from '../../utils/safeUrl';
 import './NotificationCentre.css';
 import {
   Bell,
@@ -45,12 +46,7 @@ const PAGE_SIZE = 20;
  * become a link. This rejects `javascript:`, protocol-relative off-site URLs and
  * malformed values, so the client never invents or unsafe-navigates to a route.
  */
-const safeActionHref = (value?: string | null): string | null => {
-  if (!value) return null;
-  const raw = value.trim();
-  if (!raw.startsWith('/') || raw.startsWith('//') || /[\u0000-\u001F\s]/.test(raw)) return null;
-  return raw;
-};
+const safeActionHref = safeSameOriginActionHref;
 
 interface NotificationCentreProps {
   /** Small eyebrow shown above the title; defaults to "In-app". */

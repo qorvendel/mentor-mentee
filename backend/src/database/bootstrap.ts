@@ -1,4 +1,5 @@
 import bcrypt from 'bcryptjs';
+import crypto from 'crypto';
 import {
   Department,
   Batch,
@@ -10,6 +11,8 @@ import { runMigrations } from './migrate.js';
 import { FEEDER_SCHOOLS } from './feeder-schools.data.js';
 import { ensureDefaultPlacementReadinessTasks } from '../modules/placement-readiness/placement-readiness-control.service.js';
 import { ROLES } from '../config/constants.js';
+import { isProduction } from '../config/security.js';
+import { invalidateAllSessions } from '../services/session-security.service.js';
 
 /**
  * Clean Institutional System Bootstrap
@@ -179,58 +182,68 @@ export async function ensureSystemBootstrap(): Promise<void> {
   // production PRINCIPAL_PASSWORD is mandatory; the value is never logged.
   const principalUsername = (process.env.PRINCIPAL_USERNAME || 'Principal').trim();
   const principalEmail = (process.env.PRINCIPAL_EMAIL || 'Principal@ksrce.ac.in').trim();
-  const principalPasswordRequired = process.env.NODE_ENV === 'production';
-  const rawPrincipalPassword = (
-    process.env.PRINCIPAL_PASSWORD || (principalPasswordRequired ? '' : 'Ksrce@1234')
-  ).trim();
+  const principalPasswordRequired = isProduction();
+  const rawPrincipalPassword = (process.env.PRINCIPAL_PASSWORD || '').trim();
 
   if (principalPasswordRequired && !rawPrincipalPassword) {
     throw new Error('PRINCIPAL_PASSWORD environment variable must be set in production');
   }
-
-  const principalUser = await User.findOne({
-    $or: [
-      { role: 'PRINCIPAL' },
-      { username: { $regex: new RegExp(`^${principalUsername.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i') } },
-      { email: { $regex: new RegExp(`^${principalEmail.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i') } },
-    ],
-  });
-
-  if (!principalUser) {
-    await User.create({
-      username: principalUsername,
-      email: principalEmail,
-      passwordHash: await bcrypt.hash(rawPrincipalPassword, saltRounds),
-      role: 'PRINCIPAL',
-      fullName: 'Principal',
-      isActive: true,
-      mustChangePassword: true,
-    });
-    // Never log the credential itself.
-    console.log(
-      `[Bootstrap] Initialized default Principal account (${principalUsername}). First login requires a password change.`
-    );
-  } else if (principalUser.role === 'PRINCIPAL') {
-    // No save at all: an Admin-managed deactivation or mandatory-change flag
-    // must survive every restart. Additional Principals are untouched too.
-    console.log(
-      `[Bootstrap] Existing Principal account (${principalUser.username}) preserved (password, status and change flag unchanged).`
-    );
-  } else {
-    // Never convert an existing non-Principal account into a Principal just
-    // because it happens to use the configured identifier.
+  // Never auto-provision a Principal with a known fallback password outside
+  // production either: account creation requires an operator-supplied secret.
+  if (!rawPrincipalPassword) {
     console.warn(
-      `[Bootstrap] Configured Principal identifier belongs to a ${principalUser.role} account (${principalUser.username}); leaving it unchanged. Principal accounts can be managed by an Administrator.`
+      '[Bootstrap] PRINCIPAL_PASSWORD is not set. Principal account will not be auto-provisioned. '
+        + 'Set PRINCIPAL_PASSWORD before the first start, or create Principal accounts through the Admin UI.'
     );
   }
 
+  // Only provision a Principal when an operator has supplied a password.
+  if (rawPrincipalPassword) {
+    const principalUser = await User.findOne({
+      $or: [
+        { role: 'PRINCIPAL' },
+        { username: { $regex: new RegExp(`^${principalUsername.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i') } },
+        { email: { $regex: new RegExp(`^${principalEmail.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i') } },
+      ],
+    });
+
+    if (!principalUser) {
+      await User.create({
+        username: principalUsername,
+        email: principalEmail,
+        passwordHash: await bcrypt.hash(rawPrincipalPassword, saltRounds),
+        role: 'PRINCIPAL',
+        fullName: 'Principal',
+        isActive: true,
+        mustChangePassword: true,
+      });
+      // Never log the credential itself.
+      console.log(
+        `[Bootstrap] Initialized default Principal account (${principalUsername}). First login requires a password change.`
+      );
+    } else if (principalUser.role === 'PRINCIPAL') {
+      // No save at all: an Admin-managed deactivation or mandatory-change flag
+      // must survive every restart. Additional Principals are untouched too.
+      console.log(
+        `[Bootstrap] Existing Principal account (${principalUser.username}) preserved (password, status and change flag unchanged).`
+      );
+    } else {
+      // Never convert an existing non-Principal account into a Principal just
+      // because it happens to use the configured identifier.
+      console.warn(
+        `[Bootstrap] Configured Principal identifier belongs to a ${principalUser.role} account (${principalUser.username}); leaving it unchanged. Principal accounts can be managed by an Administrator.`
+      );
+    }
+  }
+
   // 5c. Dedicated public Guest demo account (READ-ONLY, isolated demo data only).
-  // Uses existing bcrypt hashing; password is never stored in plaintext. The
-  // account is created once; existing Guest account is preserved (no password
-  // overwrite) to avoid surprise credential drift, but we ensure role/isActive.
+  // The guest account is created once from a random CSPRNG password hash that is
+  // never logged and never known to anyone. `/api/auth/guest-login` resolves the
+  // GUEST role account directly and never checks a password, so the stored hash
+  // exists only to keep the account record valid. The account is preserved on
+  // restart: an Administrator may deactivate it and that decision is honored.
   const guestUsername = 'guest';
   const guestEmail = 'guest@ksrce.demo';
-  const guestPassword = 'guest@1234';
   let guestUser = await User.findOne({
     $or: [
       { role: 'GUEST' },
@@ -239,10 +252,11 @@ export async function ensureSystemBootstrap(): Promise<void> {
     ],
   });
   if (!guestUser) {
+    const randomGuestPassword = crypto.randomBytes(32).toString('base64url');
     await User.create({
       username: guestUsername,
       email: guestEmail,
-      passwordHash: await bcrypt.hash(guestPassword, saltRounds),
+      passwordHash: await bcrypt.hash(randomGuestPassword, saltRounds),
       role: 'GUEST',
       fullName: 'Guest Visitor',
       isActive: true,
@@ -250,16 +264,9 @@ export async function ensureSystemBootstrap(): Promise<void> {
     });
     console.log('[Bootstrap] Initialized dedicated Guest demo account (read-only).');
   } else if (guestUser.role === 'GUEST') {
-    // Keep the dedicated demo account usable with the documented credentials.
-    // Password is hashed with the existing bcrypt mechanism; never logged.
-    guestUser.passwordHash = await bcrypt.hash(guestPassword, saltRounds);
-    guestUser.isActive = true;
-    guestUser.mustChangePassword = false;
-    guestUser.fullName = 'Guest Visitor';
-    guestUser.username = guestUsername;
-    guestUser.email = guestEmail;
-    await guestUser.save();
-    console.log('[Bootstrap] Guest demo account ensured (read-only).');
+    // Honor admin deactivation: never force isActive back to true, never
+    // rewrite the password hash, never touch identity fields.
+    console.log('[Bootstrap] Existing Guest demo account preserved (read-only).');
   } else {
     console.warn(`[Bootstrap] Identifier "guest" belongs to a ${guestUser.role} account; leaving unchanged.`);
   }
@@ -268,10 +275,11 @@ export async function ensureSystemBootstrap(): Promise<void> {
   //
   // Configured from PLATFORM_DEVELOPER_INITIAL_PASSWORD in the server
   // environment. The password is hashed with bcrypt and only the hash is
-  // stored. If the account does not exist it is created; if it exists its
-  // password is updated to the configured value. The account is NOT marked
-  // for mandatory password change. Existing developer accounts are preserved
-  // (password updated to the configured value, other fields untouched).
+  // stored. If the account does not exist it is created from the configured
+  // secret; if it exists, the password is NOT rewritten on every restart
+  // (an operator-initiated change must survive a reboot). When the configured
+  // password is deliberately applied to an existing account, all sessions are
+  // invalidated so the developer must re-authenticate.
   const devUsername = 'platform.owner';
   const devEmail = 'qorvendel@gmail.com';
   const rawDevPassword = (process.env.PLATFORM_DEVELOPER_INITIAL_PASSWORD || '').trim();
@@ -301,12 +309,22 @@ export async function ensureSystemBootstrap(): Promise<void> {
         '[Bootstrap] Qorvendel Platform Developer account (platform.owner) provisioned.'
       );
     } else if (devUser.role === ROLES.PLATFORM_DEVELOPER) {
-      devUser.passwordHash = passwordHash;
-      devUser.mustChangePassword = false;
-      await devUser.save();
-      console.log(
-        `[Bootstrap] Qorvendel Platform Developer account (${devUser.username}) password updated from configuration.`
-      );
+      // Only overwrite when the configured password actually differs from the
+      // stored hash, and always revoke sessions on an explicit reset.
+      const matches = await bcrypt.compare(rawDevPassword, devUser.passwordHash);
+      if (!matches) {
+        devUser.passwordHash = passwordHash;
+        devUser.mustChangePassword = false;
+        await devUser.save();
+        await invalidateAllSessions(String(devUser._id));
+        console.log(
+          `[Bootstrap] Qorvendel Platform Developer account (${devUser.username}) password updated from configuration; all sessions revoked.`
+        );
+      } else {
+        console.log(
+          `[Bootstrap] Existing Platform Developer account (${devUser.username}) preserved (password unchanged).`
+        );
+      }
     } else {
       console.warn(
         `[Bootstrap] Platform Developer identifier belongs to a ${devUser.role} account (${devUser.username}); leaving unchanged.`

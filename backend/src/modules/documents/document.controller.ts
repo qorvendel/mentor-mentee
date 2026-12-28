@@ -61,12 +61,20 @@ const storage = multer.diskStorage({
     cb(null, UPLOADS_DIR);
   },
   filename: (req, file, cb) => {
-    const ext = path.extname(file.originalname).toLowerCase().slice(0, 10);
+    const rawExt = path.extname(file.originalname).toLowerCase().slice(0, 10);
+    const allowedExts = new Set(['.pdf', '.jpg', '.jpeg', '.png']);
+    const ext = allowedExts.has(rawExt)
+      ? rawExt
+      : file.mimetype === 'application/pdf'
+        ? '.pdf'
+        : file.mimetype === 'image/png'
+          ? '.png'
+          : '.jpg';
     const sanitizedName = path
-      .basename(file.originalname, ext)
+      .basename(file.originalname, rawExt)
       .replace(/[^a-zA-Z0-9_-]/g, '_')
       .slice(0, 60);
-    const uniqueSuffix = `${Date.now()}-${Math.round(Math.random() * 1e6)}`;
+    const uniqueSuffix = `${Date.now()}-${crypto.randomBytes(6).toString('hex')}`;
     cb(null, `doc-${uniqueSuffix}-${sanitizedName}${ext}`);
   },
 });
@@ -941,7 +949,12 @@ export async function downloadDocument(req: AuthRequest, res: Response) {
  */
 export async function serveLegacyUpload(req: AuthRequest, res: Response) {
   try {
-    const requested = decodeURIComponent((req.params as any)[0] || '');
+    let requested: string;
+    try {
+      requested = decodeURIComponent((req.params as any)[0] || '');
+    } catch {
+      return sendError(res, 'Invalid document path encoding.', 400);
+    }
     const doc = await StudentDocument.findOne({ fileUrl: `/uploads/${requested}` });
     if (!doc) {
       return sendError(res, 'Document not found.', 404);
@@ -971,6 +984,7 @@ export async function serveLegacyUpload(req: AuthRequest, res: Response) {
       `${wantsDownload ? 'attachment' : 'inline'}; filename="${safeName}"`
     );
     res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox");
     res.setHeader('Cache-Control', 'no-store');
     return res.sendFile(filePath);
   } catch (err: any) {
@@ -1478,6 +1492,6 @@ export async function deleteAllStudentDocuments(req: AuthRequest, res: Response)
 
   } catch (err: any) {
     console.error('deleteAllStudentDocuments error:', err);
-    return sendError(res, 'Failed to delete student documents: ' + err.message, 500);
+    return sendError(res, 'Failed to delete student documents.', 500);
   }
 }

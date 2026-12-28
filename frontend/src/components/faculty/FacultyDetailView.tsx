@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { isExactPdfMime, isSafePreviewRasterImageMime } from '../../utils/safeUrl';
 import {
   Users,
   ClipboardList,
@@ -299,9 +300,9 @@ export const FacultyDetailView: React.FC<FacultyDetailViewProps> = ({
       >
         {preview ? (
           <div className="faculty-doc-preview">
-            {preview.mimeType.startsWith('image/') ? (
+            {isSafePreviewRasterImageMime(preview.mimeType) ? (
               <img src={preview.url} alt={preview.fileName} className="faculty-doc-preview-img" />
-            ) : preview.mimeType.includes('pdf') ? (
+            ) : isExactPdfMime(preview.mimeType) ? (
               <iframe src={preview.url} title={preview.fileName} className="faculty-doc-preview-frame" />
             ) : (
               <div className="faculty-detail-status">

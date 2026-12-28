@@ -16,7 +16,11 @@ const router = Router();
 router.use(authenticate);
 
 // Saturday schedule & next dates
-router.get('/schedule/current', getSaturdaySchedule);
+router.get(
+  '/schedule/current',
+  authorize(ROLES.ADMIN, ROLES.PRINCIPAL, ROLES.HOD, ROLES.FACULTY, ROLES.STUDENT),
+  getSaturdaySchedule
+);
 
 // Saturday common meeting enhancement (Requirement 1 & 2)
 router.get('/saturday/pending', authorize(ROLES.FACULTY, ROLES.HOD, ROLES.ADMIN), getSaturdayPendingList);
@@ -32,7 +36,11 @@ router.post(
 );
 
 // List meetings (role-scoped)
-router.get('/', getMeetings);
+router.get(
+  '/',
+  authorize(ROLES.ADMIN, ROLES.PRINCIPAL, ROLES.HOD, ROLES.FACULTY, ROLES.STUDENT),
+  getMeetings
+);
 
 // Create meeting record (Faculty, HOD, Admin)
 router.post('/', authorize(ROLES.FACULTY, ROLES.HOD, ROLES.ADMIN), createMeetingRecord);

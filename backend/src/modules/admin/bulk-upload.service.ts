@@ -1,4 +1,5 @@
 import ExcelJS from 'exceljs';
+import JSZip from 'jszip';
 import bcrypt from 'bcryptjs';
 import {
   Student,
@@ -1061,10 +1062,43 @@ function isSampleIdentifier(...values: string[]): boolean {
 }
 
 /* -------------------------------------------------------------------------
+ * ZIP bomb guard: inspect an .xlsx archive before handing it to ExcelJS so a
+ * small compressed payload cannot expand into a multi-gigabyte decompression.
+ * ------------------------------------------------------------------------- */
+
+const MAX_ZIP_ENTRIES = 100;
+const MAX_ZIP_UNCOMPRESSED_BYTES = 50 * 1024 * 1024; // 50 MB decompressed ceiling
+
+async function inspectZipArchive(buffer: Buffer): Promise<void> {
+  let zip: JSZip;
+  try {
+    zip = await JSZip.loadAsync(buffer);
+  } catch {
+    throw new Error('Corrupted or unreadable Excel (.xlsx) file.');
+  }
+  const files = zip.files;
+  let totalUncompressed = 0;
+  let entryCount = 0;
+  for (const name of Object.keys(files)) {
+    const file = files[name];
+    if (file.dir) continue;
+    entryCount += 1;
+    if (entryCount > MAX_ZIP_ENTRIES) {
+      throw new Error('Excel archive contains too many entries.');
+    }
+    totalUncompressed += Number((file as any).uncompressedSize || 0);
+    if (totalUncompressed > MAX_ZIP_UNCOMPRESSED_BYTES) {
+      throw new Error('Excel archive decompressed size exceeds the allowed limit.');
+    }
+  }
+}
+
+/* -------------------------------------------------------------------------
  * 2. Validate Student Excel
  * ------------------------------------------------------------------------- */
 
 export async function validateStudentExcel(buffer: Buffer): Promise<ValidationResponse> {
+  await inspectZipArchive(buffer);
   const workbook = new ExcelJS.Workbook();
   try {
     await workbook.xlsx.load(buffer as any);
@@ -1718,6 +1752,7 @@ export async function validateFacultyExcel(
   buffer: Buffer,
   options: FacultyValidationOptions = {}
 ): Promise<ValidationResponse> {
+  await inspectZipArchive(buffer);
   const workbook = new ExcelJS.Workbook();
   try {
     await workbook.xlsx.load(buffer as any);
