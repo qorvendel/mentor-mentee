@@ -1,18 +1,34 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { Suspense, useEffect, useRef, useState } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { api } from '../../api/client';
 import { X, Send, Plus, Trash2, History, MessageSquare, Loader2 } from 'lucide-react';
+import type { ZaraAnimationName } from '../zara/ZaraController';
+import type { ZaraRobotHandle } from '../zara/ZaraRobot';
+
+const ZaraScene = React.lazy(() =>
+  import('../zara/ZaraScene').then((m) => ({ default: m.ZaraScene }))
+);
 
 /**
- * Floating AI assistant launcher image — verbatim copy of the approved
- * `icons8-chatbot-94.png` asset (see PROJECT_PROGRESS.md). Referenced by its
- * browser URL from `public/assets`; the PNG is 94x94 with real transparency,
- * so it is drawn as-is and is never clipped into a mask.
+ * Lightweight inline SVG ZARA badge used inside the chat panel header & empty state.
  */
-const CHATBOT_IMAGE = '/assets/icons8-chatbot-94.png';
-/** Intrinsic size of the asset, used to reserve space and avoid layout shift. */
-const CHATBOT_IMAGE_WIDTH = 94;
-const CHATBOT_IMAGE_HEIGHT = 94;
+const ZaraBadgeIcon: React.FC<{ className?: string }> = ({ className = '' }) => (
+  <svg
+    className={className}
+    viewBox="0 0 64 64"
+    width="26"
+    height="26"
+    fill="none"
+    aria-hidden="true"
+  >
+    <circle cx="32" cy="32" r="30" fill="#0B1F4D" stroke="#00E5FF" strokeWidth="2.5" />
+    <rect x="16" y="19" width="32" height="24" rx="10" fill="#FFFFFF" />
+    <rect x="19" y="23" width="26" height="16" rx="7" fill="#050914" />
+    <circle cx="26.5" cy="31" r="3" fill="#00E5FF" />
+    <circle cx="37.5" cy="31" r="3" fill="#00E5FF" />
+    <path d="M27 36.5C29 38.5 35 38.5 37 36.5" stroke="#00E5FF" strokeWidth="2" strokeLinecap="round" />
+  </svg>
+);
 
 interface ChatMessage {
   id: string;
@@ -93,10 +109,109 @@ export const AiAssistant: React.FC = () => {
   const [error, setError] = useState<string | null>(null);
   const [retryText, setRetryText] = useState<string | null>(null);
   const [errorKind, setErrorKind] = useState<'quota' | 'offline' | 'timeout' | 'busy' | 'generic' | null>(null);
+  const [zaraAnimation, setZaraAnimation] = useState<ZaraAnimationName>('greeting');
+  const [showGreetingPill, setShowGreetingPill] = useState(false);
+  const [launcherSize, setLauncherSize] = useState<number>(() =>
+    typeof window !== 'undefined' && window.innerWidth < 768 ? 96 : 160
+  );
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  const zaraRef = useRef<ZaraRobotHandle>(null);
+  const speakingTimerRef = useRef<number | null>(null);
+  const inactivityTimerRef = useRef<number | null>(null);
+  const hoveredRef = useRef(false);
+  const greetedRef = useRef(false);
 
   const role = user?.role || 'STUDENT';
+
+  const clearInactivityTimers = () => {
+    if (inactivityTimerRef.current) {
+      window.clearTimeout(inactivityTimerRef.current);
+      inactivityTimerRef.current = null;
+    }
+  };
+
+  const scheduleSleep = () => {
+    if (inactivityTimerRef.current) window.clearTimeout(inactivityTimerRef.current);
+    inactivityTimerRef.current = window.setTimeout(() => {
+      if (!isOpen && !isSending) {
+        setZaraAnimation('sleeping');
+        zaraRef.current?.playAnimation('sleeping');
+      }
+    }, 12000);
+  };
+
+  const triggerZaraAnimation = (name: ZaraAnimationName) => {
+    setZaraAnimation(name);
+    zaraRef.current?.playAnimation(name, { forceRestart: true });
+  };
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const onResize = () => setLauncherSize(window.innerWidth < 768 ? 96 : 160);
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
+
+  // Initial page-load greeting once authenticated, then settle into idle -> sleeping
+  useEffect(() => {
+    if (!isAuthenticated || greetedRef.current) return;
+    greetedRef.current = true;
+    triggerZaraAnimation('greeting');
+    const t = window.setTimeout(() => {
+      if (!hoveredRef.current) {
+        setZaraAnimation((prev) => (prev === 'greeting' ? 'idle' : prev));
+        scheduleSleep();
+      }
+    }, 2600);
+    return () => window.clearTimeout(t);
+  }, [isAuthenticated]);
+
+  // Allow application-wide events (e.g. form success/error) to drive ZARA expressions
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const handler = (e: Event) => {
+      const detail = (e as CustomEvent<{ animation?: ZaraAnimationName }>).detail;
+      if (detail?.animation) {
+        clearInactivityTimers();
+        triggerZaraAnimation(detail.animation);
+        scheduleSleep();
+      }
+    };
+    window.addEventListener('zara:animate', handler);
+    return () => window.removeEventListener('zara:animate', handler);
+  }, [isOpen, isSending]);
+
+  useEffect(() => {
+    return () => {
+      clearInactivityTimers();
+      if (speakingTimerRef.current) {
+        window.clearTimeout(speakingTimerRef.current);
+      }
+    };
+  }, []);
+
+  const handleLauncherMouseEnter = () => {
+    if (hoveredRef.current) return;
+    hoveredRef.current = true;
+    setShowGreetingPill(true);
+    if (isSending) return;
+    clearInactivityTimers();
+    triggerZaraAnimation('greeting');
+  };
+
+  const handleLauncherMouseLeave = () => {
+    hoveredRef.current = false;
+    setShowGreetingPill(false);
+    if (isSending) return;
+    if (isOpen) {
+      triggerZaraAnimation('listening');
+      return;
+    }
+    clearInactivityTimers();
+    triggerZaraAnimation('idle');
+    scheduleSleep();
+  };
 
   const scrollToBottom = () => {
     setTimeout(() => {
@@ -208,6 +323,7 @@ export const AiAssistant: React.FC = () => {
     setErrorKind(null);
     setRetryText(null);
     setIsSending(true);
+    triggerZaraAnimation('thinking');
 
     const tempUserMsg: ChatMessage = {
       id: `temp-user-${Date.now()}`,
@@ -235,6 +351,12 @@ export const AiAssistant: React.FC = () => {
           createdAt: new Date().toISOString(),
         };
         setMessages((prev) => [...prev, assistantMsg]);
+        triggerZaraAnimation('speaking');
+        if (speakingTimerRef.current) window.clearTimeout(speakingTimerRef.current);
+        speakingTimerRef.current = window.setTimeout(() => {
+          setZaraAnimation((prev) => (prev === 'speaking' ? (isOpen ? 'listening' : 'idle') : prev));
+          if (!isOpen) scheduleSleep();
+        }, 3200);
         loadConversations();
       } else {
         const msg = res.message || 'Failed to send message';
@@ -253,6 +375,7 @@ export const AiAssistant: React.FC = () => {
     setMessages((prev) => prev.filter((m) => m.role !== 'user' || !m.id.startsWith('temp-user-')));
     setRetryText(text);
     setInput(text);
+    triggerZaraAnimation('error');
     const kind = classifyError(statusCode, msg);
     setErrorKind(kind);
     let friendly = msg || 'Failed to send message';
@@ -311,28 +434,45 @@ export const AiAssistant: React.FC = () => {
 
   return (
     <>
-      {/* Floating AI assistant launcher */}
+      {/* Floating 3D ZARA AI Assistant Launcher */}
       <button
         type="button"
-        className={`ai-assistant-button${isOpen ? ' is-open' : ''}`}
-        onClick={() => setIsOpen((v) => !v)}
-        aria-label={isOpen ? 'Close Kavitha — AI Assistant' : 'Open Kavitha — AI Assistant'}
+        className={`ai-assistant-button zara-launcher${isOpen ? ' is-open' : ''}`}
+        onMouseEnter={handleLauncherMouseEnter}
+        onMouseLeave={handleLauncherMouseLeave}
+        onClick={() => {
+          const nextOpen = !isOpen;
+          setIsOpen(nextOpen);
+          clearInactivityTimers();
+          if (nextOpen && !isSending) {
+            triggerZaraAnimation('listening');
+          } else if (!nextOpen && !isSending) {
+            triggerZaraAnimation('idle');
+            scheduleSleep();
+          }
+        }}
+        aria-label={isOpen ? 'Close ZARA — AI Assistant' : 'Open ZARA — AI Assistant'}
         aria-expanded={isOpen}
         aria-haspopup="dialog"
       >
-        <span className="ai-assistant-launcher-float" aria-hidden="true">
-          <img
-            className="ai-assistant-launcher-icon"
-            src={CHATBOT_IMAGE}
-            alt=""
-            width={CHATBOT_IMAGE_WIDTH}
-            height={CHATBOT_IMAGE_HEIGHT}
-            draggable={false}
-            decoding="async"
-          />
+        {showGreetingPill && !isOpen && (
+          <span className="zara-greeting-pill" aria-hidden="true">
+            Hi!
+          </span>
+        )}
+        <span className="ai-assistant-launcher-float zara-canvas-host" aria-hidden="true">
+          <Suspense
+            fallback={
+              <span className="zara-loading-pill" aria-hidden="true">
+                ZARA
+              </span>
+            }
+          >
+            <ZaraScene ref={zaraRef} animation={zaraAnimation} size={launcherSize} />
+          </Suspense>
         </span>
         <span className="ai-assistant-button-tooltip" aria-hidden="true">
-          Kavitha — AI Assistant
+          ZARA — AI Assistant
         </span>
       </button>
 
@@ -341,21 +481,13 @@ export const AiAssistant: React.FC = () => {
         <div
           className="ai-assistant-panel"
           role="dialog"
-          aria-label="Kavitha — AI Assistant"
+          aria-label="ZARA — AI Assistant"
         >
           {/* Header */}
           <div className="ai-assistant-header">
             <div className="ai-assistant-header-title">
-              <img
-                className="ai-assistant-header-icon"
-                src={CHATBOT_IMAGE}
-                alt=""
-                width={CHATBOT_IMAGE_WIDTH}
-                height={CHATBOT_IMAGE_HEIGHT}
-                aria-hidden="true"
-                draggable={false}
-              />
-              <span>Kavitha — AI Assistant</span>
+              <ZaraBadgeIcon className="ai-assistant-header-icon" />
+              <span>ZARA — AI Assistant</span>
             </div>
             <div className="ai-assistant-header-actions">
               <button
@@ -428,16 +560,8 @@ export const AiAssistant: React.FC = () => {
             <div className="ai-assistant-messages">
               {messages.length === 0 ? (
                 <div className="ai-assistant-empty">
-                  <img
-                    className="ai-assistant-empty-icon"
-                    src={CHATBOT_IMAGE}
-                    alt=""
-                    width={CHATBOT_IMAGE_WIDTH}
-                    height={CHATBOT_IMAGE_HEIGHT}
-                    aria-hidden="true"
-                    draggable={false}
-                  />
-                  <h4>Hi! I'm Kavitha, your AI assistant. How can I help you today?</h4>
+                  <ZaraBadgeIcon className="ai-assistant-empty-icon" />
+                  <h4>Hi! I'm ZARA, your AI assistant. How can I help you today?</h4>
                   <p>Ask me anything about your role. I'm here to help.</p>
                   <div className="ai-assistant-suggestions">
                     {suggestions.map((s, i) => (

@@ -7592,15 +7592,80 @@ textarea.form-control {
    aspect ratio — it is never stretched, cropped or masked.
    ============================================================ */
 :root {
-  --ai-launcher-size: 72px;
-  --ai-launcher-gap: 16px;
+  --ai-launcher-size: 96px;
+  --ai-launcher-gap: 14px;
 }
 
 @media (min-width: 768px) {
   :root {
-    --ai-launcher-size: 88px;
-    --ai-launcher-gap: 24px;
+    --ai-launcher-size: 160px;
+    --ai-launcher-gap: 20px;
   }
+}
+
+.ai-assistant-button.zara-launcher {
+  background: transparent;
+  border: none;
+  border-radius: 16px;
+  box-shadow: none;
+}
+
+.ai-assistant-button.zara-launcher::before {
+  content: '';
+  position: absolute;
+  bottom: 4px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 66%;
+  height: 16px;
+  border-radius: 50%;
+  background: radial-gradient(ellipse at center, rgba(0, 229, 255, 0.35) 0%, rgba(11, 31, 77, 0.25) 55%, transparent 80%);
+  pointer-events: none;
+}
+
+.ai-assistant-button.zara-launcher::after {
+  display: none;
+}
+
+.ai-assistant-button.zara-launcher:hover {
+  transform: translateY(-4px);
+  border-color: transparent;
+  box-shadow: none;
+}
+
+.zara-greeting-pill {
+  position: absolute;
+  top: 8px;
+  right: calc(100% + 4px);
+  background: linear-gradient(135deg, #0b1f4d 0%, #1e3a8a 100%);
+  color: #00e5ff;
+  border: 1px solid rgba(0, 229, 255, 0.55);
+  border-radius: 999px;
+  padding: 0.28rem 0.65rem;
+  font-size: 0.78rem;
+  font-weight: 700;
+  white-space: nowrap;
+  box-shadow: 0 8px 18px rgba(2, 8, 23, 0.4);
+  pointer-events: none;
+}
+
+.zara-canvas-host {
+  overflow: visible;
+  pointer-events: none;
+}
+
+.zara-loading-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 68%;
+  height: 68%;
+  border-radius: 50%;
+  background: linear-gradient(135deg, #0b2545 0%, #1d4ed8 100%);
+  color: #67e8f9;
+  font-weight: 800;
+  font-size: 0.78rem;
+  letter-spacing: 0.08em;
 }
 
 .ai-assistant-button {

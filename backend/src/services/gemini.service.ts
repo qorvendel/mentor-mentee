@@ -195,7 +195,7 @@ export async function chatWithGemini(
       contents,
       config: {
         systemInstruction: systemInstruction(messages),
-        temperature: 0.4,
+        temperature: 0.55,
         maxOutputTokens: 4096,
       },
     });

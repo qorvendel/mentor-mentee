@@ -4,15 +4,12 @@ import { useAuth } from '../../context/AuthContext';
 import { useNotifications } from '../../context/NotificationContext';
 import { formatNotificationTime } from '../../utils/notificationTime';
 import { safeHref } from '../../utils/safeUrl';
-import { usePwa } from '../../context/PwaContext';
 import {
   Bell,
   LogOut,
   CheckCheck,
   Menu,
   X,
-  Download,
-  CheckCircle2,
   ChevronDown,
   User as UserIcon,
   Settings,
@@ -43,7 +40,6 @@ export const Navbar: React.FC<NavbarProps> = ({
   const navigate = useNavigate();
   const location = useLocation();
   const { notifications, unreadCount, markAsRead } = useNotifications();
-  const { isInstalled, promptInstall } = usePwa();
   const [showNotifications, setShowNotifications] = useState(false);
   const [showProfile, setShowProfile] = useState(false);
   const [collegeConfig, setCollegeConfig] = useState<any>(null);
@@ -289,54 +285,6 @@ export const Navbar: React.FC<NavbarProps> = ({
       )}
 
       <div className="ksrce-header-actions">
-        {/* PWA Download / Install App */}
-        {!isInstalled ? (
-          <button
-            type="button"
-            onClick={promptInstall}
-            className="btn-download-app"
-            aria-label="Download & Install KSRCE Web App"
-            style={{
-              background: 'var(--gold-500)',
-              /* Gold is a fixed brand surface: its ink must stay deep navy in
-                 every palette, including the dark ones. */
-              color: 'var(--color-navy-900)',
-              border: '1px solid var(--gold-600)',
-              borderRadius: 'var(--radius-md)',
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: '0.4rem',
-              fontWeight: 700,
-              fontSize: 'var(--text-sm)',
-              cursor: 'pointer',
-              transition: 'all var(--motion-fast) var(--ease-standard)',
-            }}
-            title="Download & Install KSRCE Web App"
-          >
-            <Download size={15} />
-            <span className="download-app-text">Download App</span>
-          </button>
-        ) : (
-          <span
-            className="badge-app-installed"
-            style={{
-              backgroundColor: 'var(--tone-success-bg)',
-              color: 'var(--tone-success-fg)',
-              border: '1px solid var(--tone-success-border)',
-              borderRadius: 'var(--radius-md)',
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: '0.35rem',
-              fontSize: 'var(--text-sm)',
-              fontWeight: 700,
-            }}
-            title="KSRCE Mentoring App is installed"
-          >
-            <CheckCircle2 size={14} />
-            <span className="download-app-text">App Installed</span>
-          </span>
-        )}
-
         {/* Notifications */}
         <div ref={notifRef} className="topbar-action-wrap">
           <button

@@ -27,11 +27,11 @@ function buildTimeCspPlugin(): Plugin {
       const apiOrigin = resolveApiConnectOrigin();
       const csp = [
         "default-src 'self'",
-        "script-src 'self'",
+        "script-src 'self' 'wasm-unsafe-eval'",
         "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
         "font-src 'self' https://fonts.gstatic.com data:",
         "img-src 'self' data: blob: https:",
-        `connect-src 'self' ${apiOrigin} https://fonts.googleapis.com https://fonts.gstatic.com`,
+        `connect-src 'self' blob: ${apiOrigin} https://fonts.googleapis.com https://fonts.gstatic.com`,
         "frame-src 'self' blob:",
         "worker-src 'self'",
         "manifest-src 'self'",

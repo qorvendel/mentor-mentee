@@ -7,7 +7,6 @@ import { ChangePasswordPage } from './pages/auth/ChangePasswordPage';
 import { LandingPage } from './pages/public/LandingPage';
 import { Navbar } from './components/common/Navbar';
 import { Sidebar, getNavLabel, hasNavItem, isFiveDomainNavKey } from './components/common/Sidebar';
-import { PwaInstallBanner } from './components/common/PwaInstallBanner';
 import { DashboardSkeleton } from './components/common/SkeletonLoader';
 import { NotFoundPage } from './pages/error/NotFoundPage';
 import { AccessDeniedState } from './pages/error/AccessDeniedState';
@@ -299,7 +298,6 @@ export const App: React.FC = () => {
           <Route path="/maintenance" element={<MaintenancePage onGoDashboard={() => navigate('/login')} />} />
           <Route path="*" element={<Navigate to="/login" replace />} />
         </Routes>
-        <PwaInstallBanner />
       </>
     );
   }
@@ -311,7 +309,6 @@ export const App: React.FC = () => {
     return (
       <>
         <ChangePasswordPage />
-        <PwaInstallBanner />
       </>
     );
   }
@@ -368,7 +365,6 @@ export const App: React.FC = () => {
             </Routes>
           </Suspense>
         </main>
-        <PwaInstallBanner />
       </div>
     );
   }
@@ -409,7 +405,6 @@ export const App: React.FC = () => {
             <Route path="*" element={<Navigate to="/guest/dashboard" replace />} />
           </Routes>
         </Suspense>
-        <PwaInstallBanner />
       </>
     );
   }
@@ -444,7 +439,6 @@ export const App: React.FC = () => {
           </div>
         </main>
       </div>
-      <PwaInstallBanner />
     </div>
   );
 

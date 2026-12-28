@@ -25,7 +25,7 @@ describe('Group B frontend security hardening (F-05 & F-06)', () => {
     const viteConfig = fs.readFileSync(path.join(FRONTEND_DIR, 'vite.config.ts'), 'utf8');
     const renderYaml = fs.readFileSync(path.join(ROOT_DIR, 'render.yaml'), 'utf8');
     assert.match(viteConfig, /buildTimeCspPlugin/);
-    assert.match(viteConfig, /"script-src 'self'"/);
+    assert.match(viteConfig, /"script-src 'self' 'wasm-unsafe-eval'"/);
     assert.doesNotMatch(viteConfig, /"script-src[^"]*'unsafe-inline'/);
     assert.doesNotMatch(viteConfig, /"script-src[^"]*'unsafe-eval'/);
     assert.match(renderYaml, /name:\s*Content-Security-Policy[\s\S]*script-src 'self'/);

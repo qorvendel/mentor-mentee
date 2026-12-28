@@ -11,7 +11,6 @@ import {
   Eye,
   EyeOff,
   Download,
-  Info,
   LogIn,
   UserRound,
   Users,
@@ -554,8 +553,7 @@ export const LoginPage: React.FC = () => {
                     disabled={isBusy}
                   >
                     <Download size={15} aria-hidden="true" />
-                    <span>Install as PWA</span>
-                    <Info size={14} aria-hidden="true" />
+                    <span>Download App</span>
                   </button>
                 )}
               </div>
@@ -877,8 +875,7 @@ export const LoginPage: React.FC = () => {
                     disabled={isBusy}
                   >
                     <Download size={15} aria-hidden="true" />
-                    <span>Install as PWA</span>
-                    <Info size={14} aria-hidden="true" />
+                    <span>Download App</span>
                   </button>
                 )}
 
