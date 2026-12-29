@@ -27,12 +27,53 @@ export interface FormattedError {
   title: string;
   message: string;
   statusCode: number;
+  retryAfterSeconds?: number;
+}
+
+/** Parse a Retry-After HTTP header (delta-seconds or HTTP-date) into positive whole seconds. */
+export function parseRetryAfter(headerValue?: string | null): number | undefined {
+  if (!headerValue) return undefined;
+  const trimmed = String(headerValue).trim();
+  if (!trimmed) return undefined;
+  if (/^\d+$/.test(trimmed)) {
+    const secs = Number(trimmed);
+    return Number.isFinite(secs) && secs > 0 ? Math.ceil(secs) : undefined;
+  }
+  const dateMs = Date.parse(trimmed);
+  if (Number.isFinite(dateMs)) {
+    const diffSecs = Math.ceil((dateMs - Date.now()) / 1000);
+    return diffSecs > 0 ? diffSecs : undefined;
+  }
+  return undefined;
+}
+
+/** Format a retry delay in seconds into concise human-readable copy. */
+export function formatRetryAfter(seconds: number): string {
+  const safe = Math.max(1, Math.ceil(seconds));
+  if (safe < 60) return `${safe} second${safe === 1 ? '' : 's'}`;
+  const mins = Math.floor(safe / 60);
+  const rem = safe % 60;
+  if (rem === 0) return `${mins} minute${mins === 1 ? '' : 's'}`;
+  return `${mins} minute${mins === 1 ? '' : 's'} ${rem} second${rem === 1 ? '' : 's'}`;
+}
+
+/** Avoid surfacing internal stack traces or filesystem paths from raw server messages. */
+function isSafeUserMessage(raw?: string): raw is string {
+  if (!raw || typeof raw !== 'string') return false;
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed.length > 240) return false;
+  return !/(?:\bat\s+\w+\s*\(|[a-z]:\\|\/(?:app|src|usr|home)\/|stack|errno|econn)/i.test(trimmed);
 }
 
 /**
  * Format any HTTP status code or error into friendly institutional copy
  */
-export function formatApiError(status: number, rawMessage?: string, endpoint?: string): FormattedError {
+export function formatApiError(
+  status: number,
+  rawMessage?: string,
+  endpoint?: string,
+  retryAfterSeconds?: number
+): FormattedError {
   const msgLower = (rawMessage || '').toLowerCase();
   const endLower = (endpoint || '').toLowerCase();
 
@@ -152,11 +193,22 @@ export function formatApiError(status: number, rawMessage?: string, endpoint?: s
 
   // 429 Too Many Requests
   if (status === 429) {
+    const baseMessage = isSafeUserMessage(rawMessage)
+      ? rawMessage.trim()
+      : 'Too many requests sent. Please wait a moment before trying again.';
+    const safeRetry =
+      typeof retryAfterSeconds === 'number' && Number.isFinite(retryAfterSeconds) && retryAfterSeconds > 0
+        ? Math.ceil(retryAfterSeconds)
+        : undefined;
+    const message = safeRetry
+      ? `${baseMessage.replace(/\.?$/, '.')} Retry in ${formatRetryAfter(safeRetry)}.`
+      : baseMessage;
     return {
       type: 'TOO_MANY_REQUESTS',
       statusCode: 429,
       title: 'Too Many Requests',
-      message: 'Too many requests sent. Please wait a moment before trying again.',
+      message,
+      ...(safeRetry ? { retryAfterSeconds: safeRetry } : {}),
     };
   }
 
@@ -206,9 +258,17 @@ export class ApiError extends Error {
    * reads it; `details` keeps its original meaning (`errors`).
    */
   public data?: any;
+  public retryAfterSeconds?: number;
 
-  constructor(statusCode: number, rawMessage?: string, endpoint?: string, details?: any, data?: any) {
-    const formatted = formatApiError(statusCode, rawMessage, endpoint);
+  constructor(
+    statusCode: number,
+    rawMessage?: string,
+    endpoint?: string,
+    details?: any,
+    data?: any,
+    retryAfterSeconds?: number
+  ) {
+    const formatted = formatApiError(statusCode, rawMessage, endpoint, retryAfterSeconds);
     super(formatted.message);
     this.name = 'ApiError';
     this.type = formatted.type;
@@ -218,5 +278,6 @@ export class ApiError extends Error {
     this.rawMessage = rawMessage;
     this.details = details;
     this.data = data;
+    this.retryAfterSeconds = formatted.retryAfterSeconds;
   }
 }

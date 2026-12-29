@@ -314,3 +314,49 @@ describe('Existing login brute-force limiter is preserved', () => {
     else process.env.LOGIN_MAX_ATTEMPTS = previous;
   });
 });
+
+describe('Updated bulkUpload and upload limits (100/hour) with per-user isolation', () => {
+  it('allows 100 faculty bulk-upload validate requests per hour and blocks the 101st with 429 + Retry-After', () => {
+    const adminA = { id: 'admin-a', role: 'ADMIN' };
+    const adminB = { id: 'admin-b', role: 'ADMIN' };
+    for (let i = 1; i <= 100; i++) {
+      const result = run(fakeRequest('POST', '/admin/bulk-upload/faculty/validate', adminA));
+      assert.strictEqual(result.nextCalls, 1, `request ${i} should pass`);
+      assert.strictEqual(result.state.headers.get('x-ratelimit-limit'), '100');
+    }
+    const blocked = run(fakeRequest('POST', '/admin/bulk-upload/faculty/validate', adminA));
+    assert.strictEqual(blocked.nextCalls, 0);
+    assert.strictEqual(blocked.state.status, 429);
+    assert.ok(Number(blocked.state.headers.get('retry-after')) >= 1);
+    assert.match(blocked.state.body?.message || '', /bulk upload/i);
+
+    // Separate authenticated admin keeps an independent bucket
+    const otherAdmin = run(fakeRequest('POST', '/admin/bulk-upload/faculty/validate', adminB));
+    assert.strictEqual(otherAdmin.nextCalls, 1);
+  });
+
+  it('allows 100 normal upload requests per hour and blocks the 101st with 429', () => {
+    const user = { id: 'staff-1', role: 'FACULTY' };
+    for (let i = 1; i <= 100; i++) {
+      const result = run(fakeRequest('POST', '/documents/upload', user));
+      assert.strictEqual(result.nextCalls, 1, `upload ${i} should pass`);
+      assert.strictEqual(result.state.headers.get('x-ratelimit-limit'), '100');
+    }
+    const blocked = run(fakeRequest('POST', '/documents/upload', user));
+    assert.strictEqual(blocked.nextCalls, 0);
+    assert.strictEqual(blocked.state.status, 429);
+  });
+
+  it('keeps passwordReset at 10/hour and passwordChange at 30/hour', () => {
+    const user = { id: 'user-sec-1', role: 'ADMIN' };
+    for (let i = 1; i <= 10; i++) {
+      assert.strictEqual(run(fakeRequest('POST', '/admin/directors/d1/reset-password', user)).nextCalls, 1);
+    }
+    assert.strictEqual(run(fakeRequest('POST', '/admin/directors/d1/reset-password', user)).state.status, 429);
+
+    for (let i = 1; i <= 30; i++) {
+      assert.strictEqual(run(fakeRequest('POST', '/auth/change-password', user)).nextCalls, 1);
+    }
+    assert.strictEqual(run(fakeRequest('POST', '/auth/change-password', user)).state.status, 429);
+  });
+});

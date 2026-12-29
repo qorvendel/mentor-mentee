@@ -82,13 +82,13 @@ const POLICIES: Record<PolicyName, PolicyConfig> = {
     envKey: 'RATE_LIMIT_STUDENT_SEARCH',
   },
   upload: {
-    max: 30,
+    max: 100,
     windowMs: HOUR,
     message: 'Too many file upload requests. Please try again later.',
     envKey: 'RATE_LIMIT_UPLOAD',
   },
   bulkUpload: {
-    max: 10,
+    max: 100,
     windowMs: HOUR,
     message: 'Too many bulk upload requests. Please try again later.',
     envKey: 'RATE_LIMIT_BULK_UPLOAD',

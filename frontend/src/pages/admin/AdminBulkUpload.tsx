@@ -1,6 +1,8 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   api,
+  ApiError,
+  formatRetryAfter,
   type BulkPreviewRow,
   type BulkValidationResponse,
   type BulkImportResultRow,
@@ -83,6 +85,20 @@ export const AdminBulkUpload: React.FC = () => {
   const [isImporting, setIsImporting] = useState(false);
   const [isDownloadingTemplate, setIsDownloadingTemplate] = useState(false);
   const [isDownloadingReport, setIsDownloadingReport] = useState(false);
+  const [retryCountdown, setRetryCountdown] = useState(0);
+
+  // Synchronous in-flight guards prevent accidental double-clicks before React re-renders
+  const validatingRef = useRef(false);
+  const mappingRef = useRef(false);
+  const importingRef = useRef(false);
+
+  useEffect(() => {
+    if (retryCountdown <= 0) return;
+    const timer = window.setInterval(() => {
+      setRetryCountdown((prev) => (prev <= 1 ? 0 : prev - 1));
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [retryCountdown]);
 
   const [previewData, setPreviewData] = useState<BulkValidationResponse | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
@@ -170,10 +186,12 @@ export const AdminBulkUpload: React.FC = () => {
   };
 
   const handleValidateFile = async () => {
+    if (validatingRef.current || retryCountdown > 0) return;
     if (!selectedFile) {
       toast.error('Please select an .xlsx or .csv file first.');
       return;
     }
+    validatingRef.current = true;
     setIsValidating(true);
     try {
       const response =
@@ -194,8 +212,12 @@ export const AdminBulkUpload: React.FC = () => {
         toast.error(response.message || 'Validation failed.');
       }
     } catch (err: any) {
+      if (err instanceof ApiError && err.statusCode === 429 && err.retryAfterSeconds) {
+        setRetryCountdown(err.retryAfterSeconds);
+      }
       toast.error(err.message || 'Validation failed. Please check the Excel file format.');
     } finally {
+      validatingRef.current = false;
       setIsValidating(false);
     }
   };
@@ -243,6 +265,8 @@ export const AdminBulkUpload: React.FC = () => {
       m.source.trim().toLowerCase() === mapping.source.trim().toLowerCase();
     const nextMappings = [...departmentMappings.filter((m) => !sameKey(m)), mapping];
 
+    if (mappingRef.current || retryCountdown > 0) return;
+    mappingRef.current = true;
     setIsApplyingMapping(true);
     try {
       const response = await api.bulkUpload.validateFaculty(selectedFile, nextMappings);
@@ -258,14 +282,20 @@ export const AdminBulkUpload: React.FC = () => {
         toast.error(response.message || 'Department mapping failed.');
       }
     } catch (err: any) {
+      if (err instanceof ApiError && err.statusCode === 429 && err.retryAfterSeconds) {
+        setRetryCountdown(err.retryAfterSeconds);
+      }
       toast.error(err.message || 'Department mapping failed.');
     } finally {
+      mappingRef.current = false;
       setIsApplyingMapping(false);
     }
   };
 
   const handleConfirmImport = async () => {
+    if (importingRef.current || retryCountdown > 0) return;
     if (!previewData || previewData.rows.length === 0) return;
+    importingRef.current = true;
     setShowConfirmModal(false);
     setIsImporting(true);
     try {
@@ -281,8 +311,12 @@ export const AdminBulkUpload: React.FC = () => {
         toast.error(response.message || 'Import failed.');
       }
     } catch (err: any) {
+      if (err instanceof ApiError && err.statusCode === 429 && err.retryAfterSeconds) {
+        setRetryCountdown(err.retryAfterSeconds);
+      }
       toast.error(err.message || 'Failed to execute import.');
     } finally {
+      importingRef.current = false;
       setIsImporting(false);
     }
   };
@@ -617,12 +651,17 @@ export const AdminBulkUpload: React.FC = () => {
                     type="button"
                     className="btn btn-primary"
                     onClick={handleValidateFile}
-                    disabled={isValidating}
+                    disabled={isValidating || retryCountdown > 0}
                   >
                     {isValidating ? (
                       <>
                         <RefreshCw size={16} className="animate-spin" aria-hidden="true" />
                         Validating rows…
+                      </>
+                    ) : retryCountdown > 0 ? (
+                      <>
+                        <AlertTriangle size={16} aria-hidden="true" />
+                        Retry in {formatRetryAfter(retryCountdown)}
                       </>
                     ) : (
                       <>

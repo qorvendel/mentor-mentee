@@ -986,9 +986,9 @@ const normalizedApiUrl = rawApiUrl
 // because this base adds it once, here.
 const API_BASE = (normalizedApiUrl || '') + '/api';
 
-import { ApiError, formatApiError } from './errorHandler';
+import { ApiError, formatApiError, parseRetryAfter, formatRetryAfter } from './errorHandler';
 import { getAuthToken, setAuthToken, removeAuthToken } from '../utils/authTokenStorage';
-export { ApiError, formatApiError } from './errorHandler';
+export { ApiError, formatApiError, parseRetryAfter, formatRetryAfter } from './errorHandler';
 export type { FormattedError, ApiErrorType } from './errorHandler';
 export { getAuthToken, setAuthToken, removeAuthToken };
 
@@ -1477,7 +1477,20 @@ async function performRequest<T = any>(
     if (method !== 'GET') {
       invalidateApiCache();
     }
-    throw new ApiError(response.status, data?.message, endpoint, data?.errors, data?.data);
+    const retryAfterHeader =
+      response.headers && typeof response.headers.get === 'function'
+        ? response.headers.get('Retry-After')
+        : null;
+    const retryAfterSeconds =
+      response.status === 429 ? parseRetryAfter(retryAfterHeader) : undefined;
+    throw new ApiError(
+      response.status,
+      data?.message,
+      endpoint,
+      data?.errors,
+      data?.data,
+      retryAfterSeconds
+    );
   }
 
   // Cache successful GET responses for 30 seconds (short TTL to avoid stale privileged data)
